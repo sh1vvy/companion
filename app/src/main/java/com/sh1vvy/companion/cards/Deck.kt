@@ -69,7 +69,10 @@ class DeckState internal constructor(private val scope: CoroutineScope) {
         scope.launch {
             if (card != null) compact.animateTo(1f, spring(dampingRatio = 0.9f, stiffness = 260f))
             // Receding is slow on purpose: it should feel like the room settling, not a door shutting.
-            else compact.animateTo(0f, tween(RECEDE_MS, easing = FastOutSlowInEasing))
+            else {
+                compact.animateTo(0f, tween(RECEDE_MS, easing = FastOutSlowInEasing))
+                if (showing == null) last = null
+            }
         }
     }
 
@@ -122,7 +125,9 @@ class DeckState internal constructor(private val scope: CoroutineScope) {
  * is hidden. A card recedes after [CardPrefs.recedeAfterS] untouched, Customize after a minute.
  */
 @Composable
-fun rememberDeck(shelf: Shelf, deck: List<Card>, prefs: CardPrefs, engaged: Boolean): DeckState {
+fun rememberDeck(
+    shelf: Shelf, deck: List<Card>, prefs: CardPrefs, engaged: Boolean, push: Presentation?, ringing: Boolean,
+): DeckState {
     val scope = rememberCoroutineScope()
     val state = remember(shelf) { DeckState(scope) }
     state.places = deck
@@ -140,8 +145,14 @@ fun rememberDeck(shelf: Shelf, deck: List<Card>, prefs: CardPrefs, engaged: Bool
             if (arrivalShows(card, prefsNow, engagedNow)) state.show(card, from = if (state.showing != null) 1 else 0)
         }
     }
-    // A call is about the face: the card steps aside.
-    LaunchedEffect(engaged) { if (engaged && state.showing != null) state.close() }
+    // Keep the invitation unobstructed. A push during ringing can appear on pickup.
+    LaunchedEffect(engaged, ringing) {
+        if (engaged && (ringing || state.showing != MUSE_SLOT)) state.close()
+    }
+    // A single update carries both the arrival and its content. Voice turns never reset the timer.
+    LaunchedEffect(push, ringing) {
+        if (arrivalShows(push?.card, prefs, engaged, ringing)) state.show(push?.card)
+    }
     LaunchedEffect(state.showing, state.touches, prefs.recedeAfterS, state.customizing) {
         if (state.showing == null || state.customizing) return@LaunchedEffect
         delay(prefs.recedeAfterS * 1000L)

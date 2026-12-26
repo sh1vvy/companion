@@ -53,6 +53,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.sh1vvy.companion.R
 import com.sh1vvy.companion.cards.ALARM_CARD_WITHIN
 import com.sh1vvy.companion.cards.CardDeckView
+import com.sh1vvy.companion.cards.Cards
 import com.sh1vvy.companion.cards.CardKind
 import com.sh1vvy.companion.cards.CardStage
 import com.sh1vvy.companion.cards.Customize
@@ -118,8 +119,11 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
     val prefs by store.prefs.collectAsStateWithLifecycle()
     val shelf = Shelf.Main
     val shelved by shelf.cards.collectAsStateWithLifecycle()
-    val places = remember(shelved, moment, prefs) { deckOf(withPhoneAlarm(shelved, moment.nextAlarm, moment.now), prefs) }
-    val deck = rememberDeck(shelf, places, prefs, engaged)
+    val push by Cards.pushed.collectAsStateWithLifecycle()
+    val places = remember(shelved, moment, prefs, push) {
+        deckOf(withPhoneAlarm(shelved, moment.nextAlarm, moment.now) + listOfNotNull(push?.card), prefs)
+    }
+    val deck = rememberDeck(shelf, places, prefs, engaged, push, ring != null)
     val h24 = prefs.clock24 ?: DateFormat.is24HourFormat(context)
     BackHandler(deck.customizing || deck.showing != null) {
         if (deck.customizing) deck.customizing = false else deck.close()
@@ -308,6 +312,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
     }
     Box {
     StandbyLayout(
+        keepLine = engaged,
         time = clockText(moment.now, h24),
         line = message
             ?: if (prompting) stringResource(R.string.hold_to_connect) else lineText(glance, moment.now, h24),

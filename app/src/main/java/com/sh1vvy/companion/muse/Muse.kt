@@ -2,7 +2,7 @@ package com.sh1vvy.companion.muse
 
 import android.Manifest
 import com.sh1vvy.companion.cards.Cards
-import com.sh1vvy.companion.cards.Push
+import com.sh1vvy.companion.cards.museCard
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioRecord
@@ -280,12 +280,14 @@ class Muse private constructor(private val context: Context) {
     }
 
     private fun setCall(next: Call) {
+        if (_call.value.active && !next.active) Cards.clear()
         _call.value = next
         refreshWake()
     }
 
     private fun updateLink(state: Link) = synchronized(callGuard) {
         val changedPairing = (_link.value == Link.Unpaired) != (state == Link.Unpaired)
+        if (state == Link.Unpaired) Cards.clear()
         _link.value = state
         if (changedPairing) refreshWake()
         // Only the invitation belongs to standby. An answered call has its own session.
@@ -403,6 +405,15 @@ class Muse private constructor(private val context: Context) {
         internal val ready get() = signs.ready
         @Volatile private var signs = Signs()
 
+        fun showCard(json: String) = synchronized(callGuard) {
+            check(talking === this)
+            Cards.show(museCard(json))
+        }
+        fun clearCard() = synchronized(callGuard) {
+            check(talking === this)
+            Cards.clear()
+        }
+
         fun onReady() = change { copy(ready = true) }
         fun onThinking(now: Boolean) = change { copy(thinking = now) }
 
@@ -433,7 +444,7 @@ class Muse private constructor(private val context: Context) {
         // Acknowledge the invitation immediately. Only the local answer gesture starts talk().
         fun ring(): Boolean = paired && incomingCall {} != null
 
-        fun showCard(title: String, text: String) = Cards.show(Push(title, text))
+        fun showCard(json: String) = Cards.show(museCard(json))
         fun clearCard() = Cards.clear()
 
         fun health(): String {

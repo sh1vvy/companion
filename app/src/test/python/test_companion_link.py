@@ -15,6 +15,7 @@ from unittest import mock
 ROOT = pathlib.Path(__file__).resolve().parents[4]
 sys.path[:0] = [str(ROOT / "app/src/main/python"), str(ROOT / "vendor/muse-gadget-sdk/src")]
 
+import card_components  # noqa: E402
 import companion_link  # noqa: E402
 from musegadget import config, identity, link_client, muse_api, network, server_hosts, tls  # noqa: E402
 from musegadget.ble_framing import ChunkAssembler, encode_chunks  # noqa: E402
@@ -115,14 +116,38 @@ class LinkTest(unittest.TestCase):
         self.assertFalse(events.mock_calls)
         result = phone.run("cards.show", {"text": "stretch"})
         self.assertEqual(result, {"ok": True, "payload": {"accepted": True}})
-        events.showCard.assert_called_once_with("", "stretch")
+        self.assertEqual(json.loads(events.showCard.call_args.args[0]), {"component": "generic", "text": "stretch"})
         self.assertTrue(phone.run("cards.show", {"title": "Today", "text": "stretch"})["ok"])
-        events.showCard.assert_called_with("Today", "stretch")
+        self.assertEqual(json.loads(events.showCard.call_args.args[0])["title"], "Today")
         self.assertTrue(phone.run("cards.clear", {})["ok"])
         events.clearCard.assert_called_once_with()
         events.showCard.side_effect = ValueError("private")
         self.assertEqual(phone.run("cards.show", {"text": "private"}),
                          {"ok": False, "error": "card unavailable"})
+
+    def test_component_guide_and_validation(self):
+        from musegadget import device_guide
+        device_guide.check(companion_link.GUIDE)
+        events = mock.Mock()
+        phone = companion_link.PhoneStatus(events)
+        for name, (_, _, example) in card_components.COMPONENTS.items():
+            params = dict(component=name, **example)
+            self.assertIn(json.dumps(params), companion_link.GUIDE)
+            self.assertTrue(phone.run("cards.show", params)["ok"])
+            self.assertEqual(json.loads(events.showCard.call_args.args[0]), params)
+        events.reset_mock()
+        for bad in ({"component": "other"}, {"component": [], "text": "x"},
+                    {"component": "weather", "city": "York", "now_c": True, "summary": "Rain"},
+                    {"component": "today", "events": [{"title": "walk"}] * 4},
+                    {"component": "today", "events": [{"title": "walk", "extra": "x"}]},
+                    {"component": "alarm", "at": "24:01"},
+                    {"component": "alarm", "at": "12:00", "date": "2026-02-29"},
+                    {"component": "reminder", "title": "a", "at": "09:00", "done": True},
+                    {"component": "delivery", "title": "a", "steps": [{"what": "b"}]},
+                    dict(card_components.COMPONENTS["playback"][2], component="playback", position_s=181),
+                    {"text": "Code 123456"}, {"text": "password=example"}, {"text": "a\u202eb"}):
+            self.assertEqual(phone.run("cards.show", bad), {"ok": False, "error": "invalid card parameters"})
+        self.assertFalse(events.mock_calls)
 
     def test_standby_command_allowlist(self):
         phone = companion_link.PhoneStatus(Events())
@@ -158,6 +183,8 @@ class FakeAudio:
 
 class CallEvents:
     def __init__(self): self.seen, self.ready = [], threading.Event()
+    def showCard(self, data): self.seen.append(json.loads(data)["component"])
+    def clearCard(self): self.seen.append("clear")
     def onReady(self): self.seen.append("ready"); self.ready.set()
     def onThinking(self, now): self.seen.append("thinking" if now else "done")
 
@@ -345,6 +372,20 @@ class TalkTest(unittest.TestCase):
         self.assertTrue(received and received[0])
         self.assertTrue(audio.heard == old + reply)
         self.assertEqual(seen[:3], ["ready", "thinking", "done"])
+
+    def test_cards_during_call(self):
+        muse = FakeMuse(stays=True)
+
+        def during(_):
+            run = muse.options["run_command"]
+            self.assertTrue(run("cards.show", {"component": "alarm", "at": "06:30"}, None)["ok"])
+            self.assertFalse(run("device.health", {})["ok"])
+            self.assertFalse(run("cards.show", {"component": "alarm"})["ok"])
+            self.assertTrue(run("cards.clear", {})["ok"])
+            companion_link.hang_up(7)
+
+        end, seen, _ = self.talk(muse, during=during)
+        self.assertEqual((end, seen), ("ended", ["ready", "alarm", "clear"]))
 
     def test_hanging_up_tells_muse(self):
         muse = FakeMuse(stays=True)

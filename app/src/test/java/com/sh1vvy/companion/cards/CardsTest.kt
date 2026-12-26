@@ -23,8 +23,8 @@ class CardsTest {
     @Test fun replacementAndClear() {
         Cards.show(Push("", "first"))
         Cards.show(Push("Today", "second"))
-        assertEquals(Push("Today", "second"), Cards.pushed.value)
+        assertEquals(Push("Today", "second"), Cards.pushed.value?.card)
         Cards.clear()
-        assertNull(Cards.pushed.value)
+        assertNull(Cards.pushed.value?.card)
     }
 }

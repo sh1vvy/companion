@@ -94,6 +94,7 @@ fun CardView(
             Spacer(Modifier.width(unit * 2))
             BasicText(
                 when (card) {
+                    is Push -> card.title.ifEmpty { stringResource(card.kind.label) }
                     is WeatherCard -> card.place
                     is PlaybackCard -> card.service
                     else -> stringResource(card.kind.label)
@@ -106,6 +107,11 @@ fun CardView(
             ) { GlyphIcon(Glyph.Close, unit * 4.4f, Quiet) }
         }
         when (card) {
+            is Push -> BasicText(
+                card.text, Modifier.padding(top = unit * 4).rise(reveal, 1),
+                style = if (card.text.length > 60) type.body else type.headline,
+                maxLines = 8, overflow = TextOverflow.Ellipsis,
+            )
             is WeatherCard -> WeatherBody(card, h24, type, unit, reveal)
             is TodayCard -> TodayBody(card, h24, type, unit, reveal)
             is AlarmCard -> AlarmBody(card, now, h24, type, unit, reveal, onAction)
@@ -124,6 +130,7 @@ val CardKind.label: Int
         CardKind.Playback -> R.string.card_music
         CardKind.Reminder -> R.string.card_reminder
         CardKind.Delivery -> R.string.card_delivery
+        CardKind.Generic -> R.string.card_generic
     }
 
 @Composable
@@ -194,12 +201,20 @@ private fun PlaybackBody(card: PlaybackCard, nowMs: Long, type: Type, unit: Dp, 
     BasicText(card.title, Modifier.padding(top = unit * 4, bottom = unit).rise(reveal, 1), style = type.headline, maxLines = 2, overflow = TextOverflow.Ellipsis)
     BasicText(card.artist, Modifier.rise(reveal, 1), style = type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
     val at = card.positionAt(nowMs)
-    Seek(at, card.lengthS, unit, Modifier.padding(top = unit * 5).rise(reveal, 2)) { onAction(CardAction.Seek(it)) }
+    if (card.id == MUSE_SLOT) {
+        BasicText(
+            stringResource(if (card.playing) R.string.music_playing else R.string.music_paused),
+            Modifier.padding(top = unit * 5).rise(reveal, 2), style = type.label,
+        )
+    } else {
+        Seek(at, card.lengthS, unit, Modifier.padding(top = unit * 5).rise(reveal, 2)) { onAction(CardAction.Seek(it)) }
+    }
     Row(Modifier.fillMaxWidth().padding(top = unit).rise(reveal, 2)) {
         BasicText(minutesAndSeconds(at), style = type.small)
         Spacer(Modifier.weight(1f))
         BasicText(minutesAndSeconds(card.lengthS), style = type.small)
     }
+    if (card.id == MUSE_SLOT) return
     Row(
         Modifier.fillMaxWidth().padding(top = unit * 3).rise(reveal, 3),
         horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically,
@@ -226,6 +241,7 @@ private fun ReminderBody(card: ReminderCard, now: ZonedDateTime, h24: Boolean, t
         if (card.done) stringResource(R.string.reminder_done) else stringResource(R.string.day_at, day, spokenTime(card.at.toLocalTime(), h24)),
         Modifier.rise(reveal, 2), style = type.small,
     )
+    if (card.id == MUSE_SLOT) return
     Row(Modifier.fillMaxWidth().padding(top = unit * 7).rise(reveal, 3), horizontalArrangement = Arrangement.SpaceBetween) {
         Pill(stringResource(if (card.done) R.string.undo else R.string.done), type, unit) { onAction(CardAction.Done) }
         if (!card.done && !card.snoozed) Pill(stringResource(R.string.reminder_later, SNOOZE_MIN), type, unit) { onAction(CardAction.Later(SNOOZE_MIN)) }

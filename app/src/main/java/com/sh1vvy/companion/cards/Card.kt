@@ -6,7 +6,7 @@ import java.time.LocalTime
 import java.time.ZonedDateTime
 
 /** The kinds of card, in the order they sit when swiped through. */
-enum class CardKind { Weather, Today, Alarm, Playback, Reminder, Delivery }
+enum class CardKind { Weather, Today, Alarm, Playback, Reminder, Delivery, Generic }
 
 /**
  * A moment Muse (or the phone) brings to the screen. Words come as they're given: nothing here is made up, and
@@ -159,9 +159,9 @@ fun swipeMeans(dx: Float, dy: Float, ms: Long): Swipe {
     return Swipe.None
 }
 
-/** Which card to show for a new arrival, if any: hidden kinds and calls keep it on the shelf. */
-fun arrivalShows(card: Card?, prefs: CardPrefs, engaged: Boolean): Boolean =
-    card != null && !engaged && card.kind in prefs.shown
+/** Only Muse can bring a card forward during a conversation. Ringing takes priority. */
+fun arrivalShows(card: Card?, prefs: CardPrefs, engaged: Boolean, ringing: Boolean = false): Boolean =
+    card != null && !ringing && (!engaged || card.id == MUSE_SLOT) && card.kind in prefs.shown
 
 /** "1:14" */
 fun minutesAndSeconds(s: Int): String = String.format(java.util.Locale.ROOT, "%d:%02d", s / 60, s % 60)

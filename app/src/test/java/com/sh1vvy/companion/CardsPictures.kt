@@ -14,11 +14,13 @@ import com.sh1vvy.companion.cards.CardStage
 import com.sh1vvy.companion.cards.Customize
 import com.sh1vvy.companion.cards.DeliveryCard
 import com.sh1vvy.companion.cards.PlaybackCard
+import com.sh1vvy.companion.cards.Push
 import com.sh1vvy.companion.cards.ReminderCard
 import com.sh1vvy.companion.cards.TodayCard
 import com.sh1vvy.companion.cards.WeatherCard
 import com.sh1vvy.companion.face.FacePose
 import com.sh1vvy.companion.face.poseAt
+import com.sh1vvy.companion.face.talking
 import com.sh1vvy.companion.standby.StandbyLayout
 import com.sh1vvy.companion.standby.lightAngleAt
 import org.junit.Rule
@@ -78,6 +80,23 @@ class CardsPictures {
 
     private fun clock(at: ZonedDateTime, h24: Boolean) =
         if (h24) "%02d:%02d".format(at.hour, at.minute) else "${(at.hour + 11) % 12 + 1}:%02d".format(at.minute)
+
+    private fun talking(name: String, card: Card) = paparazzi.snapshot(name) {
+        StandbyLayout(
+            time = "9:10", line = "Speaking", keepLine = true, faceLabel = "", lightAngle = lightAngleAt(morning.toLocalTime()),
+            pose = { FacePose().talking(0.4, 0f, 0f, 1f, 0.6f) },
+            drift = { Offset(1f, 1f) }, ink = { 0.6f }, lineInk = { 0.85f },
+            cards = CardStage({ 1f }) { unit ->
+                CardDeckView(listOf(card), card, morning, 0L, false, unit, reveal = { 1f }, ink = { 0.92f })
+            },
+        )
+    }
+
+    @Test fun talkingWeather() = talking("talkingWeather", weather)
+    @Test fun talkingMessage() {
+        paparazzi.unsafeUpdateConfig(docked)
+        talking("talkingMessage", Push("Garden", "The rain should ease by four."))
+    }
 
     @Test fun weather() = card("weather", weather)
     @Test fun today() = card("today", today)

@@ -77,6 +77,7 @@ fun StandbyLayout(
     wakeWord: Wake? = null,
     onWakeWord: (Boolean) -> Unit = {},
     cards: CardStage? = null,
+    keepLine: Boolean = false,
     weather: String? = null,
     alarm: String? = null,
 ) {
@@ -107,7 +108,7 @@ fun StandbyLayout(
                     .onGloballyPositioned { spot.face = it; onFace(it) }.semantics { contentDescription = faceLabel },
             )
         }
-        val words = @Composable { Words(time, line, clockSize, lineWidth, ink, lineInk, wakeWord, onWakeWord, weather, alarm, compact) }
+        val words = @Composable { Words(time, line, clockSize, lineWidth, ink, lineInk, wakeWord, onWakeWord, weather, alarm, compact, keepLine) }
         val unit = cardUnit(maxWidth, maxHeight)
         val stage = @Composable {
             if (cards != null) Box(Modifier.fold(vertical = !wide, share = compact)) { cards.content(unit) }
@@ -163,7 +164,7 @@ private class Spot {
 private fun Words(
     time: String, line: String, clockSize: Dp, lineWidth: Dp, ink: () -> Float, lineInk: () -> Float,
     wakeWord: Wake?, onWakeWord: (Boolean) -> Unit,
-    weather: String?, alarm: String?, compact: () -> Float,
+    weather: String?, alarm: String?, compact: () -> Float, keepLine: Boolean,
 ) {
     // The clock fits the screen, not the font setting. The line under it does follow the setting.
     val clock = with(LocalDensity.current) { clockSize.toSp() }
@@ -177,8 +178,8 @@ private fun Words(
             ),
             maxLines = 1,
         )
-        // With a card up, only the clock stays; the lines below fold away under it.
-        Column(Modifier.fold { 1f - compact() }, horizontalAlignment = Alignment.CenterHorizontally) {
+        // Keep the call status and hang-up hint readable alongside a card.
+        Column(Modifier.fold { if (keepLine) 1f else 1f - compact() }, horizontalAlignment = Alignment.CenterHorizontally) {
         // The clock’s font metrics already supply part of the gap below the digits.
         Spacer(Modifier.height(4.dp))
         val caption = @Composable { modifier: Modifier ->
