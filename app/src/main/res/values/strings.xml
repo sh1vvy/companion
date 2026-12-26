@@ -12,6 +12,11 @@
 
     <string name="talk">Talk to Muse</string>
     <string name="hang_up">End the call</string>
+    <string name="answer">Answer</string>
+    <string name="decline">Decline</string>
+    <string name="face_ringing">Muse is calling</string>
+    <string name="call_ringing">Muse calling · Tap my face to answer</string>
+    <string name="call_missed">Missed call from Muse</string>
     <string name="call_starting">One moment</string>
     <string name="call_listening">I’m listening</string>
     <string name="call_thinking">Thinking</string>

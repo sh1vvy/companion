@@ -1,6 +1,9 @@
 package com.sh1vvy.companion.muse
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.Keep
 import com.chaquo.python.PyObject
@@ -129,6 +132,7 @@ class Muse private constructor(private val context: Context) {
 
     fun release(who: Holder) {
         if (!holders.release(who)) return
+        synchronized(callGuard) { (_call.value as? Call.Ringing)?.let { finishRing(it, Reply.Cancelled) } }
         wake()
         stopper.execute { if (!wanted && Python.isStarted()) python().callAttr("disconnect") }
     }
@@ -152,7 +156,7 @@ class Muse private constructor(private val context: Context) {
     /** One link at a time, on [linkWorker]. The SDK retries dropped connections itself; this is for when it gives up. */
     private fun keepLinked() {
         while (wanted && paired) {
-            _link.value = Link.Connecting
+            updateLink(Link.Connecting)
             val before = synchronized(nudge) { nudges }
             val end = runCatching {
                 python().callAttr("connect", context.filesDir.path, context.getString(R.string.app_name), LinkEvents())
@@ -170,7 +174,7 @@ class Muse private constructor(private val context: Context) {
                 }
             }
         }
-        _link.value = if (paired) Link.Connecting else Link.Unpaired
+        updateLink(if (paired) Link.Connecting else Link.Unpaired)
     }
 
     private fun wake() = synchronized(nudge) {
@@ -183,10 +187,54 @@ class Muse private constructor(private val context: Context) {
     private val callGuard = Any()
     private var talking: Talk? = null   // guarded by callGuard, with _call
 
-    /** Needs the microphone permission. Goes through [Call.Starting] to [Call.On] and ends in [Call.None] or [Call.Failed]. */
-    fun talk() {
+    private val main = Handler(Looper.getMainLooper())
+    private var standby = false
+    private var respond: ((Reply) -> Unit)? = null
+
+    private fun updateLink(state: Link) = synchronized(callGuard) {
+        _link.value = state
+        // Only the invitation belongs to standby. An answered call has its own session.
+        if (state != Link.Connected) (_call.value as? Call.Ringing)?.let { finishRing(it, Reply.Cancelled) }
+    }
+
+    fun standbyVisible(visible: Boolean) = synchronized(callGuard) {
+        standby = visible
+        if (!visible) (_call.value as? Call.Ringing)?.let { finishRing(it, Reply.Cancelled) }
+    }
+
+    /** For an authenticated standby invitation. Null means busy. Replies arrive on the main thread. */
+    fun incomingCall(onReply: (Reply) -> Unit): Call.Ringing? = synchronized(callGuard) {
+        if (!standby || !wanted || link.value != Link.Connected || !_call.value.available) return null
+        val ring = Call.Ringing(SystemClock.uptimeMillis() + 30_000L)
+        respond = onReply
+        _call.value = ring
+        main.postAtTime({ synchronized(callGuard) { finishRing(ring, Reply.Missed) } }, ring, ring.until)
+        ring
+    }
+
+    fun cancel(ring: Call.Ringing) = synchronized(callGuard) { finishRing(ring, Reply.Cancelled) }
+    fun decline(ring: Call.Ringing) = synchronized(callGuard) { finishRing(ring, Reply.Declined) }
+
+    // Under callGuard. Never run link code while holding the lock.
+    private fun finishRing(ring: Call.Ringing, reply: Reply, failure: Call.Why? = null) {
+        val current = _call.value
+        val next = current.resolve(ring, reply, SystemClock.uptimeMillis(), failure)
+        if (current === next) return
+        main.removeCallbacksAndMessages(ring)
+        val send = respond
+        respond = null
+        _call.value = next
+        main.post { send?.invoke(if (next == Call.Missed) Reply.Missed else reply) }
+    }
+
+    fun talk(ring: Call.Ringing? = null) {
         val talk = synchronized(callGuard) {
-            if (talking != null || !paired) return
+            if (talking != null || !paired || !wanted) return
+            if (ring != null) {
+                if (_call.value !== ring) return
+                finishRing(ring, Reply.Answered)
+                if (_call.value != Call.Starting) return
+            } else if (!_call.value.available) return
             Talk().also { talking = it; _call.value = Call.Starting }
         }
         callWorker.execute {
@@ -209,6 +257,7 @@ class Muse private constructor(private val context: Context) {
     /** Silent and deaf at once; telling Muse goodbye happens in the background. */
     fun hangUp() {
         val talk = synchronized(callGuard) {
+            (_call.value as? Call.Ringing)?.let { finishRing(it, Reply.Cancelled) }
             _call.value = Call.None
             talking.also { talking = null }
         } ?: return
@@ -218,10 +267,13 @@ class Muse private constructor(private val context: Context) {
         }
     }
 
-    fun failCall(why: Call.Why) = synchronized(callGuard) { if (talking == null) _call.value = Call.Failed(why) }
+    fun failCall(why: Call.Why, ring: Call.Ringing? = null) = synchronized(callGuard) {
+        if (ring != null) finishRing(ring, Reply.Declined, why)
+        else if (_call.value.available) _call.value = Call.Failed(why)
+    }
 
-    /** Once a failure has been read. */
-    fun forgetCall() = synchronized(callGuard) { if (_call.value is Call.Failed) _call.value = Call.None }
+    /** Once a failure or missed call has been read. */
+    fun forgetCall() = synchronized(callGuard) { if (_call.value is Call.Failed || _call.value == Call.Missed) _call.value = Call.None }
 
     /** How loud whoever is talking is right now, 0 to 1. */
     fun voice(): Float = synchronized(callGuard) { talking }?.audio?.level ?: 0f
@@ -258,7 +310,7 @@ class Muse private constructor(private val context: Context) {
         fun wanted(): Boolean = wanted
         fun onLink(to: String) {
             if (to == "connected") backoff.reset()
-            _link.value = if (to == "connected") Link.Connected else Link.Connecting
+            updateLink(if (to == "connected") Link.Connected else Link.Connecting)
         }
         fun health(): String {
             val now = context.readMoment()
