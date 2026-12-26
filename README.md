@@ -13,6 +13,9 @@ front, drifting and dimming so nothing burns in.
 echo locally before it cuts in. Tap the face again to end the call. At night the first tap only wakes it.
 Leaving the app ends the call too.
 
+**Incoming calls** from your paired Muse use `call.ring` while standby is visible and connected.
+Tap the face to start a voice call or tap beside it to decline. Ringing stops after 30 seconds.
+
 **Hey Muse** is off by default. Once paired, tap **Hey Muse off** beside the date or alarm to enable it.
 The filled dot and **Hey Muse on** mean the microphone is listening continuously, including at night.
 Tap the same switch to stop. The choice survives restarts. Detection pauses when standby loses focus,

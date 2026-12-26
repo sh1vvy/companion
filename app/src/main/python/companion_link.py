@@ -29,8 +29,10 @@ GUIDE = """# Companion
 An old Android phone kept on a desk or bedside as a calm, always-on companion. It shows a small face, the
 time and one line of text. Its owner sleeps from 10:30pm to 5am, when it stays dim.
 
-`device.health` returns its battery level and whether it is charging. It has no other commands: no shell,
-no files and no screen control.
+`device.health` returns its battery level and whether it is charging.
+To call the owner on Companion, invoke `call.ring` once with {}. It returns ringing or busy.
+Ringing lasts up to 30 seconds. Only if the owner answers will the phone start a voice call.
+There is no shell or file access.
 """
 
 
@@ -128,6 +130,9 @@ class PhoneStatus:
     SPECS = {"device.health": {
         "description": "The companion phone's battery level and whether it is charging.",
         "required": {}, "optional": {},
+    }, "call.ring": {
+        "description": "Ring Companion for up to 30 seconds. The owner must answer to start a call.",
+        "required": {}, "optional": {},
     }}
 
     def __init__(self, events):
@@ -137,6 +142,12 @@ class PhoneStatus:
         return self.SPECS
 
     def run(self, command, params, timeout_ms=None):
+        # LinkSession checks the pairing owner before dispatch on the standby connection.
+        if command == "call.ring":
+            if params != {}:
+                return {"ok": False, "error": "call.ring takes no parameters"}
+            status = "ringing" if self._events.ring() else "busy"
+            return {"ok": True, "payload": {"status": status}}
         if command != "device.health":
             return {"ok": False, "error": f"unsupported command: {command}"}
         return {"ok": True, "payload": json.loads(str(self._events.health()))}

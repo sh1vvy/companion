@@ -94,9 +94,20 @@ class LinkTest(unittest.TestCase):
         self.assertEqual(result, ["bluetooth:off"])
         self.assertEqual(radio.closed, 1)
 
-    def test_muse_can_only_ask_about_the_phone(self):
+    def test_ring_only_requests_an_invitation(self):
+        events = mock.Mock(spec=["ring"])
+        events.ring.side_effect = [True, False]
+        phone = companion_link.PhoneStatus(events)
+        self.assertIn("`call.ring`", companion_link.GUIDE)
+        self.assertFalse(phone.run("call.ring", {"answer": True})["ok"])
+        events.ring.assert_not_called()
+        for status in ("ringing", "busy"):
+            self.assertEqual(phone.run("call.ring", {}), {"ok": True, "payload": {"status": status}})
+        self.assertEqual(events.ring.call_args_list, [mock.call(), mock.call()])
+
+    def test_standby_command_allowlist(self):
         phone = companion_link.PhoneStatus(Events())
-        self.assertEqual(set(phone.specs(node_id="x")), {"device.health"})
+        self.assertEqual(set(phone.specs(node_id="x")), {"device.health", "call.ring"})
         self.assertEqual(phone.run("device.health", {})["payload"]["battery_percent"], 46)
         for command in ("system.run", "file.read", "file.write"):
             self.assertFalse(phone.run(command, {"command": "id"})["ok"])
@@ -261,6 +272,7 @@ class TalkTest(unittest.TestCase):
         self.assertEqual(muse.ended, 1)
         self.assertFalse(muse.options["register_device"])
         self.assertFalse(muse.options["run_command"]("system.run", {})["ok"])
+        self.assertFalse(muse.options["run_command"]("call.ring", {})["ok"])
 
     def test_barge_in_cancels_fences_late_audio_and_keeps_onset(self):
         def delta(provider, pcm):

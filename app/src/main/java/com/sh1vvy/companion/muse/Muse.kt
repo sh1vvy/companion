@@ -410,6 +410,9 @@ class Muse private constructor(private val context: Context) {
             if (to == "connected") backoff.reset()
             updateLink(if (to == "connected") Link.Connected else Link.Connecting)
         }
+        // Acknowledge the invitation immediately. Only the local answer gesture starts talk().
+        fun ring(): Boolean = paired && incomingCall {} != null
+
         fun health(): String {
             val now = context.readMoment()
             return JSONObject().put("battery_percent", now.batteryPercent).put("charging", now.charging).toString()
