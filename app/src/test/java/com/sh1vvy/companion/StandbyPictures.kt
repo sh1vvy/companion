@@ -30,14 +30,22 @@ class StandbyPictures {
             StandbyLayout(time, line, "", lightAngleAt(at), { pose }, { drift }, { ink }, lineInk = { lineInk }, listening = listening, wakeWord = wakeWord)
         }
 
-    /** A couple of seconds of someone talking, stopped mid-word with characters in flight. */
-    private fun heard(width: Float, height: Float, night: Float = 0f, seconds: Float = 1.55f, voice: (Double) -> Float = ListeningTest::speech) =
+    /**
+     * A couple of seconds of someone talking, stopped mid-word with characters in flight. [said] is what the
+     * recognizer settles and when, in seconds: the field draws only those words.
+     */
+    private fun heard(
+        width: Float, height: Float, night: Float = 0f, seconds: Float = 1.55f, voice: (Double) -> Float = ListeningTest::speech,
+        said: List<Pair<Float, String>> = listOf(0.35f to "put", 0.6f to "the", 0.85f to "kettle", 1.15f to "on"),
+    ) =
         Listening().apply {
             on = true
             this.night = night
             dim = 1f - 0.65f * night
+            val words = ArrayDeque(said)
             var t = 0f
             while (t < seconds) {
+                while (words.isNotEmpty() && words.first().first <= t) hear(words.removeFirst().second)
                 this.voice = voice(time)
                 advance(1f / 60, width, height, 2.625f)
                 t += 1f / 60
@@ -93,7 +101,7 @@ class StandbyPictures {
 
     @Test fun hearingQuiet() = draw(
         "hearingQuiet", "8:42", "I’m listening. Tap my face to end", LocalTime.of(20, 42), FacePose(wake = 1f).during(listening = 1f), 0.6f,
-        lineInk = 0.85f, listening = heard(1080f, 2340f, seconds = 1.5f) { 0f },
+        lineInk = 0.85f, listening = heard(1080f, 2340f, seconds = 1.5f, voice = { 0f }, said = emptyList()),
     )
 
     @Test fun hearingAtNight() = draw(

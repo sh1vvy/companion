@@ -50,6 +50,12 @@ class CallAudio(private val context: Context, private val onSpeaking: (Boolean) 
 
     private var captureLimit = CAPTURE_FRAMES
 
+    /**
+     * Shown each captured frame after the call has it, silence while Muse is speaking so its own voice isn't
+     * taken for shivvy's. Must be quick and must not keep or change the frame; anything it throws is ignored.
+     */
+    @Volatile var tap: ((ByteArray) -> Unit)? = null
+
     /** False if the microphone or speaker can't be had. Closed before it opened counts as fine: nobody's waiting. */
     fun open(listening: AudioRecord? = null): Boolean {
         try {
@@ -168,6 +174,7 @@ class CallAudio(private val context: Context, private val onSpeaking: (Boolean) 
                         flushTrack = true
                     }
                 }
+                tap?.let { runCatching { it(if (speaking) SILENT_FRAME else frame) } }
             }
         } finally {
             close()
@@ -243,6 +250,7 @@ class CallAudio(private val context: Context, private val onSpeaking: (Boolean) 
         const val AUDIBLE = 300f
         /** A breath between sentences isn't the end of speaking. */
         const val PAUSE_BYTES = RATE * 2 * 6 / 10
+        val SILENT_FRAME = ByteArray(FRAME_BYTES)
         val Speech: AudioAttributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
     }

@@ -26,11 +26,12 @@ import kotlin.random.Random
 
 /**
  * The voice being heard, as embers on the bottom edge: a hill of lit dots that follows the microphone.
- * Its dots lift off the crest and gather into little dot-matrix words, which peel away letter by letter
- * and float up into the face's ear. No surface behind it; only lit dots use pixels.
+ * Sparks lift off the crest with the voice. The words actually said, given to [hear] by the phone's
+ * on-device recognizer, gather out of the crest into little dot-matrix words, which peel away letter by
+ * letter and float up into the face's ear. No surface behind it; only lit dots use pixels.
  *
- * Nothing here knows what was said. The words are made up, soft syllables whose length follows how long
- * the voice ran, so nothing private is ever drawn.
+ * Nothing is ever made up: with no recognizer there are only sparks. A word is held only while it's in
+ * flight, and its slot is wiped as it lands.
  *
  * One frame is [advance] then drawing, both from [draw]. The screen's frame loop sets [on], [voice], [dim]
  * and [night] and bumps [clock] so the canvas redraws; nothing recomposes.
@@ -80,11 +81,12 @@ class Listening(seed: Long = 7) {
     private var openedAt = 0.0
     private var lastVoiced = Double.NEGATIVE_INFINITY
     private var spoke = false
-    private var pendingLetters = 0f
-    private var wordGoal = 4
-    private var quietFor = 0f
+    private var offAt = Double.NEGATIVE_INFINITY
+    /** Words said but not yet drawn, oldest first. */
+    private val waiting = ArrayDeque<String>()
     private var sparkDebt = 0f
-    private var nextSide = 1
+    /** Where the next word goes on its line, from the band's left; words are laid out in reading order. */
+    private var cursor = 0f
 
     // Loose sparks, each on its own way to the ear.
     private val sparkX = FloatArray(SPARKS)
@@ -99,11 +101,12 @@ class Listening(seed: Long = 7) {
     private val wordY = FloatArray(WORDS)
     private val wordBorn = DoubleArray(WORDS) { Double.NEGATIVE_INFINITY }
     private val wordLen = IntArray(WORDS)
+    private val wordRow = IntArray(WORDS)
     private val wordSeed = IntArray(WORDS)
     private val wordJitter = FloatArray(WORDS * LETTERS)
     private val wordGlyph = IntArray(WORDS * LETTERS)
 
-    /** The letters of word [w], for tests: made up, never what was said. */
+    /** The letters of word [w], for tests. */
     internal fun wordText(w: Int): String = String(CharArray(wordLen[w]) { GLYPH_CHARS[wordGlyph[w * LETTERS + it]] })
     internal val liveWords: List<String> get() = (0 until WORDS).filter { wordLive(it) }.map { wordText(it) }
     internal var landed = 0
@@ -111,9 +114,25 @@ class Listening(seed: Long = 7) {
 
     /** Still something to draw: the hill sinking away, or characters in flight. */
     val busy: Boolean
-        get() = presence > 0.004f || (0 until SPARKS).any { sparkLive(it) } || (0 until WORDS).any { wordLive(it) }
+        get() = presence > 0.004f || waiting.isNotEmpty() || (0 until SPARKS).any { sparkLive(it) } || (0 until WORDS).any { wordLive(it) }
 
     internal val wordsInFlight: Int get() = (0 until WORDS).count { wordLive(it) }
+    /** Every word still held, drawn or waiting, for tests. */
+    internal val held: List<String> get() = (0 until WORDS).filter { wordLen[it] > 0 }.map { wordText(it) } + waiting
+
+    /**
+     * A word shivvy said. Drawn if it's their turn, or only just stopped being (the recognizer settles the last
+     * words a moment after the voice stops); otherwise dropped. Only letters the font has are kept.
+     */
+    fun hear(word: String) {
+        // Only while frames are still coming: a word left waiting with the field stopped would be stale later.
+        if (!moving || !(on || (busy && time - offAt < LATE_S))) return
+        val drawable = word.lowercase().filter { it in GLYPH_CHARS }.take(LETTERS)
+        if (drawable.isEmpty()) return
+        // Far behind, the oldest is the least use: keep up with what's being said now.
+        if (waiting.size >= WAITING) waiting.removeFirst()
+        waiting.addLast(drawable)
+    }
 
     /** Dots lit above the unlit grid, a stand-in for how much of the edge is burning. */
     internal fun litDots(): Int {
@@ -139,10 +158,12 @@ class Listening(seed: Long = 7) {
         if (!moving) presence = if (on) 1f else 0f
         if (on && !wasOn) {
             openedAt = time
+            waiting.clear()
             spoke = false
             lastVoiced = Double.NEGATIVE_INFINITY
             alive = 1f
         }
+        if (!on && wasOn) offAt = time
         wasOn = on
 
         val voiced = v > VOICED
@@ -159,17 +180,13 @@ class Listening(seed: Long = 7) {
         stepHill(dt, v)
         earGlow *= exp(-dt / 0.33f)
 
+        if (!moving || rows == 0 || (!on && time - offAt >= LATE_S)) waiting.clear()
+        // One word at a time out of the crest, so they don't land on each other.
+        if (waiting.isNotEmpty() && time - lastSpawn >= SPAWN_GAP_S && spawnWord(waiting.first())) {
+            waiting.removeFirst()
+            lastSpawn = time
+        }
         if (on && moving && rows > 0) {
-            if (voiced) {
-                pendingLetters += dt * LETTERS_PER_S * (0.5f + 0.5f * min(1f, v * 1.5f))
-                quietFor = 0f
-            } else quietFor += dt
-            if (pendingLetters >= wordGoal || (quietFor > 0.09f && pendingLetters >= 2f)) {
-                spawnWord(pendingLetters.toInt().coerceIn(2, LETTERS))
-                pendingLetters = 0f
-                wordGoal = 3 + random.nextInt(LETTERS - 2)
-            } else if (quietFor > 0.3f) pendingLetters = 0f   // a click isn't a word
-
             sparkDebt += dt * SPARKS_PER_S * v * v
             while (sparkDebt >= 1f) { sparkDebt -= 1f; spawnSpark() }
         }
@@ -183,6 +200,11 @@ class Listening(seed: Long = 7) {
         for (w in 0 until WORDS) for (i in 0 until wordLen[w]) {
             val end = wordBorn[w] + peel(i) + fly()
             if (end > before && end <= time) { earGlow = min(1f, earGlow + 0.1f); landed++ }
+        }
+        // Landed: forget it.
+        for (w in 0 until WORDS) if (wordLen[w] > 0 && !wordLive(w)) {
+            wordLen[w] = 0
+            wordGlyph.fill(0, w * LETTERS, (w + 1) * LETTERS)
         }
     }
 
@@ -242,30 +264,50 @@ class Listening(seed: Long = 7) {
         sparkJitter[s] = random.nextFloat() * 2 - 1
     }
 
-    private fun spawnWord(len: Int) {
-        val w = (0 until WORDS).firstOrNull { !wordLive(it) } ?: return
+    private var lastSpawn = Double.NEGATIVE_INFINITY
+
+    /** False if every slot is in flight; the word waits. */
+    private fun spawnWord(text: String): Boolean {
+        val w = (0 until WORDS).firstOrNull { !wordLive(it) } ?: return false
+        val len = text.length
         val advance = LETTER_DP * density
-        // Alternate sides of the crest, so words that follow each other don't stack.
-        nextSide = -nextSide
         // Docked, the face is on the left and the words stay under it, clear of the line on the right.
-        val centre = if (wide) width * (0.36f + nextSide * (0.02f + 0.07f * random.nextFloat())) + shift
-        else width * (0.5f + nextSide * (0.04f + 0.12f * random.nextFloat())) + shift
         val margin = 24 * density
-        wordX[w] = (centre - len * advance / 2).coerceIn(margin, max(margin, width - margin - len * advance))
+        val left = (if (wide) width * 0.12f else margin) + shift
+        val right = (if (wide) width * 0.58f else width - margin) + shift
+        val span = len * advance
+        // Read left to right, like the sentence they came from: after the last word, or back at the start
+        // of the line once it's full or quiet. The second row is for when the first is still taken there.
+        val start = left + (right - left) * 0.16f
+        if ((0 until WORDS).none { it != w && wordLive(it) }) cursor = start
+        val tries = listOf(cursor to 0, cursor to 1, left to 0, left to 1).map { (x, row) -> (if (x + span > right) left else x) to row }
+        val (x, row) = tries.firstOrNull { (x, row) -> !onLine(x, x + span, row) } ?: return false
+        cursor = x + span + advance
+        wordX[w] = x.coerceIn(margin, max(margin, width - margin - span))
+        wordRow[w] = row
         // Just clear of the hill's highest reach, so letters never sit on lit dots.
-        wordY[w] = base - (rows - 1) * pitch - 18 * density
+        wordY[w] = base - (rows - 1) * pitch - 18 * density - row * ROW_DP * density
         wordBorn[w] = time
         wordLen[w] = len
         wordSeed[w] = random.nextInt(1 shl 20)
         for (i in 0 until LETTERS) wordJitter[w * LETTERS + i] = random.nextFloat() * 2 - 1
-        // Soft syllables: a consonant now and then, always a vowel after it. Only gentle letters, so no
-        // made-up word can come out rude or read like something that was said.
-        var vowel = random.nextFloat() < 0.3f
-        for (i in 0 until len) {
-            val from = if (vowel) VOWELS else CONSONANTS
-            wordGlyph[w * LETTERS + i] = GLYPH_CHARS.indexOf(from[random.nextInt(from.length)])
-            vowel = !vowel || (vowel && i > 0 && random.nextFloat() < 0.12f)
+        for (i in 0 until len) wordGlyph[w * LETTERS + i] = GLYPH_CHARS.indexOf(text[i])
+        return true
+    }
+
+    /** A word on [row] still has letters gathered between [from] and [to]. */
+    private fun onLine(from: Float, to: Float, row: Int): Boolean {
+        val advance = LETTER_DP * density
+        for (w in 0 until WORDS) {
+            if (!wordLive(w) || wordRow[w] != row) continue
+            val age = time - wordBorn[w]
+            // Letters leave left to right; the rest still hold their place.
+            val first = (0 until wordLen[w]).firstOrNull { age < peel(it) } ?: continue
+            val a = wordX[w] + first * advance
+            val b = wordX[w] + wordLen[w] * advance
+            if (from < b + advance / 2 && to > a - advance / 2) return true
         }
+        return false
     }
 
     private fun sparkLive(s: Int) = time - sparkBorn[s] < sparkLife[s]
@@ -492,16 +534,24 @@ class Listening(seed: Long = 7) {
         private const val DRIFT_DP = 32f
         private const val NIGHT_ROWS = 10
         private const val SPARKS = 48
-        private const val WORDS = 6
-        private const val LETTERS = 8
+        private const val WORDS = 8
+        /** The longest word drawn; longer ones are cut, as they'd run off a docked screen. */
+        private const val LETTERS = 12
+        /** Words waiting to be drawn, at most. */
+        private const val WAITING = 4
+        /** Between one word gathering and the next. */
+        private const val SPAWN_GAP_S = 0.28
+        /** After the turn ends, the last words may still come. */
+        private const val LATE_S = 2.5
         /** One cell of a letter's 5 by 7 dot grid. */
         private const val CELL_DP = 2.5f
         /** A letter and the gap after it: five cells and one. */
         private const val LETTER_DP = CELL_DP * 6
+        /** The second row of words, above the first. */
+        private const val ROW_DP = 26f
         /** How fast a gathered word drifts up while it holds. */
         private const val RISE_DP = 7f
         private const val VOICED = 0.14f
-        private const val LETTERS_PER_S = 13f
         private const val SPARKS_PER_S = 6f
         private const val EMERGE_S = 0.42f
         private const val EMERGE_STAGGER_S = 0.04
@@ -515,30 +565,52 @@ class Listening(seed: Long = 7) {
         private const val EMBERS_S = 40.0
         private const val EMBER = 0.32f
 
-        private const val VOWELS = "aeiou"
-        private const val CONSONANTS = "lmnrstvkdh"
-
-        /** Lowercase dot-matrix letters, 5 cells wide and 7 tall, baseline on the bottom row, no descenders. */
+        /**
+         * Lowercase dot-matrix letters, digits and the apostrophe, 5 cells wide and 7 tall, baseline on the
+         * bottom row. No descenders: g, j, p, q and y sit their tails on the baseline.
+         */
         private val FONT = mapOf(
             'a' to "..... ..... .###. ....# .#### #...# .####",
+            'b' to "#.... #.... ####. #...# #...# #...# ####.",
+            'c' to "..... ..... .###. #.... #.... #...# .###.",
             'd' to "....# ....# .#### #...# #...# #...# .####",
             'e' to "..... ..... .###. #...# ##### #.... .###.",
+            'f' to "..##. .#..# .#... ###.. .#... .#... .#...",
+            'g' to "..... .#### #...# #...# .#### ....# .###.",
             'h' to "#.... #.... ####. #...# #...# #...# #...#",
             'i' to "..#.. ..... .##.. ..#.. ..#.. ..#.. .###.",
+            'j' to "...#. ..... ..##. ...#. ...#. #..#. .##..",
             'k' to "#.... #.... #..#. #.#.. ##... #.#.. #..#.",
             'l' to ".##.. ..#.. ..#.. ..#.. ..#.. ..#.. .###.",
             'm' to "..... ..... ##.#. #.#.# #.#.# #.#.# #.#.#",
             'n' to "..... ..... ####. #...# #...# #...# #...#",
             'o' to "..... ..... .###. #...# #...# #...# .###.",
+            'p' to "..... ####. #...# #...# ####. #.... #....",
+            'q' to "..... .#### #...# #...# .#### ....# ....#",
             'r' to "..... ..... #.##. ##..# #.... #.... #....",
             's' to "..... ..... .#### #.... .###. ....# ####.",
             't' to ".#... .#... ####. .#... .#... .#..# ..##.",
             'u' to "..... ..... #...# #...# #...# #..## .##.#",
             'v' to "..... ..... #...# #...# #...# .#.#. ..#..",
+            'w' to "..... ..... #...# #...# #.#.# #.#.# .#.#.",
+            'x' to "..... ..... #...# .#.#. ..#.. .#.#. #...#",
+            'y' to "..... #...# #...# #...# .#### ....# .###.",
+            'z' to "..... ..... ##### ...#. ..#.. .#... #####",
+            '0' to ".###. #...# #..## #.#.# ##..# #...# .###.",
+            '1' to "..#.. .##.. ..#.. ..#.. ..#.. ..#.. .###.",
+            '2' to ".###. #...# ....# ...#. ..#.. .#... #####",
+            '3' to "##### ...#. ..#.. ...#. ....# #...# .###.",
+            '4' to "...#. ..##. .#.#. #..#. ##### ...#. ...#.",
+            '5' to "##### #.... ####. ....# ....# #...# .###.",
+            '6' to "..##. .#... #.... ####. #...# #...# .###.",
+            '7' to "##### ....# ...#. ..#.. .#... .#... .#...",
+            '8' to ".###. #...# #...# .###. #...# #...# .###.",
+            '9' to ".###. #...# #...# .#### ....# ...#. .##..",
+            '\'' to "..#.. ..#.. .#... ..... ..... ..... .....",
         )
-        private val GLYPH_CHARS = FONT.keys.toCharArray()
+        internal val GLYPH_CHARS = String(FONT.keys.toCharArray())
         /** Each letter's lit cells as (column, row) pairs. */
-        private val GLYPHS: Array<IntArray> = Array(GLYPH_CHARS.size) { g ->
+        private val GLYPHS: Array<IntArray> = Array(GLYPH_CHARS.length) { g ->
             val rows = FONT.getValue(GLYPH_CHARS[g]).split(' ')
             buildList { for (r in rows.indices) for (c in 0 until 5) if (rows[r][c] == '#') { add(c); add(r) } }.toIntArray()
         }
