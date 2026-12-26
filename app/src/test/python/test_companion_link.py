@@ -105,9 +105,28 @@ class LinkTest(unittest.TestCase):
             self.assertEqual(phone.run("call.ring", {}), {"ok": True, "payload": {"status": status}})
         self.assertEqual(events.ring.call_args_list, [mock.call(), mock.call()])
 
+    def test_cards(self):
+        events = mock.Mock(spec=["showCard", "clearCard"])
+        phone = companion_link.PhoneStatus(events)
+        for bad in (None, [], {}, {"text": 3}, {"text": " "}, {"text": "a\nb"},
+                    {"text": "a"*161}, {"text": "a", "title": "b"*41}, {"text": "a", "url": "x"}):
+            self.assertFalse(phone.run("cards.show", bad)["ok"])
+        self.assertFalse(phone.run("cards.clear", {"text": "a"})["ok"])
+        self.assertFalse(events.mock_calls)
+        result = phone.run("cards.show", {"text": "stretch"})
+        self.assertEqual(result, {"ok": True, "payload": {"accepted": True}})
+        events.showCard.assert_called_once_with("", "stretch")
+        self.assertTrue(phone.run("cards.show", {"title": "Today", "text": "stretch"})["ok"])
+        events.showCard.assert_called_with("Today", "stretch")
+        self.assertTrue(phone.run("cards.clear", {})["ok"])
+        events.clearCard.assert_called_once_with()
+        events.showCard.side_effect = ValueError("private")
+        self.assertEqual(phone.run("cards.show", {"text": "private"}),
+                         {"ok": False, "error": "card unavailable"})
+
     def test_standby_command_allowlist(self):
         phone = companion_link.PhoneStatus(Events())
-        self.assertEqual(set(phone.specs(node_id="x")), {"device.health", "call.ring"})
+        self.assertEqual(set(phone.specs(node_id="x")), {"device.health", "call.ring", "cards.show", "cards.clear"})
         self.assertEqual(phone.run("device.health", {})["payload"]["battery_percent"], 46)
         for command in ("system.run", "file.read", "file.write"):
             self.assertFalse(phone.run(command, {"command": "id"})["ok"])

@@ -26,6 +26,12 @@ from then on can reach Muse, including up to ten seconds buffered in memory whil
 The experimental model can miss a wake or trigger by mistake. A wake call ends if the SDK hears
 no speech in the first five seconds of captured audio. Tap the face to hang up at any time.
 
+**Card data** is ready for the display layer. Paired Muse can send a short message with `cards.show`
+and dismiss it with `cards.clear`. Messages expire after 30 seconds. Anyone nearby could see them.
+Keep secrets and transcripts out of cards. Muse gets no calendar, alarm, playback or reminder data.
+Weather uses fixed city coordinates sent to [Open-Meteo](https://open-meteo.com/). Calendar access
+requires permission. Alarm actions open the phone’s Clock app.
+
 **What Muse can see:** this phone's battery level and whether it's charging. Meta's SDK also offers a shell
 and file access; this app leaves both out. With Hey Muse off, the microphone is used only for calls you start or answer.
 

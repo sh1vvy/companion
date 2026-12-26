@@ -1,6 +1,8 @@
 package com.sh1vvy.companion.muse
 
 import android.Manifest
+import com.sh1vvy.companion.cards.Cards
+import com.sh1vvy.companion.cards.Push
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioRecord
@@ -412,6 +414,9 @@ class Muse private constructor(private val context: Context) {
         }
         // Acknowledge the invitation immediately. Only the local answer gesture starts talk().
         fun ring(): Boolean = paired && incomingCall {} != null
+
+        fun showCard(title: String, text: String) = Cards.show(Push(title, text))
+        fun clearCard() = Cards.clear()
 
         fun health(): String {
             val now = context.readMoment()
