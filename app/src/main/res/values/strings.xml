@@ -5,7 +5,25 @@
     <string name="face_resting">Your companion, resting</string>
     <string name="face_awake">Your companion, awake</string>
     <string name="face_asleep">Your companion, asleep</string>
+    <string name="face_listening">Your companion, listening</string>
+    <string name="face_thinking">Your companion, thinking</string>
+    <string name="face_speaking">Your companion, speaking</string>
     <string name="wake">Wake</string>
+
+    <string name="talk">Talk to Muse</string>
+    <string name="hang_up">End the call</string>
+    <string name="call_starting">One moment</string>
+    <string name="call_listening">I’m listening</string>
+    <string name="call_thinking">Thinking</string>
+    <string name="call_speaking">Speaking</string>
+    <string name="call_listening_first">I’m listening. Tap my face to end</string>
+    <string name="call_how_to_end">Tap my face to end</string>
+    <string name="call_no_microphone">I need the microphone to hear you</string>
+    <string name="call_microphone_blocked">Allow the microphone in App info</string>
+    <string name="call_audio">The microphone or speaker stopped working</string>
+    <string name="call_refused">Muse can’t take calls on your account yet</string>
+    <string name="call_unreachable">I couldn’t reach Muse</string>
+    <string name="call_dropped">I lost Muse. Tap to try again</string>
 
     <string name="hold_to_connect">Hold to connect Muse</string>
     <string name="connect">Connect Muse</string>

@@ -20,6 +20,14 @@ data class FacePose(
     val wake: Float = 0f,
     /** 0 up, 1 asleep. */
     val sleep: Float = 0f,
+    /** 0 a smile, 1 wide open mid-word. */
+    val mouth: Float = 0f,
+    /** Extra light around it, 0 to 1. */
+    val lift: Float = 0f,
+    /** 0 smiling, 1 the small mouth of someone working something out. */
+    val ponder: Float = 0f,
+    /** 0 at ease, 1 all ears: head tilted, a little closer, eyes wide. Held through the silences. */
+    val attend: Float = 0f,
 )
 
 /**
@@ -38,6 +46,30 @@ fun poseAt(t: Double, wake: Float, sleep: Float, touchX: Float = 0f, touchY: Flo
         gazeY = glance(t, seed = 47) * 0.5f * wander * awakeEnough + touchY * wake,
         wake = wake,
         sleep = sleep,
+    )
+}
+
+/**
+ * The same face in a conversation. The three moods are how far into each one it is, 0 to 1, and fade
+ * into each other.
+ *
+ * @param voice how loud whoever is talking is, 0 to 1
+ */
+fun FacePose.talking(t: Double, listening: Float, thinking: Float, speaking: Float, voice: Float): FacePose {
+    val elsewhere = (1f - listening - thinking - speaking).coerceIn(0f, 1f)
+    // It looks at you while either of you speaks, and up and away while it thinks.
+    val pondering = sin(2.0 * PI * t / PONDER_S).toFloat()
+    val pulse = 0.5f + 0.5f * sin(2.0 * PI * t / PULSE_S).toFloat()
+    // At night it opens its eyes further to talk, but its light stays as low as when it's only woken.
+    val open = 1f + 0.7f * sleep * (1f - elsewhere)
+    return copy(
+        eyeOpen = eyeOpen * open,
+        gazeX = gazeX * elsewhere + thinking * 0.6f * pondering,
+        gazeY = gazeY * elsewhere - thinking * 0.85f,
+        mouth = speaking * voice,
+        lift = (listening * voice + thinking * 0.45f * pulse + speaking * 0.35f * voice).coerceIn(0f, 1f) * (1f - 0.6f * sleep),
+        ponder = thinking,
+        attend = listening,
     )
 }
 
@@ -89,6 +121,8 @@ private fun noise(cell: Double, seed: Int): Double {
 /** Longer than one resting frame, so a blink is never joined halfway. */
 private const val LOOK_AHEAD_S = 0.12
 private const val BREATH_S = 6.0
+private const val PONDER_S = 6.5
+private const val PULSE_S = 2.8
 private const val BLINK_EVERY_S = 5.5
 private const val BLINK_S = 0.24
 private const val GLANCE_EVERY_S = 8.0

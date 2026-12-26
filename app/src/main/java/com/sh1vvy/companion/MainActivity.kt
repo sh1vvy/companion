@@ -45,6 +45,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        Muse.get(this).hangUp()   // never listens from the background
         Muse.get(this).disconnect()
         super.onStop()
     }

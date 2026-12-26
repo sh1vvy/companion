@@ -1,19 +1,24 @@
 """Run from the project folder: uv run --python 3.11 --with cryptography --with websockets app/src/test/python/test_companion_link.py"""
 
+import asyncio
+import base64
 import json
 import pathlib
+import struct
 import sys
 import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[4]
 sys.path[:0] = [str(ROOT / "app/src/main/python"), str(ROOT / "vendor/muse-gadget-sdk/src")]
 
 import companion_link  # noqa: E402
-from musegadget import network, tls  # noqa: E402
+from musegadget import config, identity, link_client, muse_api, network, server_hosts, tls  # noqa: E402
 from musegadget.ble_framing import ChunkAssembler, encode_chunks  # noqa: E402
+from musegadget.streaming import HTTPStatusError  # noqa: E402
 
 
 class FakeRadio:
@@ -95,6 +100,154 @@ class LinkTest(unittest.TestCase):
         self.assertEqual(phone.run("device.health", {})["payload"]["battery_percent"], 46)
         for command in ("system.run", "file.read", "file.write"):
             self.assertFalse(phone.run(command, {"command": "id"})["ok"])
+
+
+class FakeAudio:
+    """Kotlin's CallAudio: a quiet microphone, and a speaker that plays at once."""
+
+    def __init__(self): self.open, self.heard, self.next = True, b"", 0
+    def isOpen(self): return self.open
+    def queueBytes(self): return 8 * 1920
+    def queuedBytes(self): return 0
+    def capturedBytes(self): return 0
+    def outputLatency(self): return 0.0
+    def inputLatency(self): return 0.0
+    def clearCapture(self): pass
+    def flush(self): return 0
+
+    def read(self):   # a frame every 40 ms, as a real one gives
+        if time.monotonic() < self.next:
+            return None
+        self.next = time.monotonic() + 0.04
+        return bytes(1920)
+
+    def write(self, pcm):
+        self.heard += pcm
+        return self.open
+
+
+class CallEvents:
+    def __init__(self): self.seen, self.ready = [], threading.Event()
+    def onReady(self): self.seen.append("ready"); self.ready.set()
+    def onThinking(self, now): self.seen.append("thinking" if now else "done")
+
+
+class FakeStream:
+    def __init__(self, muse): self.muse = muse
+    async def half_close(self): pass
+    async def aclose(self): pass
+
+    async def wait_response(self):
+        if self.muse.status != 200:
+            raise HTTPStatusError(self.muse.status, b"")
+
+    async def send_body(self, data, check=None):
+        if check:
+            check()
+        event = json.loads(data)
+        if event["type"] == "hatch.voice.call.start":
+            self.muse.call_id = event["call_id"]
+
+    async def __aiter__(self):
+        yield self.line({"type": "hatch.voice.session", "call_id": self.muse.call_id, "session_id": "s"})
+        for event in self.muse.script:
+            await asyncio.sleep(0.05)
+            yield self.line(event)
+        while self.muse.stays and not self.muse.ended:
+            await asyncio.sleep(0.01)
+
+    @staticmethod
+    def line(event): return json.dumps(event).encode() + b"\n"
+
+
+class FakeMuse:
+    """Stands in for LinkSession; the SDK's own VoiceCall runs on top of it."""
+
+    def __init__(self, script=(), status=200, stays=False):
+        self.script, self.status, self.stays, self.ended = script, status, stays, 0
+
+    def __call__(self, **options):
+        self.options = options
+        return self
+
+    async def run(self, stop): await stop.wait()
+    async def wait_transport_ready(self, timeout): pass
+    async def stream_request(self, *args, **kwargs): return FakeStream(self)
+
+    async def request(self, method, path, *args, **kwargs):
+        self.ended += path == "/voice/end-call"
+        return {"ok": True, "response": {"ok": True, "result": {"ok": True}}}
+
+
+class TalkTest(unittest.TestCase):
+    def talk(self, muse, audio=None, during=None, state=config.VALID):
+        audio, events, result = audio or FakeAudio(), CallEvents(), []
+        pairing = {"access_token": "t", "node_id": "node"}
+        who = mock.Mock(paired_node_id=lambda _: "node")
+        vm = {"vm_id": "vm", "vm_auth_token": "a", "is_default": True}
+        with tempfile.TemporaryDirectory() as home, \
+                mock.patch.object(config, "pairing_state", lambda: (state, pairing)), \
+                mock.patch.object(config, "pairing_owner", lambda _: "me"), \
+                mock.patch.object(identity, "load_or_create", lambda: who), \
+                mock.patch.object(muse_api, "fetch_vms_with_status", lambda *_: ([vm], 200)), \
+                mock.patch.object(muse_api, "vm_session_id", lambda _: "vm"), \
+                mock.patch.object(server_hosts, "noise_host", lambda _: "host"), \
+                mock.patch.object(link_client, "LinkSession", muse):
+            thread = threading.Thread(target=lambda: result.append(companion_link.talk(home, 7, audio, events)), daemon=True)
+            thread.start()
+            if during:
+                self.assertTrue(events.ready.wait(10))
+                during(audio)
+            thread.join(10)
+            self.assertFalse(thread.is_alive())
+        return result[0], events.seen, audio
+
+    def test_a_turn_is_thought_about_and_heard(self):
+        voice = struct.pack("<960h", *([4000, -4000] * 480))
+        muse = FakeMuse([
+            {"type": "hatch.voice.turn_started", "submission_message_id": "m1", "item_id": "i1"},
+            {"type": "response.created", "response": {"id": "r1"}},
+            {"type": "response.output_audio.delta", "response_id": "r1", "delta": base64.b64encode(voice).decode()},
+            {"type": "response.done", "response": {"id": "r1", "status": "completed"}},
+            {"type": "hatch.voice.turn_settled", "response_message_id": "m1"},
+        ])
+        end, seen, audio = self.talk(muse)
+        self.assertEqual((end, seen), ("ended", ["ready", "thinking", "done"]))
+        self.assertEqual(audio.heard, voice)
+        self.assertEqual(muse.ended, 1)
+        self.assertFalse(muse.options["register_device"])
+        self.assertFalse(muse.options["run_command"]("system.run", {})["ok"])
+
+    def test_hanging_up_tells_muse(self):
+        muse = FakeMuse(stays=True)
+        end, _, _ = self.talk(muse, during=lambda _: companion_link.hang_up(7))
+        self.assertEqual((end, muse.ended), ("ended", 1))
+
+    def test_an_old_hang_up_leaves_a_new_call_alone(self):
+        def during(_):
+            companion_link.hang_up(6)
+            time.sleep(0.3)
+            self.assertEqual(muse.ended, 0)
+            companion_link.hang_up(7)
+        muse = FakeMuse(stays=True)
+        self.talk(muse, during=during)
+        self.assertEqual(muse.ended, 1)
+
+    def test_a_dead_microphone_ends_the_call(self):
+        muse = FakeMuse(stays=True)
+        end, _, _ = self.talk(muse, during=lambda audio: setattr(audio, "open", False))
+        self.assertEqual((end, muse.ended), ("audio", 1))
+
+    def test_says_when_muse_refuses(self):
+        self.assertEqual(self.talk(FakeMuse(status=403))[0], "refused")
+        self.assertEqual(self.talk(FakeMuse(status=500))[0], "failed")
+
+    def test_never_calls_once_unpaired_or_hung_up(self):
+        self.assertEqual(self.talk(FakeMuse(), state=config.REJECTED)[0], "unpaired")
+        audio, muse = FakeAudio(), FakeMuse()
+        audio.open = False
+        self.assertEqual(self.talk(muse, audio)[0], "ended")
+        self.assertEqual(muse.ended, 0)
 
 
 if __name__ == "__main__":

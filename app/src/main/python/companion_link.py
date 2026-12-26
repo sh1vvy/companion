@@ -1,7 +1,7 @@
-"""Runs Meta's Muse Gadget SDK inside the app: pairing, then staying connected.
+"""Runs Meta's Muse Gadget SDK inside the app: pairing, staying connected, and talking.
 
-The SDK is used as it is. Android supplies two things it expects from Linux: a Bluetooth radio (Kotlin's
-MuseRadio, in place of BlueZ) and a place to keep its files.
+The SDK is used as it is. Android supplies what it expects from Linux: a Bluetooth radio (Kotlin's
+MuseRadio, in place of BlueZ), a microphone and speaker (CallAudio), and a place to keep its files.
 """
 
 import asyncio
@@ -17,6 +17,11 @@ log = logging.getLogger("companion")
 _guard = threading.Lock()
 _pairing = None      # the open BleServer
 _connection = None   # (event loop, service)
+_call = None         # (Kotlin's number for it, event loop, task)
+
+# Nobody is cut off for pausing to think, but a forgotten call doesn't leave the microphone open all night.
+QUIET_S = 5 * 60
+LONGEST_S = 6 * 60 * 60
 
 GUIDE = """# Companion
 
@@ -196,3 +201,181 @@ def disconnect():
         if _connection is not None:
             loop, service = _connection
             loop.call_soon_threadsafe(service.stop)
+
+
+class _AudioStopped(OSError):
+    pass
+
+
+class _NotPaired(Exception):
+    pass
+
+
+class PhoneAudio:
+    """Kotlin's CallAudio as the SDK's VoiceCall expects it: the microphone to read and the speaker to
+    write, both PCM16LE mono at 24 kHz in frames of up to 40 ms."""
+
+    def __init__(self, audio):
+        self._audio = audio
+        self.queue_bytes = int(audio.queueBytes())
+        self.output_latency = float(audio.outputLatency())
+        self.input_latency = float(audio.inputLatency())
+
+    @property
+    def queued_bytes(self):
+        return int(self._audio.queuedBytes())
+
+    @property
+    def backlog_bytes(self):
+        return int(self._audio.capturedBytes())
+
+    async def __aiter__(self):
+        self._audio.clearCapture()   # nothing from before Muse picked up
+        while self._audio.isOpen():
+            frame = self._audio.read()
+            if frame is None:
+                await asyncio.sleep(0.01)
+            else:
+                yield bytes(frame)
+        raise _AudioStopped("microphone stopped")
+
+    def write(self, pcm):
+        if not self._audio.write(pcm):
+            raise _AudioStopped("speaker stopped")
+        return self.queued_bytes
+
+    def flush(self):
+        return int(self._audio.flush())
+
+
+class _Thinking:
+    """Boils the call's events down to the one thing the face can't hear for itself: whether Muse is busy."""
+
+    def __init__(self, events):
+        self._events = events
+        self._working = self._responding = self._told = False
+
+    def __call__(self, event):
+        from musegadget.voice_call import ResponseDone, ResponseStarted, Working
+        if isinstance(event, Working):
+            self._working = event.working
+        elif isinstance(event, ResponseStarted):
+            self._responding = True
+        elif isinstance(event, ResponseDone):
+            self._responding = False
+        busy = self._working or self._responding
+        if busy != self._told:
+            self._told = busy
+            self._events.onThinking(busy)
+
+
+async def _talk(audio, events):
+    """One call, on a connection of its own to the Muse this phone is paired with."""
+    from musegadget import __version__, config, identity, muse_api, server_hosts
+    from musegadget.link_client import DeviceDescription, LinkSession
+    from musegadget.service import select_vm
+    from musegadget.voice_call import TRANSPORT_READY_TIMEOUT_S, VoiceCall
+
+    def check_wanted():
+        # Python 3.11's wait_for can swallow the cancel that hang_up sends.
+        if not audio.isOpen():
+            raise asyncio.CancelledError
+
+    # The library's debug log includes the Authorization header.
+    logging.getLogger("websockets").setLevel(logging.WARNING)
+    state, pairing = config.pairing_state()
+    if state not in (config.VALID, config.INVALID):   # as the SDK's own voice-call decides it
+        raise _NotPaired
+    node_id = identity.load_or_create().paired_node_id(pairing) if pairing else None
+    if node_id is None or not pairing.get("access_token"):
+        raise _NotPaired
+    vms, status = await asyncio.wait_for(asyncio.to_thread(
+        muse_api.fetch_vms_with_status, pairing["access_token"], muse_api.api_root(pairing.get("api_url_v2", "")),
+    ), muse_api.FETCH_TIMEOUT_S)
+    check_wanted()
+    vm = select_vm(vms, pairing.get("preferred_vm_id")) if status == 200 else None
+    if vm is None:
+        raise ConnectionError("no Muse to call")
+    owner = config.pairing_owner(pairing)
+    session = LinkSession(
+        noise_host=server_hosts.noise_host(pairing.get("noise_host")),
+        vm_id=muse_api.vm_session_id(vm), vm_auth_token=vm["vm_auth_token"], app_id="hatch-web",
+        register_device=False, device=DeviceDescription(node_id, "Companion voice", __version__, {}),
+        run_command=lambda *_: {"ok": False, "error": "unsupported command"},
+        # Unpairing, or pairing with someone else, ends the call.
+        owner_guard=lambda: config.pairing_is(owner),
+    )
+    stop = asyncio.Event()
+    connection = asyncio.create_task(session.run(stop))
+    greeting = None
+    try:
+        await session.wait_transport_ready(TRANSPORT_READY_TIMEOUT_S)
+        check_wanted()
+        call = VoiceCall(session, device_id=node_id, idle_timeout=QUIET_S, overall_timeout=LONGEST_S,
+                         on_event=_Thinking(events))
+
+        async def announce():
+            await call.ready.wait()
+            events.onReady()
+        greeting = asyncio.create_task(announce())
+        phone = PhoneAudio(audio)
+        try:
+            return await call.run(phone, phone, realtime_input=True)
+        except Exception as exc:
+            if not call.reason:
+                raise
+            # It was already over; only the goodbye went unanswered.
+            log.warning("the call's end wasn't confirmed (%s)", type(exc).__name__)
+            return call.reason
+    finally:
+        if greeting is not None:
+            greeting.cancel()
+        stop.set()
+        try:
+            await asyncio.wait_for(connection, 3)
+        except Exception as exc:
+            log.info("call connection closed (%s)", type(exc).__name__)
+
+
+def talk(files_dir, number, audio, events):
+    """Talks with Muse until either side ends it. Returns how it ended: ended, unpaired, refused, audio or
+    failed. Never logs what was said, or error text, which can carry credentials."""
+    global _call
+    _configure(files_dir)
+    from musegadget.streaming import HTTPStatusError
+
+    async def main():
+        global _call
+        with _guard:
+            _call = (number, asyncio.get_running_loop(), asyncio.current_task())
+        if not audio.isOpen():   # ended while Python was starting
+            return "hung_up"
+        return await _talk(audio, events)
+
+    try:
+        log.info("call ended: %s", asyncio.run(main()))
+        return "ended"
+    except asyncio.CancelledError:
+        log.info("call ended: hung_up")
+        return "ended"
+    except _NotPaired:
+        return "unpaired"
+    except _AudioStopped:
+        return "audio"
+    except HTTPStatusError as exc:
+        log.warning("call refused: HTTP %s", exc.status)
+        return "refused" if exc.status in (403, 404) else "failed"
+    except Exception as exc:
+        log.warning("call failed (%s)", type(exc).__name__)
+        return "failed"
+    finally:
+        with _guard:
+            _call = None
+
+
+def hang_up(number):
+    """Ends that call, and never a newer one."""
+    with _guard:
+        if _call is not None and _call[0] == number:
+            _, loop, task = _call
+            loop.call_soon_threadsafe(task.cancel)

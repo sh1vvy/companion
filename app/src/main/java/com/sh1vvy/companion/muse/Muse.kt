@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 enum class Link { Unpaired, Connecting, Connected }
 
@@ -41,6 +42,7 @@ class Muse private constructor(private val context: Context) {
 
     private val pairWorker = Executors.newSingleThreadExecutor { Thread(it, "muse-pair") }
     private val linkWorker = Executors.newSingleThreadExecutor { Thread(it, "muse-link") }
+    private val callWorker = Executors.newSingleThreadExecutor { Thread(it, "muse-call") }
     private val stopper = Executors.newSingleThreadExecutor { Thread(it, "muse-stop") }
     @Volatile private var wanted = false
     @Volatile private var cancelled = false
@@ -130,6 +132,70 @@ class Muse private constructor(private val context: Context) {
         stopper.execute { if (!wanted && Python.isStarted()) python().callAttr("disconnect") }
     }
 
+    private val _call = MutableStateFlow<Call>(Call.None)
+    val call: StateFlow<Call> = _call
+    private val callGuard = Any()
+    private var talking: Talk? = null   // guarded by callGuard, with _call
+
+    /** Needs the microphone permission. Goes through [Call.Starting] to [Call.On] and ends in [Call.None] or [Call.Failed]. */
+    fun talk() {
+        val talk = synchronized(callGuard) {
+            if (talking != null || !paired) return
+            Talk().also { talking = it; _call.value = Call.Starting }
+        }
+        callWorker.execute {
+            val end = when {
+                !talk.audio.open() -> "audio"
+                else -> runCatching {
+                    python().callAttr("talk", context.filesDir.path, talk.number, talk.audio, talk).toString()
+                }.getOrElse { Log.w(TAG, "call stopped (${it.javaClass.simpleName})"); "failed" }
+            }
+            talk.audio.close()
+            synchronized(callGuard) {
+                if (talking === talk) {   // hanging up has already said how it ended
+                    talking = null
+                    _call.value = callEnd(if (talk.audio.interrupted) "ended" else end, talk.ready)
+                }
+            }
+        }
+    }
+
+    /** Silent and deaf at once; telling Muse goodbye happens in the background. */
+    fun hangUp() {
+        val talk = synchronized(callGuard) {
+            _call.value = Call.None
+            talking.also { talking = null }
+        } ?: return
+        stopper.execute {
+            talk.audio.close()
+            if (Python.isStarted()) python().callAttr("hang_up", talk.number)
+        }
+    }
+
+    fun failCall(why: Call.Why) = synchronized(callGuard) { if (talking == null) _call.value = Call.Failed(why) }
+
+    /** Once a failure has been read. */
+    fun forgetCall() = synchronized(callGuard) { if (_call.value is Call.Failed) _call.value = Call.None }
+
+    /** How loud whoever is talking is right now, 0 to 1. */
+    fun voice(): Float = synchronized(callGuard) { talking }?.audio?.level ?: 0f
+
+    /** One call. Python calls onReady and onThinking by name. */
+    @Keep inner class Talk {
+        internal val number = calls.incrementAndGet()
+        internal val audio = CallAudio(context) { now -> change { copy(speaking = now) } }
+        internal val ready get() = signs.ready
+        @Volatile private var signs = Signs()
+
+        fun onReady() = change { copy(ready = true) }
+        fun onThinking(now: Boolean) = change { copy(thinking = now) }
+
+        private fun change(to: Signs.() -> Signs) = synchronized(callGuard) {
+            signs = signs.to()
+            if (talking === this) _call.value = signs.call()
+        }
+    }
+
     private fun python(): PyObject {
         synchronized(Python::class.java) {
             if (!Python.isStarted()) Python.start(AndroidPlatform(context))
@@ -153,6 +219,7 @@ class Muse private constructor(private val context: Context) {
 
     companion object {
         private const val TAG = "Muse"
+        private val calls = AtomicInteger()
         @Volatile private var only: Muse? = null
         fun get(context: Context): Muse =
             only ?: synchronized(this) { only ?: Muse(context.applicationContext).also { only = it } }

@@ -10,8 +10,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.util.lerp
 import com.sh1vvy.companion.Palette
 import kotlin.math.cos
@@ -40,21 +42,28 @@ private fun DrawScope.drawFace(pose: FacePose, lightAngle: Float) {
     val glow = lerp(lerp(0.62f, 0.42f, pose.sleep), 1f, pose.wake * (1f - 0.5f * pose.sleep))
         .coerceIn(0f, 1f) // waking springs a little past 1
 
-    drawHalo(c, r, light, glow)
+    drawHalo(c, r, light, glow, pose.lift)
     drawBody(c, rx, ry, r, light, glow)
 
     val look = Offset(pose.gazeX * r * 0.13f, pose.gazeY * r * 0.10f)
     val features = c + look + Offset(0f, r * 0.04f)
-    drawCheeks(features, r, pose, glow)
-    drawEye(features + Offset(-r * EYE_GAP, 0f), r, pose, glow)
-    drawEye(features + Offset(r * EYE_GAP, 0f), r, pose, glow)
-    drawMouth(features + Offset(0f, r * 0.27f), r, pose, glow)
+    // The body is round, so tilting the features tilts the head.
+    withTransform({
+        rotate(TILT * pose.attend, c)
+        scale(1f + 0.06f * pose.attend, 1f + 0.06f * pose.attend, c)
+    }) {
+        drawCheeks(features, r, pose, glow)
+        drawEye(features + Offset(-r * EYE_GAP, 0f), r, pose, glow)
+        drawEye(features + Offset(r * EYE_GAP, 0f), r, pose, glow)
+        drawMouth(features + Offset(0f, r * 0.27f), r, pose, glow)
+    }
 }
 
 /** Light spilling past the lit side. */
-private fun DrawScope.drawHalo(c: Offset, r: Float, light: Offset, glow: Float) {
+private fun DrawScope.drawHalo(c: Offset, r: Float, light: Offset, rest: Float, lift: Float) {
+    val glow = rest * (1f + 1.1f * lift)
     val at = c + light * (r * 0.42f)
-    val reach = r * 1.12f
+    val reach = r * (1.12f + 0.14f * lift)
     drawCircle(
         Brush.radialGradient(
             0f to Palette.Glow.copy(alpha = 0.15f * glow),
@@ -88,7 +97,7 @@ private fun DrawScope.drawBody(c: Offset, rx: Float, ry: Float, r: Float, light:
 private fun DrawScope.drawEye(at: Offset, r: Float, pose: FacePose, glow: Float) {
     val alpha = lerp(0.35f, 1f, glow)
     val width = r * lerp(0.135f, 0.15f, pose.wake)
-    val height = r * lerp(0.25f, 0.29f, pose.wake) * pose.eyeOpen
+    val height = r * lerp(0.25f, 0.29f, pose.wake) * pose.eyeOpen * (1f + 0.16f * pose.attend)
 
     val slit = width * 0.45f
     if (height > slit) {
@@ -122,17 +131,27 @@ private fun DrawScope.drawEye(at: Offset, r: Float, pose: FacePose, glow: Float)
 }
 
 private fun DrawScope.drawMouth(at: Offset, r: Float, pose: FacePose, glow: Float) {
-    val half = r * lerp(lerp(0.075f, 0.045f, pose.sleep), 0.12f, pose.wake)
-    val curve = r * lerp(lerp(0.045f, 0.02f, pose.sleep), 0.095f, pose.wake)
+    val open = pose.mouth
+    val half = r * lerp(lerp(0.075f, 0.045f, pose.sleep), 0.12f, pose.wake) * (1f - 0.5f * pose.ponder) * (1f - 0.15f * open)
+    val curve = r * lerp(lerp(0.045f, 0.02f, pose.sleep), 0.095f, pose.wake) * (1f - 0.75f * pose.ponder)
+    // The top lip is flat before the mouth is far open, or the two lips read as a row of teeth.
+    val flat = (open / 0.25f).coerceIn(0f, 1f)
+    val upper = curve * (1f - 0.95f * flat * flat * (3f - 2f * flat))
     val smile = Path().apply {
         moveTo(at.x - half, at.y)
-        quadraticTo(at.x, at.y + curve * 2, at.x + half, at.y)
+        quadraticTo(at.x, at.y + upper * 2, at.x + half, at.y)
     }
-    drawPath(
-        smile,
-        Palette.Light.copy(alpha = lerp(0.28f, 0.85f, glow)),
-        style = Stroke(r * 0.036f, cap = StrokeCap.Round),
-    )
+    val color = Palette.Light.copy(alpha = lerp(0.28f, 0.85f, glow))
+    val line = Stroke(r * 0.036f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    if (open < 0.01f) {
+        drawPath(smile, color, style = line)
+        return
+    }
+    // The lower lip drops away from the smile. Outline only, like the rest of it: the inside stays black.
+    val lower = at.y + curve * 4 / 3 + r * 0.17f * open
+    smile.cubicTo(at.x + half, lower, at.x - half, lower, at.x - half, at.y)
+    smile.close()
+    drawPath(smile, color, style = line)
 }
 
 /** Only when awake. */
@@ -152,3 +171,6 @@ private fun DrawScope.drawCheeks(at: Offset, r: Float, pose: FacePose, glow: Flo
 }
 
 private const val EYE_GAP = 0.27f
+
+/** Degrees. */
+private const val TILT = 8f

@@ -1,8 +1,13 @@
 package com.sh1vvy.companion.standby
 
+import android.Manifest
 import android.animation.ValueAnimator
+import android.content.pm.PackageManager
+import android.os.SystemClock
 import android.text.format.DateFormat
 import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -15,7 +20,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -26,6 +33,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -41,13 +50,17 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.sh1vvy.companion.R
 import com.sh1vvy.companion.face.eyesMoveSoon
 import com.sh1vvy.companion.face.poseAt
+import com.sh1vvy.companion.face.talking
+import com.sh1vvy.companion.muse.Call
 import com.sh1vvy.companion.muse.Link
 import com.sh1vvy.companion.muse.Muse
+import com.sh1vvy.companion.muse.active
 import kotlinx.coroutines.delay
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.exp
 
 @Composable
 fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
@@ -58,13 +71,23 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
     val link by muse.link.collectAsStateWithLifecycle()
     val connect by rememberUpdatedState(onConnect)
 
-    // Each touch wakes it for a little while; touching again starts the wait over.
+    val call by muse.call.collectAsStateWithLifecycle()
+    val inCall = call.active
+    LaunchedEffect(call) {
+        if (call is Call.Failed) {
+            delay(FAILURE_MS)
+            muse.forgetCall()
+        }
+    }
+
+    // Each touch wakes it for a little while; touching again starts the wait over. A call keeps it awake.
     var touches by remember { mutableIntStateOf(0) }
     var touch by remember { mutableStateOf(Offset.Zero) }
     var awake by remember { mutableStateOf(false) }
-    LaunchedEffect(touches) {
-        if (touches == 0) return@LaunchedEffect
+    LaunchedEffect(touches, inCall) {
+        if (touches == 0 && !inCall) return@LaunchedEffect
         awake = true
+        if (inCall) return@LaunchedEffect
         delay(AWAKE_MS)
         awake = false
     }
@@ -96,28 +119,101 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
     )
     val drift = rememberDrift(moment.now, seconds, moving)
 
+    val talk = animateFloatAsState(if (inCall) 1f else 0f, tween(900), label = "talk")
+    val listening = moodAsState(call == Call.On.Listening)
+    val thinking = moodAsState(call == Call.On.Thinking)
+    val speaking = moodAsState(call == Call.On.Speaking)
+    val voice = rememberVoice(inCall && moving, muse::voice)
+
     MatchTheRoom(night, awake)
 
     val haptics = LocalHapticFeedback.current
-    val wakeLabel = stringResource(R.string.wake)
+    val someoneThere = call is Call.On
+    LaunchedEffect(someoneThere) {
+        // Felt without looking: Muse has picked up.
+        if (someoneThere) haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+    }
+
+    // How to end a call is said once as it starts, and again to a tap that missed the face.
+    var justMet by remember { mutableStateOf(false) }
+    LaunchedEffect(someoneThere) {
+        justMet = someoneThere
+        delay(HINT_MS)
+        justMet = false
+    }
+    var misses by remember { mutableIntStateOf(0) }
+    var missed by remember { mutableStateOf(false) }
+    LaunchedEffect(misses, inCall) {
+        missed = inCall && misses > 0
+        delay(HINT_MS)
+        missed = false
+        misses = 0
+    }
+
+    val activity = LocalActivity.current
+    val askMicrophone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        // Android stops asking after a second no. From then on only its settings can change it.
+        val canAsk = activity?.shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO) == true
+        if (allowed) muse.talk() else muse.failCall(if (canAsk) Call.Why.NoMicrophone else Call.Why.MicrophoneBlocked)
+    }
+    var turnedAt by remember { mutableLongStateOf(-DOUBLE_TAP_MS) }
+    val tapped by rememberUpdatedState { onFace: Boolean, wasAwake: Boolean ->
+        val now = SystemClock.uptimeMillis()
+        val tap = tapMeans(inCall, link != Link.Unpaired, onFace, night, wasAwake, again = now - turnedAt < DOUBLE_TAP_MS)
+        if (tap != Tap.Wake) turnedAt = now
+        when (tap) {
+            Tap.HangUp -> muse.hangUp()
+            Tap.Talk ->
+                if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) muse.talk()
+                else askMicrophone.launch(Manifest.permission.RECORD_AUDIO)
+            Tap.Wake -> if (inCall && !onFace) misses++
+        }
+    }
+    val held by rememberUpdatedState { onFace: Boolean ->
+        if (!inCall) connect() else if (onFace) muse.hangUp() else misses++
+    }
+    var screenAt by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var faceAt by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    // Asked for at each touch, not when it was laid out: the face drifts.
+    fun isFace(at: Offset): Boolean {
+        val screen = screenAt?.takeIf { it.isAttached } ?: return false
+        val face = faceAt?.takeIf { it.isAttached } ?: return false
+        return screen.localBoundingBoxOf(face).contains(at)
+    }
+
+    val still = { lerp(lerp(dayInk.value, minOf(dayInk.value, 0.64f), sleep.value), 1f, (wake.value * (1f - 0.5f * sleep.value)).coerceIn(0f, 1f)) }
+    val tapLabel = stringResource(if (inCall) R.string.hang_up else if (link != Link.Unpaired) R.string.talk else R.string.wake)
     val connectLabel = stringResource(R.string.connect)
     StandbyLayout(
         time = clockText(moment.now),
-        line = if (awake && link == Link.Unpaired) stringResource(R.string.hold_to_connect) else lineText(glanceFor(moment), moment.now),
+        line = callText(call, justMet, missed)
+            ?: if (awake && link == Link.Unpaired) stringResource(R.string.hold_to_connect) else lineText(glanceFor(moment), moment.now),
         faceLabel = stringResource(
             when {
+                call == Call.On.Listening -> R.string.face_listening
+                call == Call.On.Thinking -> R.string.face_thinking
+                call == Call.On.Speaking -> R.string.face_speaking
                 awake -> R.string.face_awake
                 night -> R.string.face_asleep
                 else -> R.string.face_resting
             },
         ),
         lightAngle = lightAngleAt(moment.now.toLocalTime()),
-        pose = { poseAt(seconds.value, wake.value.coerceIn(0f, 1.15f), sleep.value, touch.x, touch.y) },
+        pose = {
+            poseAt(seconds.value, wake.value.coerceIn(0f, 1.15f), sleep.value, touch.x, touch.y)
+                .talking(seconds.value, listening.value, thinking.value, speaking.value, voice.value)
+        },
         drift = drift,
-        ink = { lerp(lerp(dayInk.value, minOf(dayInk.value, 0.64f), sleep.value), 1f, (wake.value * (1f - 0.5f * sleep.value)).coerceIn(0f, 1f)) },
+        // A call can last hours, and is about the face: the clock steps back, but the line stays readable.
+        ink = { lerp(still(), CALL_INK, talk.value) },
+        lineInk = { lerp(still(), CALL_LINE_INK, talk.value) },
+        onFace = { faceAt = it },
         modifier = Modifier
+            .onGloballyPositioned { screenAt = it }
             .pointerInput(Unit) {
-                detectTapGestures(onLongPress = { connect() }, onPress = { at ->
+                var wasAwake = false
+                detectTapGestures(onLongPress = { held(isFace(it)) }, onTap = { tapped(isFace(it), wasAwake) }, onPress = { at ->
+                    wasAwake = awake
                     touch = Offset(
                         (at.x / size.width * 2 - 1).coerceIn(-1f, 1f),
                         (at.y / size.height * 2 - 1).coerceIn(-1f, 1f),
@@ -127,11 +223,57 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
                 })
             }
             .semantics {
-                onClick(wakeLabel) { touch = Offset.Zero; touches++; true }
-                onLongClick(connectLabel) { connect(); true }
+                onClick(tapLabel) {
+                    val wasAwake = awake
+                    touch = Offset.Zero
+                    touches++
+                    tapped(true, wasAwake)
+                    true
+                }
+                onLongClick(connectLabel) { held(true); true }
             },
     )
 }
+
+@Composable
+private fun moodAsState(on: Boolean): State<Float> = animateFloatAsState(if (on) 1f else 0f, tween(380), label = "mood")
+
+/** The voice being heard, smoothed so the face moves like something soft: quick to rise, slower to fall. */
+@Composable
+private fun rememberVoice(on: Boolean, voice: () -> Float): State<Float> {
+    val level = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(on) {
+        if (!on) { level.floatValue = 0f; return@LaunchedEffect }
+        var last = withFrameNanos { it }
+        while (true) {
+            val frame = withFrameNanos { it }
+            val to = voice()
+            val settle = if (to > level.floatValue) 0.045f else 0.13f
+            level.floatValue += (to - level.floatValue) * (1f - exp(-(frame - last) / 1e9f / settle))
+            last = frame
+        }
+    }
+    return level
+}
+
+/** The one line, while there's a call to talk about. */
+@Composable
+private fun callText(call: Call, justMet: Boolean, missed: Boolean): String? = when (call) {
+    Call.None -> null
+    Call.Starting -> if (missed) R.string.call_how_to_end else R.string.call_starting
+    is Call.On if missed -> R.string.call_how_to_end
+    Call.On.Listening -> if (justMet) R.string.call_listening_first else R.string.call_listening
+    Call.On.Thinking -> R.string.call_thinking
+    Call.On.Speaking -> R.string.call_speaking
+    is Call.Failed -> when (call.why) {
+        Call.Why.NoMicrophone -> R.string.call_no_microphone
+        Call.Why.MicrophoneBlocked -> R.string.call_microphone_blocked
+        Call.Why.Audio -> R.string.call_audio
+        Call.Why.Refused -> R.string.call_refused
+        Call.Why.Unreachable -> R.string.call_unreachable
+        Call.Why.Dropped -> R.string.call_dropped
+    }
+}?.let { stringResource(it) }
 
 /**
  * Seconds for the face to move by. This screen is on all day, so breathing gets about 12 frames a
@@ -221,6 +363,11 @@ private fun lineText(glance: Glance, now: ZonedDateTime): String = when (glance)
 private fun currentLocale(): Locale = LocalConfiguration.current.locales[0]
 
 private const val AWAKE_MS = 8_000L
+private const val FAILURE_MS = 7_000L
+private const val HINT_MS = 6_000L
+private const val DOUBLE_TAP_MS = 600L
+private const val CALL_INK = 0.6f
+private const val CALL_LINE_INK = 0.85f
 private const val ALONE_MS = 10 * 60_000L
 
 /** Slightly under 1/12 s, to land on that frame instead of the one after it. */

@@ -33,6 +33,23 @@ fun glanceFor(moment: Moment): Glance {
     return Glance.Date
 }
 
+/** What a tap means just now. */
+enum class Tap { Wake, Talk, HangUp }
+
+/**
+ * The face is what you talk to: a tap on it starts a conversation, and another ends it. The rest of the
+ * screen only wakes, so brushing past never cuts a call off. At night it has to be awake already, so a hand
+ * reaching for the time in the dark doesn't start one.
+ *
+ * @param again right after a tap that started or ended a call, so a double tap doesn't undo itself
+ */
+fun tapMeans(inCall: Boolean, paired: Boolean, onFace: Boolean, night: Boolean, wasAwake: Boolean, again: Boolean): Tap = when {
+    again -> Tap.Wake
+    inCall -> if (onFace) Tap.HangUp else Tap.Wake
+    paired && onFace && (!night || wasAwake) -> Tap.Talk
+    else -> Tap.Wake
+}
+
 private val SleepFrom: LocalTime = LocalTime.of(22, 30)
 private val SleepUntil: LocalTime = LocalTime.of(5, 0)
 

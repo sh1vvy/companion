@@ -1,0 +1,254 @@
+package com.sh1vvy.companion.muse
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioRecord
+import android.media.AudioTrack
+import android.media.MediaRecorder
+import android.os.Process
+import android.util.Log
+import androidx.annotation.Keep
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.log10
+import kotlin.math.sqrt
+
+/**
+ * The microphone and speaker for one call: 16-bit mono at 24 kHz, in frames of 40 ms. PhoneAudio in
+ * companion_link.py calls it by name. Any thread may use it, and nothing here throws once it's closed.
+ *
+ * The speaker never runs dry: it plays silence between Muse's words. So Android's rules about how much
+ * must be waiting before sound starts never apply, and even the shortest word is heard.
+ */
+@Keep
+class CallAudio(private val context: Context, private val onSpeaking: (Boolean) -> Unit) {
+    private val guard = Any()
+    private var closed = false
+    private var opened = false
+    private val captured = ArrayDeque<ByteArray>()
+    private val queue = PlayQueue()
+    private var record: AudioRecord? = null
+    private var track: AudioTrack? = null
+    private var focus: AudioFocusRequest? = null
+
+    /** How loud whoever is talking is right now, 0 to 1. */
+    @Volatile var level = 0f
+        private set
+    @Volatile private var speaking = false
+    /** Something else needed the sound, such as a phone call: not a fault. */
+    @Volatile var interrupted = false
+        private set
+
+    /** False if the microphone or speaker can't be had. Closed before it opened counts as fine: nobody's waiting. */
+    fun open(): Boolean {
+        try {
+            val mic = openMicrophone() ?: return false
+            synchronized(guard) { if (closed) { mic.release(); return true } else record = mic }
+            val out = openSpeaker()
+            synchronized(guard) { if (closed) { out.release(); return true } else track = out }
+            requestFocus()
+            mic.startRecording()
+            out.play()
+            synchronized(guard) { if (closed) return true else opened = true }
+            Thread({ listen(mic) }, "call-microphone").start()
+            Thread({ speak(out) }, "call-speaker").start()
+            return true
+        } catch (e: RuntimeException) {   // IllegalState, UnsupportedOperation, Security
+            val gone = synchronized(guard) { closed }
+            if (!gone) Log.w(TAG, "call audio wouldn't start (${e.javaClass.simpleName})")
+            return gone
+        }
+    }
+
+    fun isOpen(): Boolean = synchronized(guard) { opened && !closed }
+
+    /** The next captured frame, or null if there isn't one yet. */
+    fun read(): ByteArray? = synchronized(guard) { captured.removeFirstOrNull() }
+    fun capturedBytes(): Int = synchronized(guard) { captured.size * FRAME_BYTES }
+    fun clearCapture() = synchronized(guard) { captured.clear() }
+
+    /** False when it's closed, or fuller than [queueBytes]. */
+    fun write(pcm: ByteArray): Boolean = synchronized(guard) { !closed && queue.add(pcm) }
+    fun queuedBytes(): Int = synchronized(guard) { queue.bytes }
+    fun flush(): Int = synchronized(guard) { queue.clear() }
+    fun queueBytes(): Int = PlayQueue.ROOM
+
+    /** Seconds from leaving the queue to being heard, and from being said to reaching [read]. */
+    fun outputLatency(): Double = (synchronized(guard) { track }?.let { runCatching { it.bufferSizeInFrames }.getOrNull() } ?: 0) / RATE.toDouble() + DEVICE_S
+    fun inputLatency(): Double = FRAME_BYTES / 2 / RATE.toDouble() + DEVICE_S
+
+    fun close() {
+        val mic: AudioRecord?
+        val out: AudioTrack?
+        val request: AudioFocusRequest?
+        val threads: Boolean
+        synchronized(guard) {
+            if (closed) return
+            closed = true
+            threads = opened
+            captured.clear()
+            queue.clear()
+            mic = record; record = null
+            out = track; track = null
+            request = focus; focus = null
+        }
+        level = 0f
+        // Stopping them makes a blocked read or write return; each thread then lets its own device go.
+        runCatching { mic?.stop() }
+        runCatching { out?.pause(); out?.flush() }
+        if (!threads) { mic?.release(); out?.release() }
+        request?.let { context.getSystemService(AudioManager::class.java)?.abandonAudioFocusRequest(it) }
+    }
+
+    private fun listen(mic: AudioRecord) {
+        Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
+        try {
+            while (isOpen()) {
+                val frame = ByteArray(FRAME_BYTES)
+                var filled = 0
+                while (filled < frame.size) {
+                    val n = mic.read(frame, filled, frame.size - filled)
+                    if (n <= 0) return
+                    filled += n
+                }
+                if (!speaking) level = loudness(rms(frame))
+                synchronized(guard) {
+                    if (closed) return
+                    // Behind by more than this, the oldest sound is the least use.
+                    if (captured.size >= CAPTURE_FRAMES) captured.removeFirst()
+                    captured.addLast(frame)
+                }
+            }
+        } finally {
+            close()
+            mic.release()
+        }
+    }
+
+    private fun speak(out: AudioTrack) {
+        Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
+        val silence = ByteArray(FRAME_BYTES / 4)
+        var quietBytes = 0
+        try {
+            while (isOpen()) {
+                val sound = synchronized(guard) { queue.next(FRAME_BYTES / 2) }
+                val loud = sound?.let(::rms) ?: 0f
+                quietBytes = if (loud >= AUDIBLE) 0 else quietBytes + (sound ?: silence).size
+                val now = if (loud >= AUDIBLE) true else speaking && (queuedBytes() > 0 || quietBytes < PAUSE_BYTES)
+                if (now != speaking) {
+                    speaking = now
+                    onSpeaking(now)
+                }
+                if (now) level = loudness(loud)
+                if (out.write(sound ?: silence, 0, (sound ?: silence).size) < 0) return
+            }
+        } finally {
+            close()
+            out.release()
+        }
+    }
+
+    // The screen asks for the permission before it starts a call; a refusal here is caught in open().
+    @SuppressLint("MissingPermission")
+    private fun openMicrophone(): AudioRecord? {
+        val least = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        if (least <= 0) return null
+        // The first one takes the speaker's echo out, where the phone can.
+        for (source in intArrayOf(MediaRecorder.AudioSource.VOICE_COMMUNICATION, MediaRecorder.AudioSource.MIC)) {
+            val mic = AudioRecord(
+                source, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(least, FRAME_BYTES * 5),
+            )
+            if (mic.state == AudioRecord.STATE_INITIALIZED) return mic
+            mic.release()
+        }
+        return null
+    }
+
+    private fun openSpeaker(): AudioTrack {
+        val least = AudioTrack.getMinBufferSize(RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        val format = AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(RATE)
+            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build()
+        return AudioTrack.Builder().setAudioAttributes(Speech).setAudioFormat(format)
+            .setTransferMode(AudioTrack.MODE_STREAM).setBufferSizeInBytes(maxOf(least, FRAME_BYTES * 2)).build()
+    }
+
+    /** Pauses music for the call. A phone call or another app taking over ends it; being refused doesn't stop it. */
+    private fun requestFocus() {
+        val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(Speech)
+            .setOnAudioFocusChangeListener { if (it == AudioManager.AUDIOFOCUS_LOSS) { interrupted = true; close() } }.build()
+        val manager = context.getSystemService(AudioManager::class.java) ?: return
+        manager.requestAudioFocus(request)
+        val late = synchronized(guard) { if (!closed) focus = request; closed }
+        if (late) manager.abandonAudioFocusRequest(request)
+    }
+
+    private companion object {
+        const val TAG = "CallAudio"
+        const val CAPTURE_FRAMES = 8
+        /** Roughly what the phone's own sound hardware adds each way. */
+        const val DEVICE_S = 0.08
+        /** The SDK's own line between sound and silence. */
+        const val AUDIBLE = 300f
+        /** A breath between sentences isn't the end of speaking. */
+        const val PAUSE_BYTES = RATE * 2 * 6 / 10
+        val Speech: AudioAttributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
+    }
+}
+
+internal const val RATE = 24_000
+internal const val FRAME_BYTES = 960 * 2
+
+/** Muse's words waiting for the speaker. */
+internal class PlayQueue {
+    private val parts = ArrayDeque<ByteArray>()
+    private var used = 0   // how much of the first part is gone
+    var bytes = 0
+        private set
+
+    fun add(pcm: ByteArray): Boolean {
+        if (bytes + pcm.size > ROOM) return false
+        if (pcm.isNotEmpty()) parts.addLast(pcm)
+        bytes += pcm.size
+        return true
+    }
+
+    /** Up to [most] bytes, or null when there's nothing to say. */
+    fun next(most: Int): ByteArray? {
+        val part = parts.firstOrNull() ?: return null
+        val end = minOf(part.size, used + most)
+        val out = part.copyOfRange(used, end)
+        used = end
+        if (used == part.size) { parts.removeFirst(); used = 0 }
+        bytes -= out.size
+        return out
+    }
+
+    /** Forgets everything waiting, and says how many bytes that was. */
+    fun clear(): Int {
+        val dropped = bytes
+        parts.clear()
+        used = 0
+        bytes = 0
+        return dropped
+    }
+
+    companion object { const val ROOM = FRAME_BYTES * 8 }
+}
+
+/** 0 to 32767. */
+internal fun rms(pcm: ByteArray): Float {
+    val samples = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+    if (!samples.hasRemaining()) return 0f
+    val count = samples.remaining()
+    var sum = 0.0
+    while (samples.hasRemaining()) samples.get().toDouble().let { sum += it * it }
+    return sqrt(sum / count).toFloat()
+}
+
+/** Ears are logarithmic: a quiet room is 0, a voice close by is about 1. */
+internal fun loudness(rms: Float): Float = ((20 * log10(rms.coerceAtLeast(1f)) - 45f) / 30f).coerceIn(0f, 1f)

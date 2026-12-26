@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -18,6 +19,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -26,6 +29,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -40,7 +44,9 @@ import com.sh1vvy.companion.face.FacePose
  * The home screen: a face, the time and one line, on black. Stateless, so tests can draw it.
  *
  * @param drift -1 to 1 on each axis; read while drawing
- * @param ink how strongly the text is lit, 0 to 1; read while drawing
+ * @param onFace gets the face's place on screen, to tell a tap on it from one beside it
+ * @param ink how strongly the clock is lit, 0 to 1; read while drawing
+ * @param lineInk the same for the line under it
  */
 @Composable
 fun StandbyLayout(
@@ -52,6 +58,8 @@ fun StandbyLayout(
     drift: () -> Offset,
     ink: () -> Float,
     modifier: Modifier = Modifier,
+    lineInk: () -> Float = ink,
+    onFace: (LayoutCoordinates) -> Unit = {},
 ) {
     BoxWithConstraints(modifier.fillMaxSize().background(Color.Black), Alignment.Center) {
         val wide = maxWidth > maxHeight
@@ -63,10 +71,11 @@ fun StandbyLayout(
         val faceSize = if (wide) min(maxHeight * 0.86f, maxWidth * 0.42f) else min(maxWidth * 0.80f, maxHeight * 0.42f)
         val clockSize = if (wide) min(maxWidth * 0.155f, 150.dp) else min(maxWidth * 0.27f, 150.dp)
         val gap = maxWidth * 0.03f
+        val lineWidth = if (wide) maxWidth * 0.46f else maxWidth - (DRIFT_X + 8.dp) * 2
         val face = @Composable {
-            Face(pose, lightAngle, Modifier.size(faceSize).semantics { contentDescription = faceLabel })
+            Face(pose, lightAngle, Modifier.size(faceSize).onGloballyPositioned(onFace).semantics { contentDescription = faceLabel })
         }
-        val words = @Composable { Words(time, line, clockSize, Modifier.graphicsLayer { alpha = ink() }) }
+        val words = @Composable { Words(time, line, clockSize, lineWidth, ink, lineInk) }
 
         if (wide) {
             Row(drifting, Arrangement.Center, Alignment.CenterVertically) {
@@ -87,12 +96,13 @@ fun StandbyLayout(
 }
 
 @Composable
-private fun Words(time: String, line: String, clockSize: Dp, modifier: Modifier) {
+private fun Words(time: String, line: String, clockSize: Dp, lineWidth: Dp, ink: () -> Float, lineInk: () -> Float) {
     // The clock fits the screen, not the font setting. The line under it does follow the setting.
     val clock = with(LocalDensity.current) { clockSize.toSp() }
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
         BasicText(
             time,
+            Modifier.graphicsLayer { alpha = ink() },
             style = TextStyle(
                 color = Palette.Time, fontFamily = ClockFont, fontSize = clock, lineHeight = clock,
                 textAlign = TextAlign.Center,
@@ -102,9 +112,11 @@ private fun Words(time: String, line: String, clockSize: Dp, modifier: Modifier)
         Spacer(Modifier.height(10.dp))
         BasicText(
             line,
+            // Anything longer than a date wraps, rather than drifting off the edge.
+            Modifier.widthIn(max = lineWidth).graphicsLayer { alpha = lineInk() },
             style = TextStyle(
                 color = Palette.Line, fontFamily = LineFont, fontSize = 18.sp, lineHeight = 26.sp,
-                textAlign = TextAlign.Center,
+                textAlign = TextAlign.Center, lineBreak = LineBreak.Heading,
             ),
         )
     }

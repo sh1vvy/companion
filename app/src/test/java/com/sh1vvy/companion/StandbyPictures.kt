@@ -7,6 +7,7 @@ import com.android.resources.Density
 import com.android.resources.ScreenOrientation
 import com.sh1vvy.companion.face.FacePose
 import com.sh1vvy.companion.face.poseAt
+import com.sh1vvy.companion.face.talking
 import com.sh1vvy.companion.standby.StandbyLayout
 import com.sh1vvy.companion.standby.lightAngleAt
 import org.junit.Rule
@@ -22,9 +23,9 @@ class StandbyPictures {
 
     @get:Rule val paparazzi = Paparazzi(deviceConfig = onePlus7, theme = "android:Theme.Material.NoActionBar")
 
-    private fun draw(name: String, time: String, line: String, at: LocalTime, pose: FacePose, ink: Float, drift: Offset = Offset.Zero) =
+    private fun draw(name: String, time: String, line: String, at: LocalTime, pose: FacePose, ink: Float, drift: Offset = Offset.Zero, lineInk: Float = ink) =
         paparazzi.snapshot(name) {
-            StandbyLayout(time, line, "", lightAngleAt(at), { pose }, { drift }, { ink })
+            StandbyLayout(time, line, "", lightAngleAt(at), { pose }, { drift }, { ink }, lineInk = { lineInk })
         }
 
     @Test fun morning() = draw("morning", "7:10", "Sunday, 27 December", LocalTime.of(7, 10), FacePose(gazeX = 0.4f), 0.82f)
@@ -36,6 +37,29 @@ class StandbyPictures {
     @Test fun asleep() = draw("asleep", "11:48", "Alarm at 5:00 AM", LocalTime.of(23, 48), FacePose(eyeOpen = 0f, sleep = 1f), 0.64f)
 
     @Test fun woken() = draw("woken", "2:16", "Alarm at 5:00 AM", LocalTime.of(2, 16), poseAt(5.2, wake = 1f, sleep = 1f), 0.82f)
+
+    // In a call.
+    private fun FacePose.during(listening: Float = 0f, thinking: Float = 0f, speaking: Float = 0f, voice: Float = 0f) =
+        talking(1.2, listening, thinking, speaking, voice)
+
+    @Test fun listening() = draw("listening", "8:42", "I’m listening", LocalTime.of(20, 42), FacePose(wake = 1f).during(listening = 1f), 0.6f, lineInk = 0.85f)
+
+    @Test fun firstWords() = draw("firstWords", "8:42", "I’m listening. Tap my face to end", LocalTime.of(20, 42), FacePose(wake = 1f).during(listening = 1f, voice = 0.7f), 0.6f, lineInk = 0.85f)
+
+    @Test fun thinking() = draw("thinking", "8:42", "Thinking", LocalTime.of(20, 42), FacePose(wake = 1f).during(thinking = 1f), 0.6f, lineInk = 0.85f)
+
+    @Test fun speaking() = draw("speaking", "8:42", "Speaking", LocalTime.of(20, 42), FacePose(wake = 1f).during(speaking = 1f, voice = 0.8f), 0.6f, lineInk = 0.85f)
+
+    @Test fun speakingSoftly() = draw("speakingSoftly", "8:42", "Speaking", LocalTime.of(20, 42), FacePose(wake = 1f).during(speaking = 1f, voice = 0.2f), 0.6f, lineInk = 0.85f)
+
+    @Test fun speakingAtNight() = draw("speakingAtNight", "2:16", "Speaking", LocalTime.of(2, 16), poseAt(5.2, wake = 1f, sleep = 1f).during(speaking = 1f, voice = 0.4f), 0.6f, lineInk = 0.85f)
+
+    @Test fun listeningAtNight() = draw("listeningAtNight", "2:16", "I’m listening", LocalTime.of(2, 16), poseAt(5.2, wake = 1f, sleep = 1f).during(listening = 1f), 0.6f, lineInk = 0.85f)
+
+    @Test fun blocked() = draw("blocked", "20:08", "Allow the microphone in App info", LocalTime.of(20, 8), FacePose(wake = 1f), 1f)
+
+    // The longest thing the line ever says.
+    @Test fun longest() = draw("longest", "20:08", "The microphone or speaker stopped working", LocalTime.of(20, 8), FacePose(wake = 1f), 1f, Offset(1f, 1f))
 
     @Test fun docked() {
         paparazzi.unsafeUpdateConfig(
