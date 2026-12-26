@@ -10,7 +10,17 @@ import androidx.activity.enableEdgeToEdge
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import com.sh1vvy.companion.muse.Holder
+import com.sh1vvy.companion.muse.LinkService
 import com.sh1vvy.companion.muse.Muse
+import com.sh1vvy.companion.muse.keepsService
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import com.sh1vvy.companion.muse.ConnectScreen
 import com.sh1vvy.companion.standby.StandbyScreen
 import androidx.compose.runtime.getValue
@@ -36,17 +46,25 @@ class MainActivity : ComponentActivity() {
             if (connecting) ConnectScreen(muse) { connecting = false }
             else StandbyScreen(muse) { connecting = true }
         }
+        // Once there's a Muse to keep, the service keeps it while we're behind something or the screen is off. It
+        // can only be started from here, while we're in front: on every start, and as soon as pairing finishes.
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                muse.link.map(::keepsService).distinctUntilChanged().filter { it }
+                    .collect { LinkService.start(this@MainActivity) }
+            }
+        }
     }
 
-    // This screen is always in front, so being connected while it shows is being connected all day.
+    // The screen holds the link as well, so it's connected while it shows even if the service can't start.
     override fun onStart() {
         super.onStart()
-        Muse.get(this).connect()
+        Muse.get(this).hold(Holder.Screen)
     }
 
     override fun onStop() {
         Muse.get(this).hangUp()   // never listens from the background
-        Muse.get(this).disconnect()
+        Muse.get(this).release(Holder.Screen)
         super.onStop()
     }
 

@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 enum class Link { Unpaired, Connecting, Connected }
@@ -44,7 +45,12 @@ class Muse private constructor(private val context: Context) {
     private val linkWorker = Executors.newSingleThreadExecutor { Thread(it, "muse-link") }
     private val callWorker = Executors.newSingleThreadExecutor { Thread(it, "muse-call") }
     private val stopper = Executors.newSingleThreadExecutor { Thread(it, "muse-stop") }
-    @Volatile private var wanted = false
+    private val holders = Holders()
+    private val wanted get() = holders.any
+    private val linking = AtomicBoolean(false)
+    private val backoff = Backoff()
+    private val nudge = Object()
+    private var nudges = 0   // guarded by nudge
     @Volatile private var cancelled = false
 
     private val _link = MutableStateFlow(if (paired) Link.Connecting else Link.Unpaired)
@@ -97,7 +103,7 @@ class Muse private constructor(private val context: Context) {
             }
             if (end == "paired") {
                 _link.value = Link.Connecting
-                connect()
+                startLink()
             }
         }
     }
@@ -112,24 +118,64 @@ class Muse private constructor(private val context: Context) {
         if (_pairing.value != Pairing.Opening && _pairing.value !is Pairing.Waiting) _pairing.value = start()
     }
 
-    /** Connects if this phone is paired, and stays connected until [disconnect]. */
-    fun connect() {
-        wanted = true
+    /**
+     * Connects if this phone is paired, and stays connected for as long as anyone holds it: the screen while it's
+     * in front, the foreground service while the app is behind it or the screen is off.
+     */
+    fun hold(who: Holder) {
+        holders.hold(who)
+        startLink()
+    }
+
+    fun release(who: Holder) {
+        if (!holders.release(who)) return
+        wake()
+        stopper.execute { if (!wanted && Python.isStarted()) python().callAttr("disconnect") }
+    }
+
+    /** Skips the rest of a wait between attempts, for when the network comes back. */
+    fun retryNow() = wake()
+
+    private fun startLink() {
+        if (!wanted || !paired) return
+        if (!linking.compareAndSet(false, true)) return wake()
         linkWorker.execute {
-            if (!wanted || !paired) return@execute
-            _link.value = Link.Connecting
-            val end = runCatching {
-                python().callAttr("connect", context.filesDir.path, context.getString(R.string.app_name), LinkEvents())
-                    .toString()
-            }.getOrElse { Log.w(TAG, "connection stopped", it); "error" }
-            _link.value = if (paired) Link.Connecting else Link.Unpaired
-            if (end == "unpaired") _pairing.value = start()
+            try {
+                keepLinked()
+            } finally {
+                linking.set(false)
+            }
+            startLink()   // in case it was held again as it finished
         }
     }
 
-    fun disconnect() {
-        wanted = false
-        stopper.execute { if (!wanted && Python.isStarted()) python().callAttr("disconnect") }
+    /** One link at a time, on [linkWorker]. The SDK retries dropped connections itself; this is for when it gives up. */
+    private fun keepLinked() {
+        while (wanted && paired) {
+            _link.value = Link.Connecting
+            val before = synchronized(nudge) { nudges }
+            val end = runCatching {
+                python().callAttr("connect", context.filesDir.path, context.getString(R.string.app_name), LinkEvents())
+                    .toString()
+            }.getOrElse { Log.w(TAG, "connection stopped (${it.javaClass.simpleName})"); "error" }
+            when (val next = afterLink(end, wanted, paired, backoff)) {
+                AfterLink.Stop -> break
+                AfterLink.Unpaired -> { _pairing.value = start(); break }
+                // Held again, or the network came back, since it started: no reason to wait.
+                is AfterLink.Retry -> synchronized(nudge) {
+                    if (wanted && nudges == before) {
+                        Log.i(TAG, "trying Muse again in ${next.inMs / 1000} s")
+                        nudge.wait(next.inMs)
+                    }
+                }
+            }
+        }
+        _link.value = if (paired) Link.Connecting else Link.Unpaired
+    }
+
+    private fun wake() = synchronized(nudge) {
+        nudges++
+        nudge.notifyAll()
     }
 
     private val _call = MutableStateFlow<Call>(Call.None)
@@ -210,7 +256,10 @@ class Muse private constructor(private val context: Context) {
 
     @Keep inner class LinkEvents {
         fun wanted(): Boolean = wanted
-        fun onLink(to: String) { _link.value = if (to == "connected") Link.Connected else Link.Connecting }
+        fun onLink(to: String) {
+            if (to == "connected") backoff.reset()
+            _link.value = if (to == "connected") Link.Connected else Link.Connecting
+        }
         fun health(): String {
             val now = context.readMoment()
             return JSONObject().put("battery_percent", now.batteryPercent).put("charging", now.charging).toString()

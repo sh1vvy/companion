@@ -25,6 +25,11 @@
     <string name="call_unreachable">I couldn’t reach Muse</string>
     <string name="call_dropped">I lost Muse. Tap to try again</string>
 
+    <string name="link_channel">Staying with Muse</string>
+    <string name="link_channel_about">Keeps me reachable by Muse while the screen is off. It never listens.</string>
+    <string name="link_with_muse">Here for Muse</string>
+    <string name="link_finding">Finding my way to Muse</string>
+
     <string name="hold_to_connect">Hold to connect Muse</string>
     <string name="connect">Connect Muse</string>
     <string name="key_title">Let’s meet Muse</string>
