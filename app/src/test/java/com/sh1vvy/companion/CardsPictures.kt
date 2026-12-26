@@ -5,7 +5,15 @@ import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
 import com.android.resources.Density
 import com.android.resources.ScreenOrientation
+import com.sh1vvy.companion.cards.AgendaItem
 import com.sh1vvy.companion.cards.AlarmCard
+import com.sh1vvy.companion.cards.CardData
+import com.sh1vvy.companion.cards.CardFeed
+import com.sh1vvy.companion.cards.City
+import com.sh1vvy.companion.cards.Reminder
+import com.sh1vvy.companion.cards.Weather
+import com.sh1vvy.companion.cards.deckOf
+import com.sh1vvy.companion.cards.withPhoneAlarm
 import com.sh1vvy.companion.cards.Card
 import com.sh1vvy.companion.cards.CardDeckView
 import com.sh1vvy.companion.cards.CardKind
@@ -133,6 +141,26 @@ class CardsPictures {
             { Offset(1f, 1f) }, { 0.64f }, alarm = "5:00 am",
         )
     }
+
+    // Straight from the phone's data through the feed: what shivvy sees on a swipe, with no Muse involved.
+    private val phone get() = CardFeed(save = {}, remove = {}, words = { paparazzi.context.getString(it) }).cards(
+        CardData(
+            morning.toLocalDate(),
+            listOf(
+                AgendaItem("Interview prep", morning.withHour(11).withMinute(0).toInstant(), false),
+                AgendaItem("Mock call", morning.withHour(16).withMinute(30).toInstant(), false),
+            ),
+            Weather(City.Durgapur, 22.6, 2), morning.plusHours(20), false,
+            listOf(Reminder("Stretch", morning.withHour(9).withMinute(0).toInstant())),
+        ),
+        zone,
+    )
+    private val phoneDeck get() = deckOf(withPhoneAlarm(phone, morning.plusHours(20), morning), CardPrefs())
+
+    @Test fun phoneWeather() = card("phoneWeather", phoneDeck[0], places = phoneDeck)
+    @Test fun phoneToday() = card("phoneToday", phoneDeck[1], places = phoneDeck)
+    @Test fun phoneDeckAlarm() = card("phoneDeckAlarm", phoneDeck[2], places = phoneDeck)
+    @Test fun phoneReminder() = card("phoneReminder", phoneDeck[3], places = phoneDeck)
 
     @Test fun customize() = paparazzi.snapshot("customize") {
         Customize(CardPrefs(shown = CardKind.entries.toSet() - CardKind.Delivery), h24 = false, onChange = {}, onDone = {})

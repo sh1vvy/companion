@@ -1,0 +1,144 @@
+package com.sh1vvy.companion.cards
+
+import com.sh1vvy.companion.R
+import org.junit.Assert.*
+import org.junit.Test
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
+
+class FeedTest {
+    private val zone = ZoneId.of("Asia/Kolkata")
+    private val now = ZonedDateTime.of(2026, 12, 27, 9, 10, 0, 0, zone)
+    private val day: LocalDate = now.toLocalDate()
+    private fun at(h: Int, m: Int = 0): Instant = now.withHour(h).withMinute(m).toInstant()
+
+    private val words = mapOf(R.string.sky_clear to "Clear", R.string.sky_rain to "Rain", R.string.sky_partly to "Partly cloudy")
+
+    /** A phone whose reminders live in [store], as the real one keeps them in preferences. */
+    private class Phone(vararg items: Reminder) {
+        val store = items.toMutableSet()
+        fun data(day: LocalDate, weather: Weather? = null, events: List<AgendaItem>? = null) =
+            CardData(day, events, weather, null, false, store.sortedBy { it.due })
+    }
+
+    private fun feed(phone: Phone) =
+        CardFeed(save = { phone.store += it }, remove = { phone.store -= it }, words = { words[it] ?: "?" })
+
+    @Test fun everythingThePhoneKnowsBecomesACard() {
+        val phone = Phone(Reminder("Send the portfolio", at(18)))
+        val cards = feed(phone).cards(phone.data(day, Weather(City.Durgapur, 23.6, 0),
+            listOf(AgendaItem("Standup", at(10), false))), zone)
+        assertEquals(listOf(CardKind.Weather, CardKind.Today, CardKind.Reminder), cards.map { it.kind })
+        assertEquals(WeatherCard(WEATHER_CARD, "Durgapur", 24, "Clear"), cards[0])
+        assertEquals(TodayCard(TODAY_CARD, day, listOf(TodayCard.Event(LocalTime.of(10, 0), "Standup"))), cards[1])
+        assertEquals(ReminderCard(reminderId(Reminder("Send the portfolio", at(18))), "Send the portfolio",
+            now.withHour(18).withMinute(0)), cards[2])
+        assertTrue(cards.all { it.id.startsWith(PHONE_CARD) })
+    }
+
+    @Test fun nothingIsMadeUp() {
+        val phone = Phone()
+        // No forecast yet, no calendar access: no weather card, no "Nothing planned".
+        assertEquals(emptyList<Card>(), feed(phone).cards(phone.data(day), zone))
+        // Calendar allowed but empty: Today says so.
+        assertEquals(listOf(TodayCard(TODAY_CARD, day, emptyList())), feed(phone).cards(phone.data(day, events = emptyList()), zone))
+        // A weather code we don't know gets no words rather than wrong ones.
+        assertEquals("", (feed(phone).cards(phone.data(day, Weather(City.Durgapur, 20.0, 42)), zone)[0] as WeatherCard).summary)
+    }
+
+    @Test fun weatherWordsCoverOpenMeteoCodes() {
+        assertEquals(R.string.sky_clear, weatherWords(0))
+        assertEquals(R.string.sky_partly, weatherWords(2))
+        assertEquals(R.string.sky_cloudy, weatherWords(3))
+        assertEquals(R.string.sky_fog, weatherWords(45))
+        assertEquals(R.string.sky_drizzle, weatherWords(53))
+        assertEquals(R.string.sky_rain, weatherWords(61))
+        assertEquals(R.string.sky_rain, weatherWords(81))
+        assertEquals(R.string.sky_snow, weatherWords(71))
+        assertEquals(R.string.sky_storm, weatherWords(95))
+        assertNull(weatherWords(4))
+    }
+
+    @Test fun todayPutsAllDayFirstThenByTime() {
+        val events = listOf(
+            AgendaItem("Lunch", at(13), false),
+            AgendaItem(" ", at(11), false),
+            AgendaItem("Holiday", day.atStartOfDay(java.time.ZoneOffset.UTC).toInstant(), true),
+            AgendaItem("Standup", at(10), false),
+            AgendaItem("Overnight shift", at(0).minusSeconds(3600), false),
+        )
+        assertEquals(
+            listOf(null to "Holiday", null to "Overnight shift", LocalTime.of(10, 0) to "Standup", LocalTime.of(13, 0) to "Lunch"),
+            todayCard(day, events, zone).events.map { it.at to it.title },
+        )
+    }
+
+    @Test fun doneStaysTickedAndCanBeUndone() {
+        val item = Reminder("Water the plants", at(8))
+        val phone = Phone(item)
+        val feed = feed(phone)
+        val card = feed.cards(phone.data(day), zone).single() as ReminderCard
+        feed.acted(card, CardAction.Done)
+        assertTrue(phone.store.isEmpty())
+        val ticked = feed.cards(phone.data(day), zone).single() as ReminderCard
+        assertEquals(card.copy(done = true), ticked)
+        feed.acted(ticked, CardAction.Done)
+        assertEquals(setOf(item), phone.store)
+        assertEquals(card, feed.cards(phone.data(day), zone).single())
+        // A new day forgets what was ticked.
+        feed.acted(card, CardAction.Done)
+        assertEquals(emptyList<Card>(), feed.cards(phone.data(day.plusDays(1)), zone))
+    }
+
+    @Test fun laterMovesTheReminderButKeepsItsCard() {
+        val item = Reminder("Call home", at(9))
+        val phone = Phone(item)
+        val feed = feed(phone)
+        val card = feed.cards(phone.data(day), zone).single() as ReminderCard
+        feed.acted(card, CardAction.Later(10))
+        assertEquals(setOf(Reminder("Call home", at(9, 10))), phone.store)
+        val moved = feed.cards(phone.data(day), zone).single() as ReminderCard
+        assertEquals(card.id, moved.id)
+        assertEquals(now.withHour(9).withMinute(10), moved.at)
+        assertTrue(moved.snoozed)
+        // Between the save and the remove both are stored; there's still one card.
+        phone.store += item
+        assertEquals(1, feed.cards(phone.data(day), zone).size)
+    }
+
+    @Test fun otherCardsIgnoreActions() {
+        val phone = Phone(Reminder("x", at(9)))
+        val feed = feed(phone)
+        feed.cards(phone.data(day), zone)
+        feed.acted(WeatherCard(WEATHER_CARD, "Durgapur", 20, ""), CardAction.Done)
+        feed.acted(ReminderCard("someone-else", "x", now), CardAction.Done)
+        assertEquals(1, phone.store.size)
+    }
+
+    @Test fun stockReplacesOnlyThePhonesCardsQuietly() {
+        val shelf = Shelf()
+        val muse = ReminderCard("muse-1", "From Muse", now)
+        shelf.put(muse)
+        val arrival = shelf.arrival.value
+        val weather = WeatherCard(WEATHER_CARD, "Durgapur", 20, "Clear")
+        val today = TodayCard(TODAY_CARD, day, emptyList())
+        shelf.stock(listOf(weather, today))
+        assertEquals(listOf(muse, weather, today), shelf.cards.value)
+        shelf.stock(listOf(weather.copy(nowC = 21)))
+        assertEquals(listOf(muse, weather.copy(nowC = 21)), shelf.cards.value)
+        assertEquals(arrival, shelf.arrival.value)   // the phone's cards never pop up by themselves
+    }
+
+    @Test fun phoneCardsAndAlarmMakeTheDeckByDefault() {
+        val phone = Phone(Reminder("Send the portfolio", at(18)))
+        val shelf = Shelf()
+        shelf.stock(feed(phone).cards(phone.data(day, Weather(City.Durgapur, 23.0, 1), emptyList()), zone))
+        val deck = deckOf(withPhoneAlarm(shelf.cards.value, now.plusHours(20), now), CardPrefs())
+        assertEquals(listOf(CardKind.Weather, CardKind.Today, CardKind.Alarm, CardKind.Reminder), deck.map { it.kind })
+        // From standby a swipe reaches the first card.
+        assertEquals(WEATHER_CARD, stepFrom(deck, null, forward = true)?.id)
+    }
+}

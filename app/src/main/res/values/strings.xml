@@ -81,6 +81,14 @@
     <string name="card_previous">Previous card</string>
     <string name="weather_high">High %1$d°</string>
     <string name="weather_low">Low %1$d°</string>
+    <string name="sky_clear">Clear</string>
+    <string name="sky_partly">Partly cloudy</string>
+    <string name="sky_cloudy">Cloudy</string>
+    <string name="sky_fog">Foggy</string>
+    <string name="sky_drizzle">Drizzle</string>
+    <string name="sky_rain">Rain</string>
+    <string name="sky_snow">Snow</string>
+    <string name="sky_storm">Thunderstorms</string>
     <string name="today_clear">Nothing planned</string>
     <string name="today">Today</string>
     <string name="tomorrow">Tomorrow</string>

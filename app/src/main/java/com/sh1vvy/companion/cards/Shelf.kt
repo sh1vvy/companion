@@ -33,6 +33,17 @@ class Shelf {
         if (fresh && !quietly) synchronized(this) { _arrival.value = Arrival(card.id, ++count) }
     }
 
+    /**
+     * Swaps the cards [owned] picks for [cards] in one go, quietly, keeping the order of those already there.
+     * For a source that knows its whole set at once, like the phone's own weather, calendar and reminders.
+     */
+    fun restock(owned: (Card) -> Boolean, cards: List<Card>) = _cards.update { list ->
+        val fresh = cards.associateBy { it.id }
+        val kept = list.mapNotNull { if (owned(it)) fresh[it.id] else it }
+        val ids = kept.mapTo(HashSet()) { it.id }
+        kept + cards.filter { it.id !in ids }
+    }
+
     fun remove(id: String) = _cards.update { list -> list.filterNot { it.id == id } }
 
     fun clear() = _cards.update { emptyList() }

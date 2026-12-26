@@ -50,6 +50,8 @@ data class CardData(
 )
 
 private val changes = MutableStateFlow(0L)
+/** Reads everything again now, say once the calendar is allowed. */
+internal fun cardsChanged() = changes.update { it + 1 }
 private val Context.store get() = getSharedPreferences("reminders", Context.MODE_PRIVATE)
 private val Reminder.key get() = "${due.toEpochMilli()}|$text"
 
@@ -121,7 +123,8 @@ fun Context.cardData(city: City): Flow<CardData> {
             false, todayReminders(store.all.keys, now))
     }
     val audio = ticks(5_000).map { getSystemService(AudioManager::class.java)?.isMusicActive == true }
-    val forecast = ticks(900_000).map { weather(city) }.onStart { emit(null) }
+    // The cache keeps a good forecast for 15 minutes but retries a failed one after a minute.
+    val forecast = ticks(60_000).map { weather(city) }.onStart { emit(null) }
     return combine(local, audio, forecast, Cards.pushed) { data, active, current, push ->
         data.copy(musicActive = active, weather = current, pushed = push)
     }.distinctUntilChanged().flowOn(Dispatchers.IO)

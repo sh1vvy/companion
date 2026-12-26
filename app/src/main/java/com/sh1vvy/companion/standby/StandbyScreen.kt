@@ -56,6 +56,7 @@ import com.sh1vvy.companion.cards.CardDeckView
 import com.sh1vvy.companion.cards.CardKind
 import com.sh1vvy.companion.cards.CardStage
 import com.sh1vvy.companion.cards.Customize
+import com.sh1vvy.companion.cards.KeepCardsFresh
 import com.sh1vvy.companion.cards.PlaybackCard
 import com.sh1vvy.companion.cards.PrefsStore
 import com.sh1vvy.companion.cards.Shelf
@@ -117,6 +118,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
     val store = remember { PrefsStore(context) }
     val prefs by store.prefs.collectAsStateWithLifecycle()
     val shelf = Shelf.Main
+    KeepCardsFresh(shelf)
     val shelved by shelf.cards.collectAsStateWithLifecycle()
     val places = remember(shelved, moment, prefs) { deckOf(withPhoneAlarm(shelved, moment.nextAlarm, moment.now), prefs) }
     val deck = rememberDeck(shelf, places, prefs, engaged)
