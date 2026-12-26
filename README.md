@@ -26,8 +26,8 @@ JDK 17 or newer, Android SDK 36, and Python 3.11 on your PATH (or its path in `C
 ./gradlew :app:recordPaparazziDebug   # run the tests and redraw the screens in app/src/test/snapshots
 ```
 
-Independent project, not made or endorsed by Meta. The typeface is Google Sans Flex, under the
-[SIL Open Font License](app/src/main/assets/licenses/google_sans_flex_OFL.txt).
+Independent project, not made or endorsed by Meta. The typeface is Instrument Sans, under the
+[SIL Open Font License](app/src/main/assets/licenses/instrument_sans_OFL.txt).
 
 `vendor/muse-gadget-sdk` is Meta's [Muse Gadget SDK](https://github.com/facebookincubator/muse-gadget-sdk),
 unmodified, under Apache 2.0. The Bluetooth pairing and the voice call follow the approach of

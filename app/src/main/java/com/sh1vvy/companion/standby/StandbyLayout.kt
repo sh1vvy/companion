@@ -23,14 +23,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -38,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
+import com.sh1vvy.companion.InstrumentSans
 import com.sh1vvy.companion.R
 import com.sh1vvy.companion.face.Face
 import com.sh1vvy.companion.face.FacePose
@@ -79,7 +77,7 @@ fun StandbyLayout(
             translationY = minOf(at.y, lowest) * (if (wide) DRIFT_Y_WIDE else DRIFT_Y).toPx()
         }
         val faceSize = if (wide) min(maxHeight * 0.86f, maxWidth * 0.42f) else min(maxWidth * 0.72f, maxHeight * 0.42f)
-        val clockSize = if (wide) min(maxWidth * 0.155f, 150.dp) else min(maxWidth * 0.224f, 150.dp)
+        val clockSize = if (wide) min(maxWidth * 0.145f, 150.dp) else min(maxWidth * 0.21f, 150.dp)
         val gap = maxWidth * 0.03f
         val lineWidth = if (wide) maxWidth * 0.46f else maxWidth - (DRIFT_X + 8.dp) * 2
         val face = @Composable {
@@ -107,10 +105,12 @@ fun StandbyLayout(
         }
         // Over everything and pinned to the bottom edge in both orientations. Only its dots slide with the drift.
         if (listening != null) {
+            val resources = LocalResources.current
+            val typeface = remember(resources) { resources.getFont(R.font.instrument_sans) }
             Canvas(Modifier.fillMaxSize().onGloballyPositioned { spot.screen = it }) {
                 listening.clock.longValue   // a new frame redraws this, and only this
                 val at = drift()
-                listening.draw(this, spot.ear(pose()) ?: Offset(size.width * 0.66f, size.height * 0.4f), at.x * DRIFT_X.toPx(), at.y)
+                listening.draw(this, typeface, spot.ear(pose()) ?: Offset(size.width * 0.66f, size.height * 0.4f), at.x * DRIFT_X.toPx(), at.y)
             }
         }
     }
@@ -138,19 +138,19 @@ private fun Words(time: String, line: String, clockSize: Dp, lineWidth: Dp, ink:
             time,
             Modifier.graphicsLayer { alpha = ink() },
             style = TextStyle(
-                color = HearthInk, fontFamily = ClockFont, fontSize = clock, lineHeight = clock,
-                textAlign = TextAlign.Center, letterSpacing = (-0.035).em, fontFeatureSettings = "tnum",
+                color = HearthInk, fontFamily = InstrumentSans, fontSize = clock, lineHeight = clock,
+                textAlign = TextAlign.Center, letterSpacing = (-0.045).em, fontFeatureSettings = "tnum",
             ),
             maxLines = 1,
         )
         // The clock’s font metrics already supply part of the gap below the digits.
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(4.dp))
         BasicText(
             line,
             // Fit longer hints inside the drift margins without moving the clock.
             Modifier.widthIn(max = lineWidth).graphicsLayer { alpha = lineInk() },
             style = TextStyle(
-                color = HearthLine, fontFamily = StandbyLineFont, fontSize = 17.sp, lineHeight = 24.sp,
+                color = HearthLine, fontFamily = InstrumentSans, fontSize = 17.sp, lineHeight = 24.sp,
                 textAlign = TextAlign.Center,
             ),
             autoSize = TextAutoSize.StepBased(minFontSize = 13.sp, maxFontSize = 17.sp, stepSize = 0.5.sp),
@@ -160,25 +160,9 @@ private fun Words(time: String, line: String, clockSize: Dp, lineWidth: Dp, ink:
     }
 }
 
-/** Google Sans Flex uses full roundness for the clock and a lighter touch for small type. */
-@OptIn(ExperimentalTextApi::class)
-private fun rounded(weight: Int, opticalSize: Float, roundness: Float = 100f) = FontFamily(
-    Font(
-        R.font.google_sans_flex,
-        variationSettings = FontVariation.Settings(
-            FontVariation.weight(weight),
-            FontVariation.Setting("ROND", roundness),
-            FontVariation.Setting("opsz", opticalSize),
-        ),
-    ),
-)
-
 private val HearthInk = Color(0xFFF4E4CC)
 // At daytime brightness the clock and supporting line land at 82% and 62% of the same ink.
 private val HearthLine = HearthInk.copy(alpha = 0.62f / 0.82f)
-private val StandbyLineFont = rounded(weight = 400, opticalSize = 17f, roundness = 70f)
-private val ClockFont = rounded(weight = 300, opticalSize = 144f)
-internal val LineFont = rounded(weight = 400, opticalSize = 18f)
 
 // As far as the widest clock can go without leaving the screen: the further it travels, the less any one
 // pixel is lit.

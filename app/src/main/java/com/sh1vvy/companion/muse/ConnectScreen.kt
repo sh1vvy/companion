@@ -72,11 +72,11 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.sh1vvy.companion.Palette
+import com.sh1vvy.companion.InstrumentSans
 import com.sh1vvy.companion.R
 import com.sh1vvy.companion.face.Face
 import com.sh1vvy.companion.face.FacePose
 import com.sh1vvy.companion.face.poseAt
-import com.sh1vvy.companion.standby.LineFont
 import com.sh1vvy.companion.standby.Pace
 import com.sh1vvy.companion.standby.moments
 import com.sh1vvy.companion.standby.readMoment
@@ -259,12 +259,12 @@ private fun Words(title: String, body: String) {
     BasicText(
         title,
         Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite },
-        style = TextStyle(Palette.Time, 28.sp, fontFamily = LineFont, lineHeight = 34.sp, textAlign = TextAlign.Center),
+        style = TextStyle(Palette.Time, 28.sp, fontFamily = InstrumentSans, lineHeight = 34.sp, textAlign = TextAlign.Center),
     )
     Spacer(Modifier.height(14.dp))
     BasicText(
         body,
-        style = TextStyle(Palette.Line, 17.sp, fontFamily = LineFont, lineHeight = 25.sp, textAlign = TextAlign.Center),
+        style = TextStyle(Palette.Line, 17.sp, fontFamily = InstrumentSans, lineHeight = 25.sp, textAlign = TextAlign.Center),
     )
     Spacer(Modifier.height(36.dp))
 }
@@ -286,7 +286,7 @@ private fun Pill(@StringRes label: Int, quiet: Boolean = false, onClick: () -> U
     ) {
         BasicText(
             stringResource(label),
-            style = TextStyle(if (quiet) Palette.Time else Color.Black, 17.sp, fontFamily = LineFont),
+            style = TextStyle(if (quiet) Palette.Time else Color.Black, 17.sp, fontFamily = InstrumentSans),
         )
     }
 }

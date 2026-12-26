@@ -261,15 +261,15 @@ class Listening(seed: Long = 7) {
 
     // ---- drawing ----
 
-    fun draw(scope: DrawScope, ear: Offset, driftX: Float, driftY: Float) {
+    fun draw(scope: DrawScope, font: Typeface, ear: Offset, driftX: Float, driftY: Float) {
         val now = clock.longValue
         val dt = if (drawnAt < 0 || now < 0) 0f else ((now - drawnAt) / 1e9f).coerceIn(0f, 0.05f)
         drawnAt = now
         advance(dt, scope.size.width, scope.size.height, scope.density, driftX, driftY)
-        scope.drawIntoCanvas { render(it.nativeCanvas, ear) }
+        scope.drawIntoCanvas { render(it.nativeCanvas, font, ear) }
     }
 
-    private class Sprites(density: Float, width: Float) {
+    private class Sprites(density: Float, width: Float, font: Typeface) {
         val poolRadius = (width - 28 * density) * 0.62f
         val pool = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             val ember = Palette.Ember.toArgb() and 0xFFFFFF
@@ -290,7 +290,7 @@ class Listening(seed: Long = 7) {
         val image = Paint(Paint.FILTER_BITMAP_FLAG)
         val dot = Paint(Paint.ANTI_ALIAS_FLAG)
         val glyph = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
+            typeface = font
             textAlign = Paint.Align.CENTER
             textSize = WORD_SP * density
         }
@@ -300,8 +300,8 @@ class Listening(seed: Long = 7) {
     }
     private var sprites: Sprites? = null
 
-    private fun render(canvas: android.graphics.Canvas, ear: Offset) {
-        val s = sprites ?: Sprites(density, width).also { sprites = it }
+    private fun render(canvas: android.graphics.Canvas, font: Typeface, ear: Offset) {
+        val s = sprites ?: Sprites(density, width, font).also { sprites = it }
         val glow = dim.coerceIn(0f, 1f)
         val shown = presence * glow
         if (shown > 0.003f && rows > 0) {
