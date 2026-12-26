@@ -214,7 +214,7 @@ class Muse private constructor(private val context: Context) {
     }
 
     // Under callGuard. Invalidate the session before queueing any other microphone user.
-    private fun refreshWake() {
+    private fun refreshWake(recovery: WakeRecovery = WakeRecovery()) {
         if (!canListen(enabled, resumed, _link.value, _call.value)) {
             input?.cancelled = true
             input = null
@@ -228,7 +228,7 @@ class Muse private constructor(private val context: Context) {
         }
         _wakeWord.value = Wake.Starting
         lateinit var source: WakeInput
-        source = WakeInput {
+        source = WakeInput(recovery) {
             synchronized(callGuard) { if (input === source) _wakeWord.value = Wake.Listening }
         }
         input = source
@@ -247,6 +247,7 @@ class Muse private constructor(private val context: Context) {
             val talk = synchronized(callGuard) {
                 if (source !== input) return
                 if (!detected || !paired || !wanted) {
+                    if (!detected && paired && wanted && retryWake(source)) return
                     enableWakeWord(false)
                     _wakeWord.value = Wake.Unavailable
                     return
@@ -257,6 +258,23 @@ class Muse private constructor(private val context: Context) {
         } finally {
             source.close()
         }
+    }
+
+    // Under callGuard. A missing model/library fails before the first read.
+    // Leave the serial worker free for calls during backoff. Losing standby or
+    // toggling off invalidates this exact source, even if listening resumes.
+    private fun retryWake(source: WakeInput): Boolean {
+        if (!source.attemptedCapture) return false
+        val delay = source.recovery.retryDelay() ?: return false
+        _wakeWord.value = Wake.Starting
+        return main.postDelayed({
+            synchronized(callGuard) {
+                if (input === source) {
+                    input = null
+                    refreshWake(source.recovery)
+                }
+            }
+        }, delay)
     }
 
     private fun setCall(next: Call) {

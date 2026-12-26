@@ -206,6 +206,7 @@ class WakeTest(unittest.TestCase):
         microphone = mock.Mock()
         microphone.read.side_effect = [bytearray(1920), bytearray(1920)]
         self.assertTrue(companion_link.listen_for_wake("/native", microphone))
+        factory.assert_called_once_with(sensitivity="default")
         self.assertEqual(resampler.feed.call_count, 2)
         detector.feed.assert_called_with(resampler.feed.return_value)
         resampler.close.assert_called_once()
