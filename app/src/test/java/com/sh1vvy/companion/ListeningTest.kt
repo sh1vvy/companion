@@ -80,13 +80,40 @@ class ListeningTest {
         assertEquals(emptyList<String>(), field.held)
     }
 
+    @Test fun `first partial survives opening and revisions update queued and gathered words`() {
+        val field = Listening().apply { on = true }
+        field.hear("to")
+        field.run(step)
+        assertEquals(listOf("to"), field.liveWords)
+        field.revise("today")
+        field.hear("i")
+        field.revise("i'm")
+        field.run(0.2f)
+        assertEquals(listOf("today", "i'm"), field.liveWords)
+    }
+
+    @Test fun `a response ends the queue and blocks late results`() {
+        val field = Listening().apply { on = true }
+        field.hear("one")
+        field.run(0.1f)
+        field.hear("two")
+        field.on = false
+        field.replying = true
+        field.hear("three")
+        assertEquals(listOf("one"), field.held)
+        field.run(3f)
+        assertTrue(field.held.isEmpty())
+    }
+
     @Test fun `a fast talker is kept up with`() {
         val field = Listening().apply { on = true }
         field.run(0.2f, ::speech)
         repeat(20) { field.hear("word$it") }
         field.run(0.1f, ::speech)
-        assertTrue("at most a few wait", field.held.size <= 5)
-        assertTrue("the newest are kept", "word19" in field.held)
+        assertEquals(20, field.held.size)
+        field.run(6f)
+        assertEquals(110, field.landed)
+        assertTrue(field.held.isEmpty())
     }
 
     @Test fun `it sinks away once the turn ends, and nothing is left in flight`() {

@@ -39,6 +39,15 @@ import kotlin.random.Random
 class Listening(seed: Long = 7) {
     /** The call is in its listening turn. */
     var on = false
+    /** Already visible letters can finish their flight, but no new words over the reply. */
+    var replying = false
+        set(value) {
+            field = value
+            if (value) {
+                waiting.clear()
+                latest = -1
+            }
+        }
     /** The microphone's loudness, 0 to 1. */
     var voice = 0f
     /** Overall brightness, for the clock's dimming and the night. */
@@ -126,12 +135,28 @@ class Listening(seed: Long = 7) {
      */
     fun hear(word: String) {
         // Only while frames are still coming: a word left waiting with the field stopped would be stale later.
-        if (!moving || !(on || (busy && time - offAt < LATE_S))) return
+        if (replying || !moving || !(on || (busy && time - offAt < LATE_S))) return
         val drawable = word.lowercase().filter { it in GLYPH_CHARS }.take(LETTERS)
         if (drawable.isEmpty()) return
         // Far behind, the oldest is the least use: keep up with what's being said now.
         if (waiting.size >= WAITING) waiting.removeFirst()
         waiting.addLast(drawable)
+    }
+
+    // A partial may extend its last word. Never restart a flight or replay a landed word.
+    private var latest = -1
+    internal fun revise(word: String) {
+        val text = word.take(LETTERS)
+        if (waiting.isNotEmpty()) {
+            waiting[waiting.lastIndex] = text
+            return
+        }
+        val w = latest
+        if (w < 0 || time - wordBorn[w] >= HOLD_S || text.length > wordLen[w] &&
+            wordX[w] + text.length * LETTER_DP * density > width - 12 * density) return
+        wordLen[w] = text.length
+        for (i in text.indices) wordGlyph[w * LETTERS + i] = GLYPH_CHARS.indexOf(text[i])
+        cursor = wordX[w] + (text.length + 1) * LETTER_DP * density
     }
 
     /** Dots lit above the unlit grid, a stand-in for how much of the edge is burning. */
@@ -158,7 +183,6 @@ class Listening(seed: Long = 7) {
         if (!moving) presence = if (on) 1f else 0f
         if (on && !wasOn) {
             openedAt = time
-            waiting.clear()
             spoke = false
             lastVoiced = Double.NEGATIVE_INFINITY
             alive = 1f
@@ -181,8 +205,9 @@ class Listening(seed: Long = 7) {
         earGlow *= exp(-dt / 0.33f)
 
         if (!moving || rows == 0 || (!on && time - offAt >= LATE_S)) waiting.clear()
-        // One word at a time out of the crest, so they don't land on each other.
-        if (waiting.isNotEmpty() && time - lastSpawn >= SPAWN_GAP_S && spawnWord(waiting.first())) {
+        // Give a burst a tighter rhythm, preserving reading order.
+        val gap = if (waiting.size > 1 || !on) 0.065 else 0.14
+        if (waiting.isNotEmpty() && time - lastSpawn >= gap && spawnWord(waiting.first())) {
             waiting.removeFirst()
             lastSpawn = time
         }
@@ -268,25 +293,38 @@ class Listening(seed: Long = 7) {
 
     /** False if every slot is in flight; the word waits. */
     private fun spawnWord(text: String): Boolean {
-        val w = (0 until WORDS).firstOrNull { !wordLive(it) } ?: return false
+        val w = (0 until WORDS).firstOrNull { wordLen[it] == 0 } ?: return false
         val len = text.length
         val advance = LETTER_DP * density
         // Docked, the face is on the left and the words stay under it, clear of the line on the right.
         val margin = 24 * density
-        val left = (if (wide) width * 0.12f else margin) + shift
-        val right = (if (wide) width * 0.58f else width - margin) + shift
+        val left = if (wide) width * 0.12f + shift else margin
+        val right = if (wide) width * 0.58f + shift else width - margin
         val span = len * advance
         // Read left to right, like the sentence they came from: after the last word, or back at the start
         // of the line once it's full or quiet. The second row is for when the first is still taken there.
-        val start = left + (right - left) * 0.16f
+        val start = left + (right - left) * 0.1f + shift * 0.5f
         if ((0 until WORDS).none { it != w && wordLive(it) }) cursor = start
-        val tries = listOf(cursor to 0, cursor to 1, left to 0, left to 1).map { (x, row) -> (if (x + span > right) left else x) to row }
-        val (x, row) = tries.firstOrNull { (x, row) -> !onLine(x, x + span, row) } ?: return false
+        // A partial batch can leave gaps on either row. Look beyond the first occupied slot.
+        var x = if (cursor + span <= right) cursor else left
+        var row = 0
+        var scanning = x == left
+        while (onLine(x, x + span, row)) {
+            if (row == 0) {
+                row = 1
+            } else {
+                row = 0
+                x = if (scanning) x + advance else left
+                scanning = true
+                if (x + span > right) return false
+            }
+        }
         cursor = x + span + advance
         wordX[w] = x.coerceIn(margin, max(margin, width - margin - span))
         wordRow[w] = row
         // Just clear of the hill's highest reach, so letters never sit on lit dots.
         wordY[w] = base - (rows - 1) * pitch - 18 * density - row * ROW_DP * density
+        latest = w
         wordBorn[w] = time
         wordLen[w] = len
         wordSeed[w] = random.nextInt(1 shl 20)
@@ -315,7 +353,7 @@ class Listening(seed: Long = 7) {
     private fun emerge(i: Int) = i * EMERGE_STAGGER_S
     /** Docked, the flight is short, so letters leave further apart or they'd land on each other. */
     private fun peel(i: Int) = HOLD_S + i * STAGGER_S * (if (wide) 2.2 else 1.0)
-    private fun fly() = if (wide) 0.85 else 1.05
+    private fun fly() = if (wide) 0.68 else 0.84
 
     // ---- drawing ----
 
@@ -469,7 +507,7 @@ class Listening(seed: Long = 7) {
                     }
                     val k = settled / n
                     s.points.color = blend(ember, core, k)
-                    s.points.strokeWidth = (2.9f - 0.8f * k) * dp
+                    s.points.strokeWidth = (2.5f - 0.65f * k) * dp
                     s.points.alpha = ((0.45f + 0.5f * k) * glow * 255).roundToInt().coerceIn(0, 255)
                     if (k > 0.5f) halo(canvas, s, cx, cy - 3 * cell, 14 * dp, (k - 0.5f) * 0.5f * glow)
                     canvas.drawPoints(s.buffer, 0, n * 2, s.points)
@@ -487,9 +525,9 @@ class Listening(seed: Long = 7) {
                     s.buffer[2 * d] = flownX + (glyph[2 * d] - 2f) * spread
                     s.buffer[2 * d + 1] = flownY + (glyph[2 * d + 1] - 3f) * spread
                 }
-                val a = (if (q < 0.82f) 1f else 1f - (q - 0.82f) / 0.18f) * 0.95f * glow
+                val a = (1f - smooth(q)) * 0.9f * glow
                 s.points.color = blend(core, ember, smooth(q))
-                s.points.strokeWidth = (2.1f * (0.6f + 0.4f * scale) + fold * 0.8f) * dp
+                s.points.strokeWidth = (1.85f * (0.6f + 0.4f * scale) + fold * 0.8f) * dp
                 s.points.alpha = (a * 255).roundToInt().coerceIn(0, 255)
                 halo(canvas, s, flownX, flownY, (12 - 5 * q) * dp, a * 0.32f)
                 canvas.drawPoints(s.buffer, 0, n * 2, s.points)
@@ -509,9 +547,11 @@ class Listening(seed: Long = 7) {
     /** Lift straight up, swing out past the face's side, come into the ear from below. Sets [flownX], [flownY]. */
     private fun flight(x: Float, y: Float, jitter: Float, ear: Offset, q: Float) {
         val dy = y - ear.y
-        val x1 = x + (ear.x - x) * 0.15f
-        val y1 = y - dy * 0.45f
-        val x2 = ear.x + (44 + jitter * 26) * density
+        // In portrait sweep below the line, then rise along the outside of the clock.
+        val rim = width - (18 + jitter * 9) * density
+        val x1 = if (wide) x + (ear.x - x) * 0.15f else rim
+        val y1 = if (wide) y - dy * 0.45f else y - 12 * density
+        val x2 = if (wide) ear.x + (44 + jitter * 26) * density else rim
         val y2 = ear.y + dy * 0.32f + jitter * 18 * density
         val u = 1 - q
         val a = u * u * u
@@ -534,17 +574,15 @@ class Listening(seed: Long = 7) {
         private const val DRIFT_DP = 32f
         private const val NIGHT_ROWS = 10
         private const val SPARKS = 48
-        private const val WORDS = 8
+        private const val WORDS = 16
         /** The longest word drawn; longer ones are cut, as they'd run off a docked screen. */
         private const val LETTERS = 12
         /** Words waiting to be drawn, at most. */
-        private const val WAITING = 4
-        /** Between one word gathering and the next. */
-        private const val SPAWN_GAP_S = 0.28
+        private const val WAITING = 32
         /** After the turn ends, the last words may still come. */
         private const val LATE_S = 2.5
         /** One cell of a letter's 5 by 7 dot grid. */
-        private const val CELL_DP = 2.5f
+        private const val CELL_DP = 2.15f
         /** A letter and the gap after it: five cells and one. */
         private const val LETTER_DP = CELL_DP * 6
         /** The second row of words, above the first. */
@@ -553,10 +591,10 @@ class Listening(seed: Long = 7) {
         private const val RISE_DP = 7f
         private const val VOICED = 0.14f
         private const val SPARKS_PER_S = 6f
-        private const val EMERGE_S = 0.42f
-        private const val EMERGE_STAGGER_S = 0.04
-        private const val HOLD_S = 0.95
-        private const val STAGGER_S = 0.055
+        private const val EMERGE_S = 0.13f
+        private const val EMERGE_STAGGER_S = 0.009
+        private const val HOLD_S = 0.64
+        private const val STAGGER_S = 0.032
         /** Talking, then this much quiet, is someone done talking. */
         private const val FINISHED_S = 1.0
         /** Before anything is said, the hill stays up this long to invite it. */

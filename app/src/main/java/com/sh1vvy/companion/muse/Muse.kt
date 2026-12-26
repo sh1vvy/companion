@@ -336,10 +336,10 @@ class Muse private constructor(private val context: Context) {
     private fun beginCall() = Talk().also { talking = it; setCall(Call.Starting) }
 
     private fun runCall(talk: Talk, listening: AudioRecord? = null) {
+        talk.audio.tap = talk.hearing::feed
         val end = when {
             !talk.audio.open(listening) -> "audio"
             else -> {
-                talk.audio.tap = talk.hearing::feed
                 main.post(talk.hearing::start)
                 runCatching {
                     python().callAttr("talk", context.filesDir.path, talk.number, talk.audio, talk, listening != null).toString()
@@ -384,10 +384,10 @@ class Muse private constructor(private val context: Context) {
      * Gets each word shivvy says in a call, as it settles, on the main thread. Only the screen that draws
      * them sets it; a word is drawn while it flies and then gone. Never log, keep or send them.
      */
-    var onHeard: ((String) -> Unit)? = null
+    var onHeard: ((String, Boolean) -> Unit)? = null
 
-    private fun heard(talk: Talk, word: String) {
-        if (synchronized(callGuard) { talking === talk }) onHeard?.invoke(word)
+    private fun heard(talk: Talk, word: String, revision: Boolean) {
+        if (synchronized(callGuard) { talking === talk }) onHeard?.invoke(word, revision)
     }
 
     /** How loud whoever is talking is right now, 0 to 1. */
@@ -397,7 +397,7 @@ class Muse private constructor(private val context: Context) {
     @Keep inner class Talk {
         internal val number = calls.incrementAndGet()
         internal val audio = CallAudio(context) { now -> change { copy(speaking = now) } }
-        internal val hearing = Hearing(context) { heard(this@Talk, it) }
+        internal val hearing = Hearing(context) { word, revision -> heard(this@Talk, word, revision) }
         internal val ready get() = signs.ready
         @Volatile private var signs = Signs()
 

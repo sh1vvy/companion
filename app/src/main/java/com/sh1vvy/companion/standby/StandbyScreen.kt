@@ -142,7 +142,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
     val voice = rememberVoice(inCall && moving, muse::voice)
     // Lit only while it's shivvy's turn to talk; it sinks away when they're done or the call ends.
     val hearing = rememberListening(
-        muse, call == Call.On.Listening, moving,
+        muse, call, moving,
         dim = { lerp(1f, NIGHT_GLOW, sleep.value) * lerp(0.8f, 1f, ((dayInk.value - 0.6f) / 0.22f).coerceIn(0f, 1f)) },
         night = { sleep.value },
     )
@@ -339,12 +339,16 @@ private fun rememberVoice(on: Boolean, voice: () -> Float): State<Float> {
  * on. Returns null once it has sunk away and nothing is left in flight, so the field costs nothing then.
  */
 @Composable
-private fun rememberListening(muse: Muse, on: Boolean, moving: Boolean, dim: () -> Float, night: () -> Float): Listening? {
-    val field = remember { Listening() }
+private fun rememberListening(muse: Muse, call: Call, moving: Boolean, dim: () -> Float, night: () -> Float): Listening? {
+    val on = call == Call.On.Listening || call == Call.Starting
+    val field = remember(call.active) { Listening() }
+    androidx.compose.runtime.SideEffect { field.replying = call == Call.On.Speaking }
     val voice = muse::voice
     // The words said, straight into the field: nothing else sees or keeps them.
     DisposableEffect(muse, field) {
-        val hear: (String) -> Unit = field::hear
+        val hear: (String, Boolean) -> Unit = { word, revision ->
+            if (revision) field.revise(word) else field.hear(word)
+        }
         muse.onHeard = hear
         onDispose { if (muse.onHeard === hear) muse.onHeard = null }
     }
@@ -353,7 +357,7 @@ private fun rememberListening(muse: Muse, on: Boolean, moving: Boolean, dim: () 
     val level by rememberUpdatedState(voice)
     val dimNow by rememberUpdatedState(dim)
     val nightNow by rememberUpdatedState(night)
-    LaunchedEffect(on, moving, owner) {
+    LaunchedEffect(field, on, moving, owner) {
         field.on = on
         field.moving = moving
         if (!on && !field.busy) { shown = false; return@LaunchedEffect }
