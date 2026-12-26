@@ -1,0 +1,172 @@
+package com.sh1vvy.companion.cards
+
+import java.time.Duration
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZonedDateTime
+
+/** The kinds of card, in the order they sit when swiped through. */
+enum class CardKind { Weather, Today, Alarm, Playback, Reminder, Delivery }
+
+/**
+ * A moment Muse (or the phone) brings to the screen. Words come as they're given: nothing here is made up, and
+ * a missing piece stays missing. Same [id] replaces a card in place; a new id flows in.
+ */
+sealed interface Card {
+    val id: String
+    val kind: CardKind
+}
+
+data class WeatherCard(
+    override val id: String,
+    val place: String,
+    val nowC: Int,
+    val summary: String,
+    val highC: Int? = null,
+    val lowC: Int? = null,
+    /** The next few hours, up to five. */
+    val hours: List<Hour> = emptyList(),
+) : Card {
+    override val kind get() = CardKind.Weather
+    data class Hour(val at: LocalTime, val c: Int)
+}
+
+data class TodayCard(
+    override val id: String,
+    val day: LocalDate,
+    /** Up to three are shown. */
+    val events: List<Event>,
+) : Card {
+    override val kind get() = CardKind.Today
+    data class Event(val at: LocalTime?, val title: String)
+}
+
+data class AlarmCard(
+    override val id: String,
+    val at: ZonedDateTime,
+    /** How it repeats, as said to a person ("Weekdays"), if known. */
+    val repeats: String? = null,
+    val skipped: Boolean = false,
+    /** Only alarms we own can be skipped. The phone's own clock app keeps its alarms to itself. */
+    val canSkip: Boolean = false,
+) : Card {
+    override val kind get() = CardKind.Alarm
+}
+
+data class PlaybackCard(
+    override val id: String,
+    val title: String,
+    val artist: String,
+    val lengthS: Int,
+    /** Where playback was at [sinceMs], wall clock. */
+    val positionS: Int,
+    val sinceMs: Long,
+    val playing: Boolean,
+    val service: String = "TIDAL",
+) : Card {
+    override val kind get() = CardKind.Playback
+
+    /** Where it is now, counting on from the last report while it plays. */
+    fun positionAt(nowMs: Long): Int =
+        if (!playing) positionS.coerceIn(0, lengthS)
+        else (positionS + ((nowMs - sinceMs).coerceAtLeast(0) / 1000).toInt()).coerceIn(0, lengthS)
+}
+
+data class ReminderCard(
+    override val id: String,
+    val title: String,
+    val at: ZonedDateTime,
+    val done: Boolean = false,
+    val snoozed: Boolean = false,
+) : Card {
+    override val kind get() = CardKind.Reminder
+}
+
+data class DeliveryCard(
+    override val id: String,
+    val title: String,
+    /** "USB-C cable · Arriving by noon" */
+    val detail: String? = null,
+    val steps: List<Step> = emptyList(),
+) : Card {
+    override val kind get() = CardKind.Delivery
+    /** [when] is shown as given ("8:42 am", "Next stop"). A step still to come is drawn quieter. */
+    data class Step(val `when`: String, val what: String, val done: Boolean = true)
+}
+
+/** What a touch on a card asks for. The shelf applies it at once, then tells whoever owns the data. */
+sealed interface CardAction {
+    data object Done : CardAction
+    data class Later(val minutes: Int) : CardAction
+    data object Skip : CardAction
+    data object PlayPause : CardAction
+    data object Next : CardAction
+    data object Previous : CardAction
+    data class Seek(val toS: Int) : CardAction
+}
+
+/** How the cards behave, as chosen in Customize. */
+data class CardPrefs(
+    val shown: Set<CardKind> = CardKind.entries.toSet(),
+    /** null follows the phone's setting. */
+    val clock24: Boolean? = null,
+    val showAlarm: Boolean = true,
+    val recedeAfterS: Int = 30,
+) {
+    companion object {
+        val RecedeChoices = listOf(10, 30, 60)
+    }
+}
+
+/** The cards that can be swiped to, in their fixed order. */
+fun deckOf(cards: List<Card>, prefs: CardPrefs): List<Card> =
+    cards.filter { it.kind in prefs.shown }.sortedBy { it.kind.ordinal }
+
+/**
+ * The phone's next alarm becomes a card when nobody has sent a better one. It can't be skipped from here.
+ * Further off than [ALARM_CARD_WITHIN] it isn't a moment yet.
+ */
+fun withPhoneAlarm(cards: List<Card>, nextAlarm: ZonedDateTime?, now: ZonedDateTime): List<Card> {
+    if (nextAlarm == null || !nextAlarm.isAfter(now) || Duration.between(now, nextAlarm) > ALARM_CARD_WITHIN) return cards
+    if (cards.any { it is AlarmCard }) return cards
+    return cards + AlarmCard(PHONE_ALARM, nextAlarm)
+}
+
+/**
+ * Where a swipe goes. Standby sits between the last card and the first, so swiping always comes home.
+ *
+ * @param at the card shown, or null for standby
+ * @return the card to show next, or null for standby
+ */
+fun stepFrom(deck: List<Card>, at: String?, forward: Boolean): Card? {
+    if (deck.isEmpty()) return null
+    val places = listOf<Card?>(null) + deck
+    val here = places.indexOfFirst { it?.id == at }.coerceAtLeast(0)
+    return places[Math.floorMod(here + if (forward) 1 else -1, places.size)]
+}
+
+enum class Swipe { None, Forward, Back, Down }
+
+/**
+ * What a finished drag meant, in dp and ms. Downward wins when it's mostly down. Sideways needs less travel the
+ * quicker it is, so a flick and a slow drag both work but a wobbly tap doesn't.
+ */
+fun swipeMeans(dx: Float, dy: Float, ms: Long): Swipe {
+    val ax = kotlin.math.abs(dx)
+    val ay = kotlin.math.abs(dy)
+    if (dy > maxOf(DOWN_DP, ax)) return Swipe.Down
+    if (ax > maxOf(ay, minOf(SIDEWAYS_DP, 15f + ms * 0.16f))) return if (dx < 0) Swipe.Forward else Swipe.Back
+    return Swipe.None
+}
+
+/** Which card to show for a new arrival, if any: hidden kinds and calls keep it on the shelf. */
+fun arrivalShows(card: Card?, prefs: CardPrefs, engaged: Boolean): Boolean =
+    card != null && !engaged && card.kind in prefs.shown
+
+/** "1:14" */
+fun minutesAndSeconds(s: Int): String = String.format(java.util.Locale.ROOT, "%d:%02d", s / 60, s % 60)
+
+const val PHONE_ALARM = "phone-alarm"
+val ALARM_CARD_WITHIN: Duration = Duration.ofHours(24)
+private const val DOWN_DP = 40f
+private const val SIDEWAYS_DP = 54f
