@@ -229,7 +229,9 @@ def listen_for_wake(native_dir, microphone):
     from musegadget.wakeword import WakeWordDetector
 
     os.environ["MUSE_WAKEWORD_LIBRARY"] = os.path.join(native_dir, "libmuse_wakeword.so")
-    with WakeWordDetector() as detector, closing(detector.resampler()) as resampler:
+    # Five 30 ms scores above 0.22 on average. High (0.13) more than triples
+    # false wakes in the pinned model evaluation. Keep this choice explicit.
+    with WakeWordDetector(sensitivity="default") as detector, closing(detector.resampler()) as resampler:
         while (frame := microphone.read()) is not None:
             if detector.feed(resampler.feed(bytes(frame))):
                 return True
