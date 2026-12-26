@@ -30,27 +30,63 @@ class ListeningTest {
         assertTrue("the hill invites speech", field.litDots() > 0)
     }
 
-    @Test fun `talking sends words into the ear`() {
+    @Test fun `talking alone makes sparks, never made-up words`() {
         val field = Listening().apply { on = true }
         field.run(6f, ::speech)
-        assertTrue(field.landed > 10)
-        assertTrue(field.earGlow > 0f)
+        assertEquals("no recognizer, no words", 0, field.landed)
+        assertEquals(0, field.wordsInFlight)
+        assertTrue("sparks still reach the ear", field.earGlow > 0f)
     }
 
-    @Test fun `the words are real letters, never symbols`() {
+    @Test fun `the words heard are the words drawn`() {
         val field = Listening().apply { on = true }
-        val seen = mutableSetOf<String>()
-        var t = 0f
-        while (t < 8f) {
-            field.run(0.25f, ::speech)
-            seen += field.liveWords
-            t += 0.25f
-        }
-        assertTrue("several words made", seen.size >= 4)
-        for (word in seen) {
-            assertTrue(word, word.length in 2..8)
-            assertTrue(word, word.all { it in "aeioulmnrstvkdh" })
-        }
+        field.run(0.5f, ::speech)
+        for (w in listOf("what's", "on", "today")) field.hear(w)
+        field.run(0.8f, ::speech)
+        assertEquals(setOf("what's", "on", "today"), field.liveWords.toSet())
+        field.run(4f, ::speech)
+        assertEquals("each letter lands", "whatsontoday".length + 1, field.landed)
+    }
+
+    @Test fun `a word is forgotten once it lands`() {
+        val field = Listening().apply { on = true }
+        field.run(0.2f, ::speech)
+        field.hear("Kettle")
+        field.run(0.4f, ::speech)
+        assertEquals(listOf("kettle"), field.held)
+        field.run(4f, ::speech)
+        assertEquals(emptyList<String>(), field.held)
+    }
+
+    @Test fun `only drawable letters, and never too long`() {
+        val field = Listening().apply { on = true }
+        field.run(0.2f)
+        field.hear("Hi!")
+        field.hear("???")
+        field.hear("supercalifragilistic")
+        assertEquals(listOf("hi", "supercalifra"), field.held)
+    }
+
+    @Test fun `words that come once the turn is long over are dropped`() {
+        val field = Listening().apply { on = true }
+        field.run(1f, ::speech)
+        field.on = false
+        field.run(0.5f)
+        field.hear("late")
+        assertEquals("the last words come just after", listOf("late"), field.held)
+        field.run(5f)
+        assertFalse(field.busy)
+        field.hear("stale")
+        assertEquals(emptyList<String>(), field.held)
+    }
+
+    @Test fun `a fast talker is kept up with`() {
+        val field = Listening().apply { on = true }
+        field.run(0.2f, ::speech)
+        repeat(20) { field.hear("word$it") }
+        field.run(0.1f, ::speech)
+        assertTrue("at most a few wait", field.held.size <= 5)
+        assertTrue("the newest are kept", "word19" in field.held)
     }
 
     @Test fun `it sinks away once the turn ends, and nothing is left in flight`() {
@@ -91,7 +127,9 @@ class ListeningTest {
 
     @Test fun `still with Remove animations on`() {
         val field = Listening().apply { on = true; moving = false }
-        field.run(4f, ::speech)
+        field.run(1f, ::speech)
+        field.hear("hello")
+        field.run(3f, ::speech)
         assertEquals(0, field.wordsInFlight)
         assertEquals(0, field.landed)
         assertTrue(field.litDots() > 0)

@@ -320,11 +320,17 @@ class Muse private constructor(private val context: Context) {
     private fun runCall(talk: Talk, listening: AudioRecord? = null) {
         val end = when {
             !talk.audio.open(listening) -> "audio"
-            else -> runCatching {
-                python().callAttr("talk", context.filesDir.path, talk.number, talk.audio, talk, listening != null).toString()
-            }.getOrElse { Log.w(TAG, "call stopped (${it.javaClass.simpleName})"); "failed" }
+            else -> {
+                talk.audio.tap = talk.hearing::feed
+                main.post(talk.hearing::start)
+                runCatching {
+                    python().callAttr("talk", context.filesDir.path, talk.number, talk.audio, talk, listening != null).toString()
+                }.getOrElse { Log.w(TAG, "call stopped (${it.javaClass.simpleName})"); "failed" }
+            }
         }
         talk.audio.close()
+        talk.audio.tap = null
+        main.post(talk.hearing::stop)
         synchronized(callGuard) {
             if (talking === talk) {
                 talking = null
@@ -340,6 +346,8 @@ class Muse private constructor(private val context: Context) {
             setCall(Call.None)
             talking.also { talking = null }
         } ?: return
+        talk.audio.tap = null
+        main.post(talk.hearing::stop)
         stopper.execute {
             talk.audio.close()
             if (Python.isStarted()) python().callAttr("hang_up", talk.number)
@@ -354,6 +362,16 @@ class Muse private constructor(private val context: Context) {
     /** Once a failure or missed call has been read. */
     fun forgetCall() = synchronized(callGuard) { if (_call.value is Call.Failed || _call.value == Call.Missed) _call.value = Call.None }
 
+    /**
+     * Gets each word shivvy says in a call, as it settles, on the main thread. Only the screen that draws
+     * them sets it; a word is drawn while it flies and then gone. Never log, keep or send them.
+     */
+    var onHeard: ((String) -> Unit)? = null
+
+    private fun heard(talk: Talk, word: String) {
+        if (synchronized(callGuard) { talking === talk }) onHeard?.invoke(word)
+    }
+
     /** How loud whoever is talking is right now, 0 to 1. */
     fun voice(): Float = synchronized(callGuard) { talking }?.audio?.level ?: 0f
 
@@ -361,6 +379,7 @@ class Muse private constructor(private val context: Context) {
     @Keep inner class Talk {
         internal val number = calls.incrementAndGet()
         internal val audio = CallAudio(context) { now -> change { copy(speaking = now) } }
+        internal val hearing = Hearing(context) { heard(this@Talk, it) }
         internal val ready get() = signs.ready
         @Volatile private var signs = Signs()
 

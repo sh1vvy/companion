@@ -142,7 +142,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
     val voice = rememberVoice(inCall && moving, muse::voice)
     // Lit only while it's shivvy's turn to talk; it sinks away when they're done or the call ends.
     val hearing = rememberListening(
-        call == Call.On.Listening, muse::voice, moving,
+        muse, call == Call.On.Listening, moving,
         dim = { lerp(1f, NIGHT_GLOW, sleep.value) * lerp(0.8f, 1f, ((dayInk.value - 0.6f) / 0.22f).coerceIn(0f, 1f)) },
         night = { sleep.value },
     )
@@ -339,8 +339,15 @@ private fun rememberVoice(on: Boolean, voice: () -> Float): State<Float> {
  * on. Returns null once it has sunk away and nothing is left in flight, so the field costs nothing then.
  */
 @Composable
-private fun rememberListening(on: Boolean, voice: () -> Float, moving: Boolean, dim: () -> Float, night: () -> Float): Listening? {
+private fun rememberListening(muse: Muse, on: Boolean, moving: Boolean, dim: () -> Float, night: () -> Float): Listening? {
     val field = remember { Listening() }
+    val voice = muse::voice
+    // The words said, straight into the field: nothing else sees or keeps them.
+    DisposableEffect(muse, field) {
+        val hear: (String) -> Unit = field::hear
+        muse.onHeard = hear
+        onDispose { if (muse.onHeard === hear) muse.onHeard = null }
+    }
     var shown by remember { mutableStateOf(false) }
     val owner = LocalLifecycleOwner.current
     val level by rememberUpdatedState(voice)
