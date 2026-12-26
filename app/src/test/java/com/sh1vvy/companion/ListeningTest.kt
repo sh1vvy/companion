@@ -37,6 +37,22 @@ class ListeningTest {
         assertTrue(field.earGlow > 0f)
     }
 
+    @Test fun `the words are real letters, never symbols`() {
+        val field = Listening().apply { on = true }
+        val seen = mutableSetOf<String>()
+        var t = 0f
+        while (t < 8f) {
+            field.run(0.25f, ::speech)
+            seen += field.liveWords
+            t += 0.25f
+        }
+        assertTrue("several words made", seen.size >= 4)
+        for (word in seen) {
+            assertTrue(word, word.length in 2..8)
+            assertTrue(word, word.all { it in "aeioulmnrstvkdh" })
+        }
+    }
+
     @Test fun `it sinks away once the turn ends, and nothing is left in flight`() {
         val field = Listening().apply { on = true }
         field.run(3f, ::speech)

@@ -19,8 +19,9 @@ _pairing = None      # the open BleServer
 _connection = None   # (event loop, service)
 _call = None         # (Kotlin's number for it, event loop, task)
 
-# Nobody is cut off for pausing to think, but a forgotten call doesn't leave the microphone open all night.
-QUIET_S = 5 * 60
+# The gadget hangs up by itself once its owner has been silent this long after Muse finished (shivvy asked,
+# 27 Dec): the SDK's idle timeout, which counts only from the last voice or reply, never during one.
+QUIET_S = 10
 LONGEST_S = 6 * 60 * 60
 
 GUIDE = """# Companion
