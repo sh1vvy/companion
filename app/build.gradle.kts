@@ -17,6 +17,12 @@ android {
         versionName = "0.0.1"
         ndk { abiFilters += "arm64-v8a" }
     }
+    // The SDK checks for a real file before loading the runner through ctypes.
+    sourceSets.getByName("main").jniLibs.srcDir("../build/wakeword")
+    sourceSets.getByName("main").assets.srcDir("../build/wakeword-assets")
+    packaging.jniLibs.useLegacyPackaging = true
+    // Already stripped by the matching NDK in tools/build-wakeword.sh.
+    packaging.jniLibs.keepDebugSymbols += "**/libmuse_wakeword.so"
     buildTypes {
         release {
             isMinifyEnabled = true

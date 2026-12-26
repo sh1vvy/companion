@@ -12,8 +12,18 @@ front, drifting and dimming so nothing burns in.
 **Talking:** tap the face and speak. It listens, thinks and answers out loud, and another tap on its face ends the call. At night
 the first tap only wakes it. Leaving the app ends the call too.
 
+**Hey Muse** is off by default. Once paired, tap **Hey Muse off** beside the date or alarm to enable it.
+The filled dot and **Hey Muse on** mean the microphone is listening continuously, including at night.
+Tap the same switch to stop. The choice survives restarts. Detection pauses when standby loses focus,
+during pairing, while ringing and on calls. The background link service never uses the microphone.
+
+Detection runs on the phone. Standby frames are discarded. A detection starts a Muse call and audio
+from then on can reach Muse, including up to ten seconds buffered in memory while connecting.
+The experimental model can miss a wake or trigger by mistake. A wake call ends if the SDK hears
+no speech in the first five seconds of captured audio. Tap the face to hang up at any time.
+
 **What Muse can see:** this phone's battery level and whether it's charging. Meta's SDK also offers a shell
-and file access; this app leaves both out. The microphone is on only during a call you start.
+and file access; this app leaves both out. With Hey Muse off, the microphone is used only for calls you start or answer.
 
 ## Build
 
@@ -25,6 +35,20 @@ JDK 17 or newer, Android SDK 36, and Python 3.11 on your PATH (or its path in `C
 ./gradlew :app:installDebug           # onto a connected phone
 ./gradlew :app:recordPaparazziDebug   # run the tests and redraw the screens in app/src/test/snapshots
 ```
+
+### Building with Hey Muse
+
+The **Hey Muse** GitHub Actions workflow builds the arm64 runner, runs the tests and packages a debug APK.
+CI signs with a temporary debug key. To keep an existing pairing, build with the original local signing key.
+The artifact also includes the native library and notices under the two generated build folders.
+
+For local builds on macOS or Linux, set `ANDROID_HOME` and install NDK `28.2.13676358` there, or set
+`ANDROID_NDK_HOME` to that NDK. From the repository root run `tools/build-wakeword.sh` before
+`./gradlew :app:assembleDebug`. Repeat after deleting the root build directory. The script fetches the
+[matching SDK runner](https://github.com/facebookincubator/muse-gadget-sdk/tree/761f983d3670eebe3bd8c917dd642cb24f507a1c/linux/wakeword),
+uses its checksum-verified dependencies and invokes NDK Clang directly. No CMake is required.
+Gradle picks up `build/wakeword/arm64-v8a/libmuse_wakeword.so` and `build/wakeword-assets/`.
+Without the runner, enabling Hey Muse shows “unavailable” and leaves tap-to-talk working.
 
 Independent project, not made or endorsed by Meta. The typeface is Instrument Sans, under the
 [SIL Open Font License](app/src/main/assets/licenses/instrument_sans_OFL.txt).

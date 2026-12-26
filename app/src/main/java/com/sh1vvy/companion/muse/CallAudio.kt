@@ -43,15 +43,20 @@ class CallAudio(private val context: Context, private val onSpeaking: (Boolean) 
     @Volatile var interrupted = false
         private set
 
+    private var captureLimit = CAPTURE_FRAMES
+
     /** False if the microphone or speaker can't be had. Closed before it opened counts as fine: nobody's waiting. */
-    fun open(): Boolean {
+    fun open(listening: AudioRecord? = null): Boolean {
         try {
-            val mic = openMicrophone() ?: return false
+            // A wake passes its running recorder directly to the call. Keep up to ten seconds
+            // of post-detection speech while connecting, then go back to the usual small queue.
+            if (listening != null) captureLimit = RATE * 2 * 10 / FRAME_BYTES
+            val mic = listening ?: openMicrophone() ?: return false
             synchronized(guard) { if (closed) { mic.release(); return true } else record = mic }
             val out = openSpeaker()
             synchronized(guard) { if (closed) { out.release(); return true } else track = out }
             requestFocus()
-            mic.startRecording()
+            if (listening == null) mic.startRecording()
             out.play()
             synchronized(guard) { if (closed) return true else opened = true }
             Thread({ listen(mic) }, "call-microphone").start()
@@ -67,7 +72,10 @@ class CallAudio(private val context: Context, private val onSpeaking: (Boolean) 
     fun isOpen(): Boolean = synchronized(guard) { opened && !closed }
 
     /** The next captured frame, or null if there isn't one yet. */
-    fun read(): ByteArray? = synchronized(guard) { captured.removeFirstOrNull() }
+    fun read(): ByteArray? = synchronized(guard) {
+        if (captured.size <= CAPTURE_FRAMES) captureLimit = CAPTURE_FRAMES
+        captured.removeFirstOrNull()
+    }
     fun capturedBytes(): Int = synchronized(guard) { captured.size * FRAME_BYTES }
     fun clearCapture() = synchronized(guard) { captured.clear() }
 
@@ -119,7 +127,7 @@ class CallAudio(private val context: Context, private val onSpeaking: (Boolean) 
                 synchronized(guard) {
                     if (closed) return
                     // Behind by more than this, the oldest sound is the least use.
-                    if (captured.size >= CAPTURE_FRAMES) captured.removeFirst()
+                    if (captured.size >= captureLimit) captured.removeFirst()
                     captured.addLast(frame)
                 }
             }
@@ -150,22 +158,6 @@ class CallAudio(private val context: Context, private val onSpeaking: (Boolean) 
             close()
             out.release()
         }
-    }
-
-    // The screen asks for the permission before it starts a call; a refusal here is caught in open().
-    @SuppressLint("MissingPermission")
-    private fun openMicrophone(): AudioRecord? {
-        val least = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        if (least <= 0) return null
-        // The first one takes the speaker's echo out, where the phone can.
-        for (source in intArrayOf(MediaRecorder.AudioSource.VOICE_COMMUNICATION, MediaRecorder.AudioSource.MIC)) {
-            val mic = AudioRecord(
-                source, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(least, FRAME_BYTES * 5),
-            )
-            if (mic.state == AudioRecord.STATE_INITIALIZED) return mic
-            mic.release()
-        }
-        return null
     }
 
     private fun openSpeaker(): AudioTrack {
@@ -252,3 +244,19 @@ internal fun rms(pcm: ByteArray): Float {
 
 /** Ears are logarithmic: a quiet room is 0, a voice close by is about 1. */
 internal fun loudness(rms: Float): Float = ((20 * log10(rms.coerceAtLeast(1f)) - 45f) / 30f).coerceIn(0f, 1f)
+
+// The screen asks for the permission before it starts a call; a refusal here is caught in open().
+@SuppressLint("MissingPermission")
+internal fun openMicrophone(): AudioRecord? {
+    val least = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+    if (least <= 0) return null
+    // The first one takes the speaker's echo out, where the phone can.
+    for (source in intArrayOf(MediaRecorder.AudioSource.VOICE_COMMUNICATION, MediaRecorder.AudioSource.MIC)) {
+        val mic = AudioRecord(
+            source, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(least, FRAME_BYTES * 5),
+        )
+        if (mic.state == AudioRecord.STATE_INITIALIZED) return mic
+        mic.release()
+    }
+    return null
+}

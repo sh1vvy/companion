@@ -5,6 +5,7 @@ import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
 import com.android.resources.Density
 import com.android.resources.ScreenOrientation
+import com.sh1vvy.companion.muse.Wake
 import com.sh1vvy.companion.face.FacePose
 import com.sh1vvy.companion.face.poseAt
 import com.sh1vvy.companion.face.talking
@@ -24,9 +25,9 @@ class StandbyPictures {
 
     @get:Rule val paparazzi = Paparazzi(deviceConfig = onePlus7, theme = "android:Theme.Material.NoActionBar")
 
-    private fun draw(name: String, time: String, line: String, at: LocalTime, pose: FacePose, ink: Float, drift: Offset = Offset.Zero, lineInk: Float = ink, listening: Listening? = null) =
+    private fun draw(name: String, time: String, line: String, at: LocalTime, pose: FacePose, ink: Float, drift: Offset = Offset.Zero, lineInk: Float = ink, listening: Listening? = null, wakeWord: Wake? = null) =
         paparazzi.snapshot(name) {
-            StandbyLayout(time, line, "", lightAngleAt(at), { pose }, { drift }, { ink }, lineInk = { lineInk }, listening = listening)
+            StandbyLayout(time, line, "", lightAngleAt(at), { pose }, { drift }, { ink }, lineInk = { lineInk }, listening = listening, wakeWord = wakeWord)
         }
 
     /** A couple of seconds of someone talking, stopped mid-word with characters in flight. */
@@ -44,6 +45,12 @@ class StandbyPictures {
         }
 
     @Test fun afternoon() = draw("afternoon", "16:40", "Alarm at 05:00", LocalTime.of(16, 40), FacePose(), 0.82f, Offset(-1f, -1f))
+
+    @Test fun heyMuse() = draw("heyMuse", "11:48", "Alarm at 5:00 AM", LocalTime.of(23, 48),
+        FacePose(eyeOpen = 0f, sleep = 1f), 0.6f, Offset(1f, 1f), wakeWord = Wake.Listening)
+
+    @Test fun heyMuseOff() = draw("heyMuseOff", "7:10", "Sunday, 27 December", LocalTime.of(7, 10),
+        FacePose(), 0.82f, Offset(-1f, -1f), wakeWord = Wake.Off)
 
     @Test fun morning() = draw("morning", "7:10", "Sunday, 27 December", LocalTime.of(7, 10), FacePose(gazeX = 0.4f), 0.82f)
 
