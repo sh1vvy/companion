@@ -9,8 +9,9 @@ one thing that matters right now. Built for AMOLED, so most of the screen is swi
 10:30pm to 5am. Hold the face to pair it with Muse, Meta's personal assistant. It keeps the screen on while it's in
 front, drifting and dimming so nothing burns in.
 
-**Talking:** tap the face and speak. You can speak over Muse to interrupt a reply. The phone checks for speaker
-echo locally before it cuts in. Tap the face again to end the call. At night the first tap only wakes it.
+**Talking:** tap the face and speak. You can speak over Muse to interrupt a reply. While Muse is talking, the phone
+keeps the microphone to itself and only cuts in after about a third of a second of real speech, so its own voice,
+room noise, a cough or a door never stop a reply. Tap the face again to end the call. At night the first tap only wakes it.
 Leaving the app ends the call too.
 
 **Incoming calls** from your paired Muse use `call.ring` while standby is visible and connected.
