@@ -134,6 +134,12 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
     val thinking = moodAsState(call == Call.On.Thinking)
     val speaking = moodAsState(call == Call.On.Speaking)
     val voice = rememberVoice(inCall && moving, muse::voice)
+    // Lit only while it's shivvy's turn to talk; it sinks away when they're done or the call ends.
+    val hearing = rememberListening(
+        call == Call.On.Listening, muse::voice, moving,
+        dim = { lerp(1f, NIGHT_GLOW, sleep.value) * lerp(0.8f, 1f, ((dayInk.value - 0.6f) / 0.22f).coerceIn(0f, 1f)) },
+        night = { sleep.value },
+    )
 
     MatchTheRoom(night, awake)
 
@@ -256,6 +262,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
         ink = { lerp(still(), CALL_INK, talk.value) },
         lineInk = { emphasis.value * lerp(still(), CALL_LINE_INK, talk.value) },
         onFace = { faceAt = it },
+        listening = hearing,
         modifier = Modifier
             .onGloballyPositioned { screenAt = it }
             .pointerInput(ring) {
@@ -308,6 +315,38 @@ private fun rememberVoice(on: Boolean, voice: () -> Float): State<Float> {
         }
     }
     return level
+}
+
+/**
+ * The listening field's frames: every vsync while it's shown, and a few a second with Remove animations
+ * on. Returns null once it has sunk away and nothing is left in flight, so the field costs nothing then.
+ */
+@Composable
+private fun rememberListening(on: Boolean, voice: () -> Float, moving: Boolean, dim: () -> Float, night: () -> Float): Listening? {
+    val field = remember { Listening() }
+    var shown by remember { mutableStateOf(false) }
+    val owner = LocalLifecycleOwner.current
+    val level by rememberUpdatedState(voice)
+    val dimNow by rememberUpdatedState(dim)
+    val nightNow by rememberUpdatedState(night)
+    LaunchedEffect(on, moving, owner) {
+        field.on = on
+        field.moving = moving
+        if (!on && !field.busy) { shown = false; return@LaunchedEffect }
+        owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (field.on || field.busy) {
+                shown = true
+                if (!moving) delay(STILL_FRAME_MS)
+                val frame = withFrameNanos { it }
+                field.voice = if (on) level() else 0f
+                field.dim = dimNow()
+                field.night = nightNow()
+                field.clock.longValue = frame
+            }
+            shown = false
+        }
+    }
+    return if (shown) field else null
 }
 
 /** The one line, while there's a call to talk about. */
@@ -437,6 +476,9 @@ private const val DOUBLE_TAP_MS = 600L
 private const val CALL_INK = 0.6f
 private const val CALL_LINE_INK = 0.85f
 private const val ALONE_MS = 10 * 60_000L
+/** The listening field at night, against the day. */
+private const val NIGHT_GLOW = 0.35f
+private const val STILL_FRAME_MS = 250L
 
 /** Slightly under 1/12 s, to land on that frame instead of the one after it. */
 private const val SLOW_FRAME_MS = 73L
