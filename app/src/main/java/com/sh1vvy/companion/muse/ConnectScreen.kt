@@ -8,21 +8,27 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -37,13 +43,10 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,18 +70,22 @@ import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.sh1vvy.companion.Palette
 import com.sh1vvy.companion.R
 import com.sh1vvy.companion.face.Face
 import com.sh1vvy.companion.face.FacePose
 import com.sh1vvy.companion.face.poseAt
 import com.sh1vvy.companion.standby.LineFont
+import com.sh1vvy.companion.standby.Pace
 import com.sh1vvy.companion.standby.moments
 import com.sh1vvy.companion.standby.readMoment
 import com.sh1vvy.companion.standby.rememberDrift
-import androidx.lifecycle.repeatOnLifecycle
-import kotlinx.coroutines.delay
+import com.sh1vvy.companion.standby.rememberFaceClock
 import kotlin.math.PI
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private val Nearby = arrayOf(Manifest.permission.BLUETOOTH_ADVERTISE, Manifest.permission.BLUETOOTH_CONNECT)
 private const val IDLE_MS = 3 * 60_000L
@@ -104,32 +111,43 @@ fun ConnectScreen(muse: Muse, onClose: () -> Unit) {
         if (busy) muse.cancelPairing() else muse.reset()
         onClose()
     }
-    BackHandler { leave() }
+    val close by rememberUpdatedState(::leave)
+    val moving = remember { ValueAnimator.areAnimatorsEnabled() }
+    val clock = rememberFaceClock(if (moving) Pace.Resting else Pace.Still)
 
-    var seconds by remember { mutableDoubleStateOf(0.0) }
-    LaunchedEffect(Unit) {
-        if (!ValueAnimator.areAnimatorsEnabled()) return@LaunchedEffect
-        val from = withFrameNanos { it }
-        while (true) withFrameNanos { seconds = (it - from) / 1e9 }
+    // A cancelled swipe must leave Bluetooth pairing alone, even if its state changed mid-gesture.
+    val back = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    PredictiveBackHandler { events ->
+        try {
+            events.collect { if (moving) back.snapTo(it.progress) }
+            close()
+        } catch (cancelled: CancellationException) {
+            scope.launch { back.animateTo(0f, spring(0.85f, 500f)) }
+            throw cancelled
+        }
     }
 
     // Pairing closes itself after ten minutes. Any other step goes back to the clock if nobody's there.
     val lifecycle = LocalLifecycleOwner.current
-    val close by rememberUpdatedState(::leave)
     LaunchedEffect(pairing, lifecycle) {
         if (!busy) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             delay(IDLE_MS)
             close()
         }
     }
-    val clock = remember { derivedStateOf { seconds } }
     val moment by remember { context.moments() }.collectAsStateWithLifecycle(remember { context.readMoment() })
 
     ConnectLayout(
-        drift = rememberDrift(moment.now, clock, ValueAnimator.areAnimatorsEnabled()),
+        modifier = Modifier.graphicsLayer {
+            scaleX = 1f - 0.08f * back.value
+            scaleY = scaleX
+            alpha = 1f - 0.5f * back.value
+        },
+        drift = rememberDrift(moment.now, clock, moving),
         pairing = pairing,
         connected = link == Link.Connected,
-        pose = { poseAt(seconds, wake = 0.8f, sleep = 0f) },
+        pose = { poseAt(clock.value, wake = 0.8f, sleep = 0f) },
         onOpenKeys = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, KEYS_PAGE.toUri())) } },
         onAppInfo = {
             val page = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri())
@@ -148,6 +166,7 @@ fun ConnectLayout(
     pairing: Pairing,
     connected: Boolean,
     pose: () -> FacePose,
+    modifier: Modifier = Modifier,
     drift: () -> Offset = { Offset.Zero },
     onOpenKeys: () -> Unit = {},
     onAppInfo: () -> Unit = {},
@@ -209,7 +228,7 @@ fun ConnectLayout(
             }
         }
     }
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black), Alignment.Center) {
+    BoxWithConstraints(modifier.fillMaxSize().background(Color.Black).displayCutoutPadding(), Alignment.Center) {
         val wide = maxWidth > maxHeight
         val faceSize = if (wide) min(maxHeight * 0.7f, maxWidth * 0.36f) else 200.dp
         val wordsWidth = min(maxWidth * 0.46f, 420.dp)
@@ -252,12 +271,16 @@ private fun Words(title: String, body: String) {
 
 @Composable
 private fun Pill(@StringRes label: Int, quiet: Boolean = false, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale = animateFloatAsState(if (pressed) 0.96f else 1f, spring(0.72f, 700f), label = "pill")
     Box(
         Modifier
+            .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
             .heightIn(min = 52.dp)
             .clip(CircleShape)
             .then(if (quiet) Modifier.border(1.dp, Palette.Line.copy(alpha = 0.4f), CircleShape) else Modifier.background(Palette.Glow))
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(interactionSource = interaction, role = Role.Button, onClick = onClick)
             .padding(horizontal = 26.dp, vertical = 14.dp),
         Alignment.Center,
     ) {

@@ -27,6 +27,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -43,9 +44,9 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.util.lerp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.sh1vvy.companion.R
 import com.sh1vvy.companion.face.eyesMoveSoon
@@ -55,12 +56,13 @@ import com.sh1vvy.companion.muse.Call
 import com.sh1vvy.companion.muse.Link
 import com.sh1vvy.companion.muse.Muse
 import com.sh1vvy.companion.muse.active
-import kotlinx.coroutines.delay
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.exp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 @Composable
 fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
@@ -129,9 +131,16 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
 
     val haptics = LocalHapticFeedback.current
     val someoneThere = call is Call.On
-    LaunchedEffect(someoneThere) {
-        // Felt without looking: Muse has picked up.
-        if (someoneThere) haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+    // Only signal edges, never individual speech turns or an already connected call on resume.
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(muse, owner, haptics) {
+        owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            var previous = muse.call.value
+            muse.call.collect { next ->
+                callFeedback(previous, next)?.let(haptics::performHapticFeedback)
+                previous = next
+            }
+        }
     }
 
     // How to end a call is said once as it starts, and again to a tap that missed the face.
@@ -159,8 +168,10 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
     var turnedAt by remember { mutableLongStateOf(-DOUBLE_TAP_MS) }
     val tapped by rememberUpdatedState { onFace: Boolean, wasAwake: Boolean ->
         val now = SystemClock.uptimeMillis()
-        val tap = tapMeans(inCall, link != Link.Unpaired, onFace, night, wasAwake, again = now - turnedAt < DOUBLE_TAP_MS)
+        val again = now - turnedAt < DOUBLE_TAP_MS
+        val tap = tapMeans(inCall, link != Link.Unpaired, onFace, night, wasAwake, again)
         if (tap != Tap.Wake) turnedAt = now
+        if (!again && tap != Tap.HangUp) haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
         when (tap) {
             Tap.HangUp -> muse.hangUp()
             Tap.Talk ->
@@ -170,7 +181,13 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
         }
     }
     val held by rememberUpdatedState { onFace: Boolean ->
-        if (!inCall) connect() else if (onFace) muse.hangUp() else misses++
+        if (!inCall) {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            connect()
+        } else if (onFace) {
+            turnedAt = SystemClock.uptimeMillis()
+            muse.hangUp()
+        } else misses++
     }
     var screenAt by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var faceAt by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -184,9 +201,15 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
     val still = { lerp(lerp(dayInk.value, minOf(dayInk.value, 0.64f), sleep.value), 1f, (wake.value * (1f - 0.5f * sleep.value)).coerceIn(0f, 1f)) }
     val tapLabel = stringResource(if (inCall) R.string.hang_up else if (link != Link.Unpaired) R.string.talk else R.string.wake)
     val connectLabel = stringResource(R.string.connect)
+    // Replace the words immediately. A short fade up keeps even rapid speech turns to one line.
+    val message = callText(call, justMet, missed)
+    val emphasis = remember(message) { Animatable(if (message == null) 1f else 0.65f) }
+    LaunchedEffect(emphasis) {
+        if (emphasis.value < 1f) emphasis.animateTo(1f, tween(180))
+    }
     StandbyLayout(
         time = clockText(moment.now),
-        line = callText(call, justMet, missed)
+        line = message
             ?: if (awake && link == Link.Unpaired) stringResource(R.string.hold_to_connect) else lineText(glanceFor(moment), moment.now),
         faceLabel = stringResource(
             when {
@@ -206,7 +229,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
         drift = drift,
         // A call can last hours, and is about the face: the clock steps back, but the line stays readable.
         ink = { lerp(still(), CALL_INK, talk.value) },
-        lineInk = { lerp(still(), CALL_LINE_INK, talk.value) },
+        lineInk = { emphasis.value * lerp(still(), CALL_LINE_INK, talk.value) },
         onFace = { faceAt = it },
         modifier = Modifier
             .onGloballyPositioned { screenAt = it }
@@ -219,7 +242,6 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
                         (at.y / size.height * 2 - 1).coerceIn(-1f, 1f),
                     )
                     touches++
-                    haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
                 })
             }
             .semantics {
@@ -230,9 +252,16 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
                     tapped(true, wasAwake)
                     true
                 }
-                onLongClick(connectLabel) { held(true); true }
+                onLongClick(if (inCall) tapLabel else connectLabel) { held(true); true }
             },
     )
+}
+
+internal fun callFeedback(previous: Call, next: Call): HapticFeedbackType? = when {
+    next is Call.On && previous !is Call.On -> HapticFeedbackType.Confirm
+    next is Call.Failed && previous != next -> HapticFeedbackType.Reject
+    next == Call.None && previous.active -> HapticFeedbackType.GestureEnd
+    else -> null
 }
 
 @Composable
@@ -280,7 +309,7 @@ private fun callText(call: Call, justMet: Boolean, missed: Boolean): String? = w
  * second and only blinks, glances and waking get every frame. Stops while the app is out of sight.
  */
 @Composable
-private fun rememberFaceClock(pace: Pace): State<Double> {
+internal fun rememberFaceClock(pace: Pace): State<Double> {
     val seconds = remember { mutableDoubleStateOf(0.0) }
     val owner = LocalLifecycleOwner.current
     LaunchedEffect(pace, owner) {
@@ -288,8 +317,9 @@ private fun rememberFaceClock(pace: Pace): State<Double> {
         owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             var last = withFrameNanos { it }
             while (true) {
-                val smooth = pace == Pace.Awake || (pace == Pace.Resting && eyesMoveSoon(seconds.doubleValue))
-                if (!smooth) delay(SLOW_FRAME_MS)
+                // Count time spent dispatching this frame against its budget. Always draw on vsync.
+                val wait = frameDelayMs(pace, seconds.doubleValue, System.nanoTime() - last)
+                if (wait > 0) delay(wait)
                 val frame = withFrameNanos { it }
                 seconds.doubleValue += (frame - last) / 1e9
                 last = frame
@@ -299,7 +329,12 @@ private fun rememberFaceClock(pace: Pace): State<Double> {
     return seconds
 }
 
-private enum class Pace { Still, Asleep, Resting, Awake }
+internal fun frameDelayMs(pace: Pace, seconds: Double, elapsedNs: Long): Long {
+    if (pace == Pace.Awake || (pace == Pace.Resting && eyesMoveSoon(seconds))) return 0
+    return (SLOW_FRAME_MS - elapsedNs.coerceAtLeast(0) / 1_000_000).coerceAtLeast(0)
+}
+
+internal enum class Pace { Still, Asleep, Resting, Awake }
 
 /** Glides to each minute's position too slowly to notice, on the face's own frames so it costs none extra. */
 @Composable
@@ -307,11 +342,17 @@ internal fun rememberDrift(now: ZonedDateTime, seconds: State<Double>, moving: B
     val minute = now.toEpochSecond() / 60
     val target = driftAt(minute).let { (x, y) -> Offset(x, y) }
     var glide by remember { mutableStateOf(Glide(target, target, 0.0)) }
-    LaunchedEffect(minute) {
+    LaunchedEffect(minute, moving) {
         val here = if (moving) glide.at(seconds.value) else target
-        glide = Glide(here, target, seconds.value)
+        val start = seconds.value
+        glide = Glide(here, target, start)
+        // Once settled, the translation layer can stop observing every breath.
+        if (here != target) {
+            snapshotFlow { seconds.value }.first { it - start >= DRIFT_S }
+            glide = Glide(target, target, start)
+        }
     }
-    return { glide.at(seconds.value) }
+    return { if (glide.from == glide.to) glide.to else glide.at(seconds.value) }
 }
 
 private data class Glide(val from: Offset, val to: Offset, val since: Double) {
