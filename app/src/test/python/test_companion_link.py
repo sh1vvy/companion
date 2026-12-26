@@ -238,6 +238,28 @@ class TalkTest(unittest.TestCase):
         end, _, _ = self.talk(muse, during=lambda audio: setattr(audio, "open", False))
         self.assertEqual((end, muse.ended), ("audio", 1))
 
+    def test_silence_hangs_up_by_itself(self):
+        self.assertEqual(companion_link.QUIET_S, 10)
+        muse = FakeMuse(stays=True)
+        with mock.patch.object(companion_link, "QUIET_S", 0.4):
+            end, _, _ = self.talk(muse)
+        self.assertEqual((end, muse.ended), ("ended", 1))
+
+    def test_talking_keeps_the_call(self):
+        class Talking(FakeAudio):
+            def read(self):
+                frame = super().read()
+                return frame and struct.pack("<960h", *([4000, -4000] * 480))
+
+        def during(_):
+            time.sleep(1.2)
+            self.assertEqual(muse.ended, 0)
+            companion_link.hang_up(7)
+        muse = FakeMuse(stays=True)
+        with mock.patch.object(companion_link, "QUIET_S", 0.4):
+            self.talk(muse, Talking(), during=during)
+        self.assertEqual(muse.ended, 1)
+
     def test_says_when_muse_refuses(self):
         self.assertEqual(self.talk(FakeMuse(status=403))[0], "refused")
         self.assertEqual(self.talk(FakeMuse(status=500))[0], "failed")

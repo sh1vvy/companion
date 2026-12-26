@@ -23,7 +23,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -36,7 +35,6 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import com.sh1vvy.companion.InstrumentSans
-import com.sh1vvy.companion.R
 import com.sh1vvy.companion.face.Face
 import com.sh1vvy.companion.face.FacePose
 
@@ -105,12 +103,10 @@ fun StandbyLayout(
         }
         // Over everything and pinned to the bottom edge in both orientations. Only its dots slide with the drift.
         if (listening != null) {
-            val resources = LocalResources.current
-            val typeface = remember(resources) { resources.getFont(R.font.instrument_sans) }
             Canvas(Modifier.fillMaxSize().onGloballyPositioned { spot.screen = it }) {
                 listening.clock.longValue   // a new frame redraws this, and only this
                 val at = drift()
-                listening.draw(this, typeface, spot.ear(pose()) ?: Offset(size.width * 0.66f, size.height * 0.4f), at.x * DRIFT_X.toPx(), at.y)
+                listening.draw(this, spot.ear(pose()) ?: Offset(size.width * 0.66f, size.height * 0.4f), at.x * DRIFT_X.toPx(), at.y)
             }
         }
     }

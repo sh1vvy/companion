@@ -5,7 +5,6 @@ import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
-import android.graphics.Typeface
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -26,11 +25,12 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * The voice being heard, as embers on the bottom edge: a hill of lit dots that follows the microphone,
- * with little characters rising off it into the face's ear. No surface behind it; only lit dots use pixels.
+ * The voice being heard, as embers on the bottom edge: a hill of lit dots that follows the microphone.
+ * Its dots lift off the crest and gather into little dot-matrix words, which peel away letter by letter
+ * and float up into the face's ear. No surface behind it; only lit dots use pixels.
  *
- * Nothing here knows what was said. The "words" are clusters of characters whose length follows how
- * long the voice ran, so nothing private is ever drawn.
+ * Nothing here knows what was said. The words are made up, soft syllables whose length follows how long
+ * the voice ran, so nothing private is ever drawn.
  *
  * One frame is [advance] then drawing, both from [draw]. The screen's frame loop sets [on], [voice], [dim]
  * and [night] and bumps [clock] so the canvas redraws; nothing recomposes.
@@ -91,17 +91,21 @@ class Listening(seed: Long = 7) {
     private val sparkY = FloatArray(SPARKS)
     private val sparkBorn = DoubleArray(SPARKS) { Double.NEGATIVE_INFINITY }
     private val sparkLife = FloatArray(SPARKS)
-    private val sparkGlyph = IntArray(SPARKS)
     private val sparkAlpha = FloatArray(SPARKS)
     private val sparkJitter = FloatArray(SPARKS)
 
-    // Words: a row of characters that decodes out of the crest, holds, then peels off letter by letter.
+    // Words: dots gather out of the crest into letters, hold, then the letters peel off one by one.
     private val wordX = FloatArray(WORDS)
     private val wordY = FloatArray(WORDS)
     private val wordBorn = DoubleArray(WORDS) { Double.NEGATIVE_INFINITY }
     private val wordLen = IntArray(WORDS)
     private val wordSeed = IntArray(WORDS)
     private val wordJitter = FloatArray(WORDS * LETTERS)
+    private val wordGlyph = IntArray(WORDS * LETTERS)
+
+    /** The letters of word [w], for tests: made up, never what was said. */
+    internal fun wordText(w: Int): String = String(CharArray(wordLen[w]) { GLYPH_CHARS[wordGlyph[w * LETTERS + it]] })
+    internal val liveWords: List<String> get() = (0 until WORDS).filter { wordLive(it) }.map { wordText(it) }
     internal var landed = 0
         private set
 
@@ -163,7 +167,7 @@ class Listening(seed: Long = 7) {
             if (pendingLetters >= wordGoal || (quietFor > 0.09f && pendingLetters >= 2f)) {
                 spawnWord(pendingLetters.toInt().coerceIn(2, LETTERS))
                 pendingLetters = 0f
-                wordGoal = 3 + random.nextInt(6)
+                wordGoal = 3 + random.nextInt(LETTERS - 2)
             } else if (quietFor > 0.3f) pendingLetters = 0f   // a click isn't a word
 
             sparkDebt += dt * SPARKS_PER_S * v * v
@@ -234,42 +238,54 @@ class Listening(seed: Long = 7) {
         sparkY[s] = crestY(x) - 4 * density
         sparkBorn[s] = time
         sparkLife[s] = 1.5f + random.nextFloat() * 0.9f
-        sparkGlyph[s] = random.nextInt(DRIFT.size)
         sparkAlpha[s] = 0.45f + random.nextFloat() * 0.4f
         sparkJitter[s] = random.nextFloat() * 2 - 1
     }
 
     private fun spawnWord(len: Int) {
         val w = (0 until WORDS).firstOrNull { !wordLive(it) } ?: return
-        val advance = WORD_SP * density * ADVANCE
+        val advance = LETTER_DP * density
         // Alternate sides of the crest, so words that follow each other don't stack.
         nextSide = -nextSide
-        val centre = width * (0.5f + nextSide * (0.04f + 0.12f * random.nextFloat())) + shift
+        // Docked, the face is on the left and the words stay under it, clear of the line on the right.
+        val centre = if (wide) width * (0.36f + nextSide * (0.02f + 0.07f * random.nextFloat())) + shift
+        else width * (0.5f + nextSide * (0.04f + 0.12f * random.nextFloat())) + shift
         val margin = 24 * density
         wordX[w] = (centre - len * advance / 2).coerceIn(margin, max(margin, width - margin - len * advance))
-        wordY[w] = crestY(centre) - 12 * density
+        // Just clear of the hill's highest reach, so letters never sit on lit dots.
+        wordY[w] = base - (rows - 1) * pitch - 18 * density
         wordBorn[w] = time
         wordLen[w] = len
         wordSeed[w] = random.nextInt(1 shl 20)
         for (i in 0 until LETTERS) wordJitter[w * LETTERS + i] = random.nextFloat() * 2 - 1
+        // Soft syllables: a consonant now and then, always a vowel after it. Only gentle letters, so no
+        // made-up word can come out rude or read like something that was said.
+        var vowel = random.nextFloat() < 0.3f
+        for (i in 0 until len) {
+            val from = if (vowel) VOWELS else CONSONANTS
+            wordGlyph[w * LETTERS + i] = GLYPH_CHARS.indexOf(from[random.nextInt(from.length)])
+            vowel = !vowel || (vowel && i > 0 && random.nextFloat() < 0.12f)
+        }
     }
 
     private fun sparkLive(s: Int) = time - sparkBorn[s] < sparkLife[s]
     private fun wordLive(w: Int) = time - wordBorn[w] < peel(wordLen[w] - 1) + fly()
-    private fun peel(i: Int) = HOLD_S + i * STAGGER_S
+    private fun emerge(i: Int) = i * EMERGE_STAGGER_S
+    /** Docked, the flight is short, so letters leave further apart or they'd land on each other. */
+    private fun peel(i: Int) = HOLD_S + i * STAGGER_S * (if (wide) 2.2 else 1.0)
     private fun fly() = if (wide) 0.85 else 1.05
 
     // ---- drawing ----
 
-    fun draw(scope: DrawScope, font: Typeface, ear: Offset, driftX: Float, driftY: Float) {
+    fun draw(scope: DrawScope, ear: Offset, driftX: Float, driftY: Float) {
         val now = clock.longValue
         val dt = if (drawnAt < 0 || now < 0) 0f else ((now - drawnAt) / 1e9f).coerceIn(0f, 0.05f)
         drawnAt = now
         advance(dt, scope.size.width, scope.size.height, scope.density, driftX, driftY)
-        scope.drawIntoCanvas { render(it.nativeCanvas, font, ear) }
+        scope.drawIntoCanvas { render(it.nativeCanvas, ear) }
     }
 
-    private class Sprites(density: Float, width: Float, font: Typeface) {
+    private class Sprites(density: Float, width: Float) {
         val poolRadius = (width - 28 * density) * 0.62f
         val pool = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             val ember = Palette.Ember.toArgb() and 0xFFFFFF
@@ -289,19 +305,15 @@ class Listening(seed: Long = 7) {
         }
         val image = Paint(Paint.FILTER_BITMAP_FLAG)
         val dot = Paint(Paint.ANTI_ALIAS_FLAG)
-        val glyph = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = font
-            textAlign = Paint.Align.CENTER
-            textSize = WORD_SP * density
-        }
-        val spark = Paint(glyph).apply { textSize = SPARK_SP * density }
+        /** Dot-matrix letters, a round point per lit cell. */
+        val points = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
+        val buffer = FloatArray(GLYPH_MOST * 2)
         val rect = RectF()
-        val one = CharArray(1)
     }
     private var sprites: Sprites? = null
 
-    private fun render(canvas: android.graphics.Canvas, font: Typeface, ear: Offset) {
-        val s = sprites ?: Sprites(density, width, font).also { sprites = it }
+    private fun render(canvas: android.graphics.Canvas, ear: Offset) {
+        val s = sprites ?: Sprites(density, width).also { sprites = it }
         val glow = dim.coerceIn(0f, 1f)
         val shown = presence * glow
         if (shown > 0.003f && rows > 0) {
@@ -364,8 +376,7 @@ class Listening(seed: Long = 7) {
     }
 
     private fun drawSparks(canvas: android.graphics.Canvas, s: Sprites, ear: Offset, glow: Float) {
-        s.spark.color = Palette.Ember.toArgb()
-        s.spark.setShadowLayer(4 * density, 0f, 0f, Palette.Ember.toArgb())
+        s.dot.color = Palette.Ember.toArgb()
         for (k in 0 until SPARKS) {
             if (!sparkLive(k)) continue
             val q = ((time - sparkBorn[k]) / sparkLife[k]).toFloat()
@@ -373,55 +384,73 @@ class Listening(seed: Long = 7) {
             val a = sparkAlpha[k] * fade * glow
             if (a < 0.01f) continue
             flight(sparkX[k], sparkY[k], sparkJitter[k], ear, smooth(q))
-            s.spark.alpha = (a * 255).roundToInt()
-            s.one[0] = DRIFT[sparkGlyph[k]]
-            val scale = 1f - 0.5f * q
-            canvas.save()
-            canvas.translate(flownX, flownY)
-            canvas.scale(scale, scale)
-            canvas.drawText(s.one, 0, 1, 0f, s.spark.textSize * 0.35f, s.spark)
-            canvas.restore()
+            s.dot.alpha = (a * 255).roundToInt()
+            canvas.drawCircle(flownX, flownY, (1.5f - 0.7f * q) * density, s.dot)
+            if (a > 0.2f) halo(canvas, s, flownX, flownY, 7 * density, a * 0.3f)
         }
     }
 
     private fun drawWords(canvas: android.graphics.Canvas, s: Sprites, ear: Offset, glow: Float) {
         val dp = density
-        val adv = WORD_SP * dp * ADVANCE
+        val adv = LETTER_DP * dp
+        val cell = CELL_DP * dp
         val ember = Palette.Ember.toArgb()
         val core = Palette.EmberCore.toArgb()
-        s.glyph.setShadowLayer(6 * dp, 0f, 0f, ember)
-        val flicker = floor(time * 16).toInt()
         for (w in 0 until WORDS) {
             if (!wordLive(w)) continue
             val age = (time - wordBorn[w]).toFloat()
             for (i in 0 until wordLen[w]) {
-                val peelAt = peel(i).toFloat()
+                val glyph = GLYPHS[wordGlyph[w * LETTERS + i]]
+                val n = glyph.size / 2
                 val cx = wordX[w] + i * adv + adv / 2
+                val peelAt = peel(i).toFloat()
+                val rise = min(age, peelAt) * RISE_DP * dp
                 if (age < peelAt) {
-                    // Decodes out of the crest left to right: dense noise first, then a calm character.
-                    val em = (age / 0.35f).coerceIn(0f, 1f)
-                    val y = wordY[w] + (1 - easeOut(em)) * 16 * dp - min(age, HOLD_S.toFloat()) * 6 * dp
-                    val resolved = age > 0.06f + i * STAGGER_S
-                    s.one[0] = if (resolved) CALM[hash(wordSeed[w], i, 0) % CALM.size] else NOISE[hash(wordSeed[w], i, flicker) % NOISE.size]
-                    s.glyph.color = if (resolved) core else ember
-                    s.glyph.alpha = (em * (if (resolved) 0.96f else 0.55f) * glow * 255).roundToInt()
-                    canvas.drawText(s.one, 0, 1, cx, y, s.glyph)
+                    // Gathering: each lit cell starts as one of the hill's dots near the crest and lifts
+                    // into its place, ember turning to the crest's hot core as the letter settles.
+                    val e = ((age - emerge(i).toFloat()) / EMERGE_S).coerceIn(0f, 1f)
+                    if (e <= 0f) continue
+                    val cy = wordY[w] - rise
+                    var settled = 0f
+                    for (d in 0 until n) {
+                        val gx = cx + (glyph[2 * d] - 2f) * cell
+                        val gy = cy + (glyph[2 * d + 1] - 6f) * cell
+                        val h = hash(wordSeed[w], i, d)
+                        // Out of the grid below: the column under the cell, one to three rows into the hill.
+                        val col = ox + shift + ((cx + (glyph[2 * d] - 2f) * cell * 1.9f - ox - shift) / pitch).roundToInt() * pitch
+                        val sy = crestY(col) + (h % 3) * pitch
+                        val delay = (h % 7) / 7f * 0.28f
+                        val k = easeOut(((e - delay) / (1f - delay)).coerceIn(0f, 1f))
+                        settled += k
+                        s.buffer[2 * d] = col + (gx - col) * k
+                        s.buffer[2 * d + 1] = sy + (gy - sy) * k
+                    }
+                    val k = settled / n
+                    s.points.color = blend(ember, core, k)
+                    s.points.strokeWidth = (2.9f - 0.8f * k) * dp
+                    s.points.alpha = ((0.45f + 0.5f * k) * glow * 255).roundToInt().coerceIn(0, 255)
+                    if (k > 0.5f) halo(canvas, s, cx, cy - 3 * cell, 14 * dp, (k - 0.5f) * 0.5f * glow)
+                    canvas.drawPoints(s.buffer, 0, n * 2, s.points)
                     continue
                 }
-                val q = ((age - peelAt) / fly().toFloat())
+                val q = (age - peelAt) / fly().toFloat()
                 if (q >= 1f) continue
-                // Into the ear: round the face's side, shrinking, turning to a spark.
-                val y0 = wordY[w] - HOLD_S.toFloat() * 6 * dp - 7 * dp
+                // Into the ear: round the face's side, shrinking, the letter folding into a spark at the end.
+                val y0 = wordY[w] - rise - 3 * cell
                 flight(cx, y0, wordJitter[w * LETTERS + i], ear, smooth(q))
-                s.one[0] = if (q < 0.14f) CALM[hash(wordSeed[w], i, 0) % CALM.size] else DRIFT[hash(wordSeed[w], i, 7) % DRIFT.size]
-                s.glyph.color = if (q < 0.14f) core else ember
-                s.glyph.alpha = ((if (q < 0.8f) 1f else 1f - (q - 0.8f) / 0.2f) * 0.92f * glow * 255).roundToInt().coerceIn(0, 255)
-                val scale = 1f - 0.6f * smooth(q)
-                canvas.save()
-                canvas.translate(flownX, flownY)
-                canvas.scale(scale, scale)
-                canvas.drawText(s.one, 0, 1, 0f, 7 * dp, s.glyph)
-                canvas.restore()
+                val scale = 1f - 0.55f * smooth(q)
+                val fold = ((q - 0.62f) / 0.38f).coerceIn(0f, 1f).let { it * it }
+                val spread = cell * scale * (1f - fold)
+                for (d in 0 until n) {
+                    s.buffer[2 * d] = flownX + (glyph[2 * d] - 2f) * spread
+                    s.buffer[2 * d + 1] = flownY + (glyph[2 * d + 1] - 3f) * spread
+                }
+                val a = (if (q < 0.82f) 1f else 1f - (q - 0.82f) / 0.18f) * 0.95f * glow
+                s.points.color = blend(core, ember, smooth(q))
+                s.points.strokeWidth = (2.1f * (0.6f + 0.4f * scale) + fold * 0.8f) * dp
+                s.points.alpha = (a * 255).roundToInt().coerceIn(0, 255)
+                halo(canvas, s, flownX, flownY, (12 - 5 * q) * dp, a * 0.32f)
+                canvas.drawPoints(s.buffer, 0, n * 2, s.points)
             }
         }
     }
@@ -464,16 +493,20 @@ class Listening(seed: Long = 7) {
         private const val NIGHT_ROWS = 10
         private const val SPARKS = 48
         private const val WORDS = 6
-        private const val LETTERS = 9
-        private const val WORD_SP = 16f
-        private const val SPARK_SP = 13f
-        /** A monospace character's advance, as a share of its size. */
-        private const val ADVANCE = 0.62f
+        private const val LETTERS = 8
+        /** One cell of a letter's 5 by 7 dot grid. */
+        private const val CELL_DP = 2.5f
+        /** A letter and the gap after it: five cells and one. */
+        private const val LETTER_DP = CELL_DP * 6
+        /** How fast a gathered word drifts up while it holds. */
+        private const val RISE_DP = 7f
         private const val VOICED = 0.14f
         private const val LETTERS_PER_S = 13f
         private const val SPARKS_PER_S = 6f
-        private const val HOLD_S = 1.0
-        private const val STAGGER_S = 0.035
+        private const val EMERGE_S = 0.42f
+        private const val EMERGE_STAGGER_S = 0.04
+        private const val HOLD_S = 0.95
+        private const val STAGGER_S = 0.055
         /** Talking, then this much quiet, is someone done talking. */
         private const val FINISHED_S = 1.0
         /** Before anything is said, the hill stays up this long to invite it. */
@@ -482,9 +515,39 @@ class Listening(seed: Long = 7) {
         private const val EMBERS_S = 40.0
         private const val EMBER = 0.32f
 
-        private val NOISE = "#%*+=-:@&$/\\<>".toCharArray()
-        private val CALM = ".:-=+*~'".toCharArray()
-        private val DRIFT = ".:'·+*".toCharArray()
+        private const val VOWELS = "aeiou"
+        private const val CONSONANTS = "lmnrstvkdh"
+
+        /** Lowercase dot-matrix letters, 5 cells wide and 7 tall, baseline on the bottom row, no descenders. */
+        private val FONT = mapOf(
+            'a' to "..... ..... .###. ....# .#### #...# .####",
+            'd' to "....# ....# .#### #...# #...# #...# .####",
+            'e' to "..... ..... .###. #...# ##### #.... .###.",
+            'h' to "#.... #.... ####. #...# #...# #...# #...#",
+            'i' to "..#.. ..... .##.. ..#.. ..#.. ..#.. .###.",
+            'k' to "#.... #.... #..#. #.#.. ##... #.#.. #..#.",
+            'l' to ".##.. ..#.. ..#.. ..#.. ..#.. ..#.. .###.",
+            'm' to "..... ..... ##.#. #.#.# #.#.# #.#.# #.#.#",
+            'n' to "..... ..... ####. #...# #...# #...# #...#",
+            'o' to "..... ..... .###. #...# #...# #...# .###.",
+            'r' to "..... ..... #.##. ##..# #.... #.... #....",
+            's' to "..... ..... .#### #.... .###. ....# ####.",
+            't' to ".#... .#... ####. .#... .#... .#..# ..##.",
+            'u' to "..... ..... #...# #...# #...# #..## .##.#",
+            'v' to "..... ..... #...# #...# #...# .#.#. ..#..",
+        )
+        private val GLYPH_CHARS = FONT.keys.toCharArray()
+        /** Each letter's lit cells as (column, row) pairs. */
+        private val GLYPHS: Array<IntArray> = Array(GLYPH_CHARS.size) { g ->
+            val rows = FONT.getValue(GLYPH_CHARS[g]).split(' ')
+            buildList { for (r in rows.indices) for (c in 0 until 5) if (rows[r][c] == '#') { add(c); add(r) } }.toIntArray()
+        }
+        private val GLYPH_MOST = GLYPHS.maxOf { it.size / 2 }
+
+        private fun blend(from: Int, to: Int, k: Float): Int {
+            fun ch(shift: Int) = (((from shr shift) and 0xFF) + (((to shr shift) and 0xFF) - ((from shr shift) and 0xFF)) * k).roundToInt()
+            return (0xFF shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
+        }
 
         private fun hash(a: Int, b: Int, c: Int): Int {
             var h = a * 374761393 + b * 668265263 + c * 1274126177
