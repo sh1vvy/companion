@@ -22,7 +22,8 @@ class IncomingCallTest {
         fun tap(face: Boolean, again: Boolean = false) =
             tapMeans(false, true, face, night = true, wasAwake = false, again = again, ringing = true)
         assertSame(Tap.Talk, tap(true))
-        assertSame(Tap.Decline, tap(false))
+        // Off the face is never a decline: that has its own button.
+        assertSame(Tap.Wake, tap(false))
         assertSame(Tap.Wake, tap(true, again = true))
         assertSame(Tap.Wake, tap(false, again = true))
     }

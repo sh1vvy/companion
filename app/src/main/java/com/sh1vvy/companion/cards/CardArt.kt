@@ -29,6 +29,8 @@ enum class Glyph(internal val d: String, internal val filled: Boolean = false, i
     Bell("M4 18h16l-2-4V9a6 6 0 0 0-12 0v5zM10 21h4"),
     Parcel("M2 7l10-5 10 5v10l-10 5-10-5zM2 7l10 5 10-5M12 12v10M7 5l10 5"),
     Close("M6 6l12 12M18 6 6 18"),
+    /** A handset, earpiece up and to the left. Turned 135° it hangs up. */
+    Phone("M5.5 3.5h3.2l1.8 4.6-2.3 1.5a11.5 11.5 0 0 0 6.2 6.2l1.5-2.3 4.6 1.8v3.2a2 2 0 0 1-2.2 2A17 17 0 0 1 3.5 5.7a2 2 0 0 1 2-2.2z"),
 }
 
 val CardKind.glyph: Glyph

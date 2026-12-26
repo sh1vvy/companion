@@ -45,6 +45,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.util.lerp
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -124,9 +125,13 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
     BackHandler(deck.customizing || deck.showing != null) {
         if (deck.customizing) deck.customizing = false else deck.close()
     }
+    // A failure is read in passing. A missed call stays until someone touches the screen, or it was never seen.
     LaunchedEffect(call) {
-        if (call is Call.Failed || call == Call.Missed) {
+        if (call is Call.Failed) {
             delay(FAILURE_MS)
+            muse.forgetCall()
+        } else if (call == Call.Missed) {
+            delay(MISSED_MS)
             muse.forgetCall()
         }
     }
@@ -183,7 +188,28 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
         night = { sleep.value },
     )
 
-    MatchTheRoom(night, awake)
+    MatchTheRoom(night, awake, ringing = ring != null)
+
+    // The chime and buzz, while it rings and the app is in front.
+    val ringer = remember { Ringer(context) }
+    val alert = prefs.ringAlert
+    DisposableEffect(ring, alert) {
+        if (ring != null) ringer.start(alert, night)
+        onDispose { ringer.stop() }
+    }
+    // Rings and chime count from the same moment.
+    // Read without observing, or the whole screen would recompose on every frame.
+    val ringAt = remember(ring) { androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { seconds.value } }
+    // How long someone has been there.
+    var metAt by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(call is Call.On) { if (call is Call.On) metAt = SystemClock.elapsedRealtime() }
+    val talkedS by produceState(0L, call is Call.On, metAt) {
+        while (call is Call.On) {
+            value = (SystemClock.elapsedRealtime() - metAt) / 1_000
+            delay(1_000 - (SystemClock.elapsedRealtime() - metAt) % 1_000)
+        }
+    }
+    val ringShown = animateFloatAsState(if (ring != null) 1f else 0f, tween(if (ring != null) 320 else 420), label = "ringShown")
 
     val haptics = LocalHapticFeedback.current
     val someoneThere = call is Call.On
@@ -240,7 +266,6 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
         if (tap != Tap.Wake) turnedAt = now
         if (!again && tap != Tap.HangUp) haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
         when (tap) {
-            Tap.Decline -> ring?.let(muse::decline)
             Tap.HangUp -> muse.hangUp()
             Tap.Talk ->
                 if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) muse.talk(ring)
@@ -306,6 +331,10 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
     LaunchedEffect(emphasis) {
         if (emphasis.value < 1f) emphasis.animateTo(1f, tween(180))
     }
+    val standbyPose = {
+        poseAt(seconds.value, wake.value.coerceIn(0f, 1.15f), sleep.value, touch.x, touch.y)
+            .talking(seconds.value, listening.value, thinking.value, speaking.value, voice.value, ringing.value)
+    }
     Box {
     StandbyLayout(
         time = clockText(moment.now, h24),
@@ -323,10 +352,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
             },
         ),
         lightAngle = lightAngleAt(moment.now.toLocalTime()),
-        pose = {
-            poseAt(seconds.value, wake.value.coerceIn(0f, 1.15f), sleep.value, touch.x, touch.y)
-                .talking(seconds.value, listening.value, thinking.value, speaking.value, voice.value, ringing.value)
-        },
+        pose = standbyPose,
         drift = drift,
         // A call can last hours, and is about the face: the clock steps back, but the line stays readable.
         ink = { lerp(still(), CALL_INK, talk.value) },
@@ -341,6 +367,10 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
         },
         weather = weather?.let { "${it.nowC}°" },
         alarm = alarmSoon?.takeIf { !engaged }?.let { spokenTime(it.toLocalTime(), h24) },
+        call = if (inCall) CallStrip(if (call is Call.On) elapsedText(talkedS) else null) {
+            turnedAt = SystemClock.uptimeMillis()
+            muse.hangUp()
+        } else null,
         cards = if (places.isEmpty() && !deck.open) null else CardStage(
             compact = { deck.compact.value },
             nudge = { deck.slide.value },
@@ -359,6 +389,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
             )
         },
         modifier = Modifier
+            .graphicsLayer { alpha = 1f - ringShown.value }
             .onGloballyPositioned { screenAt = it }
             .cardSwipes(deck)
             .pointerInput(ring) {
@@ -371,6 +402,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
                     )
                     touches++
                     deck.touched()
+                    if (call == Call.Missed) muse.forgetCall()
                 })
             }
             .semantics {
@@ -389,6 +421,47 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
                 )
             },
     )
+    if (ring != null || ringShown.value > 0f) {
+        val answer = {
+            val now = SystemClock.uptimeMillis()
+            if (ring != null && now - turnedAt >= DOUBLE_TAP_MS) {
+                turnedAt = now
+                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) muse.talk(ring)
+                else {
+                    pending = ring
+                    askMicrophone.launch(Manifest.permission.RECORD_AUDIO)
+                }
+            }
+        }
+        RingingLayout(
+            name = stringResource(R.string.ring_name),
+            faceLabel = stringResource(R.string.face_ringing),
+            lightAngle = lightAngleAt(moment.now.toLocalTime()),
+            // Woken properly, even at night: it's calling.
+            pose = {
+                poseAt(seconds.value, 1f, sleep.value * (1f - RING_WAKES), 0f, 0f)
+                    .talking(seconds.value, 0f, 0f, 0f, 0f, ringing = 1f)
+            },
+            since = { seconds.value - ringAt },
+            onAnswer = answer,
+            onDecline = {
+                val now = SystemClock.uptimeMillis()
+                if (ring != null && now - turnedAt >= DOUBLE_TAP_MS) {
+                    turnedAt = now
+                    haptics.performHapticFeedback(HapticFeedbackType.Reject)
+                    muse.decline(ring)
+                }
+            },
+            night = night,
+            onTouch = { touches++ },
+            modifier = Modifier.graphicsLayer {
+                alpha = ringShown.value
+                val s = lerp(1.04f, 1f, ringShown.value)
+                scaleX = s; scaleY = s
+            },
+        )
+    }
     AnimatedVisibility(deck.customizing, enter = fadeIn(tween(220)), exit = fadeOut(tween(320))) {
         Customize(prefs, h24, onChange = { next -> store.update { next } }, onDone = { deck.customizing = false }, onTouch = deck::touched)
     }
@@ -545,12 +618,13 @@ private data class Glide(val from: Offset, val to: Offset, val since: Double) {
 
 /** Follows the light in the room, for this app only. Without a light sensor the phone's setting stays. */
 @Composable
-private fun MatchTheRoom(night: Boolean, awake: Boolean) {
+private fun MatchTheRoom(night: Boolean, awake: Boolean, ringing: Boolean = false) {
     val window = LocalActivity.current?.window ?: return
     val context = LocalContext.current
     val lux by remember { context.roomLight() }.collectAsStateWithLifecycle(null)
     val level = remember { Animatable(-1f) }
-    val target = lux?.let { brightnessFor(it, night, awake) } ?: return
+    // Bright enough to notice from across the room while Muse calls, still gentle in the dark.
+    val target = lux?.let { brightnessFor(it, night, awake).let { b -> if (ringing) maxOf(b, ringBrightness(night)) else b } } ?: return
     // Ignore flicker, so a passing shadow doesn't make the screen pulse.
     var settled by remember { mutableStateOf(target) }
     if (abs(target - settled) > maxOf(0.008f, settled * 0.15f)) settled = target
@@ -586,7 +660,18 @@ private fun lineText(glance: Glance, now: ZonedDateTime, h24: Boolean): String =
 @Composable
 private fun currentLocale(): Locale = LocalConfiguration.current.locales[0]
 
+/** "4:05", then "1:02:07" past an hour. */
+internal fun elapsedText(s: Long): String =
+    if (s < 3_600) String.format(Locale.ROOT, "%d:%02d", s / 60, s % 60)
+    else String.format(Locale.ROOT, "%d:%02d:%02d", s / 3_600, s / 60 % 60, s % 60)
+
+internal fun ringBrightness(night: Boolean): Float = if (night) 0.22f else 0.55f
+
 private const val AWAKE_MS = 8_000L
+/** A missed call is never left up all day. */
+private const val MISSED_MS = 12 * 60 * 60_000L
+/** How far the ringing face lifts out of night, 0 to 1. */
+private const val RING_WAKES = 0.75f
 private const val FAILURE_MS = 7_000L
 private const val HINT_MS = 6_000L
 private const val DOUBLE_TAP_MS = 600L

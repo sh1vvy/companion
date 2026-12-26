@@ -112,11 +112,16 @@ data class CardPrefs(
     val clock24: Boolean? = null,
     val showAlarm: Boolean = true,
     val recedeAfterS: Int = 30,
+    /** How Muse calling is announced, besides the screen. */
+    val ringAlert: RingAlert = RingAlert.Sound,
 ) {
     companion object {
         val RecedeChoices = listOf(10, 30, 60)
     }
 }
+
+/** Sound means the chime and the buzz; the phone's own silent and vibrate switch still wins. */
+enum class RingAlert { Sound, Vibrate, Silent }
 
 /** The cards that can be swiped to, in their fixed order. */
 fun deckOf(cards: List<Card>, prefs: CardPrefs): List<Card> =

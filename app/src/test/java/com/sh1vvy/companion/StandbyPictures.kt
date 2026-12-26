@@ -70,12 +70,6 @@ class StandbyPictures {
 
     @Test fun woken() = draw("woken", "2:16", "Alarm at 5:00 AM", LocalTime.of(2, 16), poseAt(5.2, wake = 1f, sleep = 1f), 0.82f)
 
-    @Test fun ringing() = draw(
-        "ringing", "2:16", "Muse calling · Tap my face to answer", LocalTime.of(2, 16),
-        poseAt(5.2, wake = 1f, sleep = 1f).talking(0.7, 0f, 0f, 0f, 0f, ringing = 1f),
-        0.6f, Offset(1f, 1f), lineInk = 0.85f,
-    )
-
     // In a call.
     private fun FacePose.during(listening: Float = 0f, thinking: Float = 0f, speaking: Float = 0f, voice: Float = 0f) =
         talking(1.2, listening, thinking, speaking, voice)
