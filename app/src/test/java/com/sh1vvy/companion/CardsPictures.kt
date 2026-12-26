@@ -1,0 +1,140 @@
+package com.sh1vvy.companion
+
+import androidx.compose.ui.geometry.Offset
+import app.cash.paparazzi.DeviceConfig
+import app.cash.paparazzi.Paparazzi
+import com.android.resources.Density
+import com.android.resources.ScreenOrientation
+import com.sh1vvy.companion.cards.AlarmCard
+import com.sh1vvy.companion.cards.Card
+import com.sh1vvy.companion.cards.CardDeckView
+import com.sh1vvy.companion.cards.CardKind
+import com.sh1vvy.companion.cards.CardPrefs
+import com.sh1vvy.companion.cards.CardStage
+import com.sh1vvy.companion.cards.Customize
+import com.sh1vvy.companion.cards.DeliveryCard
+import com.sh1vvy.companion.cards.PlaybackCard
+import com.sh1vvy.companion.cards.ReminderCard
+import com.sh1vvy.companion.cards.TodayCard
+import com.sh1vvy.companion.cards.WeatherCard
+import com.sh1vvy.companion.face.FacePose
+import com.sh1vvy.companion.face.poseAt
+import com.sh1vvy.companion.standby.StandbyLayout
+import com.sh1vvy.companion.standby.lightAngleAt
+import org.junit.Rule
+import org.junit.Test
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
+
+/** The cards at the OnePlus 7's size: `./gradlew :app:recordPaparazziDebug`. Made-up content throughout. */
+class CardsPictures {
+    private val onePlus7 = DeviceConfig(
+        screenWidth = 1080, screenHeight = 2340, xdpi = 402, ydpi = 402, density = Density(420),
+        softButtons = false,
+    )
+    private val docked = onePlus7.copy(screenWidth = 2340, screenHeight = 1080, orientation = ScreenOrientation.LANDSCAPE)
+
+    @get:Rule val paparazzi = Paparazzi(deviceConfig = onePlus7, theme = "android:Theme.Material.NoActionBar")
+
+    private val zone = ZoneId.of("Asia/Kolkata")
+    private val morning = ZonedDateTime.of(2026, 12, 27, 9, 10, 0, 0, zone)
+    private val night = ZonedDateTime.of(2026, 12, 27, 23, 18, 0, 0, zone)
+
+    private val weather = WeatherCard(
+        "w", "Contai", 23, "Mostly sunny", 28, 19,
+        listOf(9 to 24, 11 to 26, 13 to 28, 15 to 27, 17 to 25).map { (h, c) -> WeatherCard.Hour(LocalTime.of(h, 0), c) },
+    )
+    private val today = TodayCard(
+        "t", LocalDate.of(2026, 12, 27),
+        listOf(
+            TodayCard.Event(LocalTime.of(10, 0), "Portfolio review"),
+            TodayCard.Event(LocalTime.of(13, 0), "Lunch with Anya"),
+            TodayCard.Event(LocalTime.of(17, 30), "Weekly planning"),
+        ),
+    )
+    private val alarm = AlarmCard("a", morning.plusDays(1).withHour(5).withMinute(0), "Weekdays", canSkip = true)
+    private val song = PlaybackCard("p", "Wildest Dreams", "Taylor Swift", 220, 74, 0L, playing = true)
+    private val reminder = ReminderCard("r", "Send the portfolio", morning)
+    private val delivery = DeliveryCard(
+        "d", "Out for delivery", "USB-C cable · Arriving by noon",
+        listOf(DeliveryCard.Step("8:42 am", "Left the local hub"), DeliveryCard.Step("Next stop", "Front desk", done = false)),
+    )
+    private val all = listOf<Card>(weather, today, alarm, song, reminder, delivery)
+
+    private fun card(
+        name: String, card: Card, at: ZonedDateTime = morning, compact: Float = 1f, h24: Boolean = false,
+        pose: FacePose = FacePose(), ink: Float = 0.82f, cardInk: Float = 0.92f, drift: Offset = Offset.Zero, places: List<Card> = all,
+    ) = paparazzi.snapshot(name) {
+        StandbyLayout(
+            time = clock(at, h24), line = "Sunday, 27 December", faceLabel = "", lightAngle = lightAngleAt(at.toLocalTime()),
+            pose = { pose }, drift = { drift }, ink = { ink },
+            cards = CardStage({ compact }) { unit ->
+                CardDeckView(places, card, at, 0L, h24, unit, reveal = { compact }, ink = { cardInk })
+            },
+        )
+    }
+
+    private fun clock(at: ZonedDateTime, h24: Boolean) =
+        if (h24) "%02d:%02d".format(at.hour, at.minute) else "${(at.hour + 11) % 12 + 1}:%02d".format(at.minute)
+
+    @Test fun weather() = card("weather", weather)
+    @Test fun today() = card("today", today)
+    @Test fun alarm() = card("alarm", alarm)
+    @Test fun alarmSkipped() = card("alarmSkipped", alarm.copy(skipped = true), h24 = true)
+    @Test fun phoneAlarm() = card("phoneAlarm", AlarmCard("phone-alarm", alarm.at))
+    @Test fun playback() = card("playback", song)
+    @Test fun paused() = card("paused", song.copy(playing = false))
+    @Test fun reminder() = card("reminder", reminder)
+    @Test fun reminderDone() = card("reminderDone", reminder.copy(done = true))
+    @Test fun delivery() = card("delivery", delivery)
+    @Test fun twentyFour() = card("twentyFour", weather, h24 = true)
+
+    // Halfway through flowing in: the face is stepping back and the first rows are rising.
+    @Test fun arriving() = card("arriving", reminder, compact = 0.45f)
+
+    @Test fun atNight() = card(
+        "atNight", alarm, at = night, pose = poseAt(5.2, wake = 1f, sleep = 1f), ink = 0.64f, cardInk = 0.6f,
+    )
+
+    // The furthest the drift goes with a card up: nothing may leave the screen.
+    @Test fun cardCorner() = card("cardCorner", today, drift = Offset(1f, 1f))
+    @Test fun cardCornerUp() = card("cardCornerUp", weather, drift = Offset(-1f, -1f))
+
+    // The longest words a card might be given.
+    @Test fun longest() = card(
+        "longest",
+        ReminderCard("r", "Call the passport office about the renewal appointment before they close for the day", morning),
+        places = listOf(weather, reminder),
+    )
+
+    @Test fun dockedCard() {
+        paparazzi.unsafeUpdateConfig(docked)
+        card("dockedCard", song)
+    }
+
+    @Test fun dockedWeather() {
+        paparazzi.unsafeUpdateConfig(docked)
+        card("dockedWeather", weather)
+    }
+
+    // Standby, filled in: today's temperature beside the date, and the next alarm below.
+    @Test fun standbyFilled() = paparazzi.snapshot("standbyFilled") {
+        StandbyLayout(
+            "9:10", "Sun, 27 December", "", lightAngleAt(LocalTime.of(9, 10)), { FacePose() }, { Offset.Zero }, { 0.82f },
+            lineInk = { 0.82f }, weather = "23°", alarm = "5:00 am",
+        )
+    }
+
+    @Test fun standbyFilledNight() = paparazzi.snapshot("standbyFilledNight") {
+        StandbyLayout(
+            "11:18", "Sunday, 27 December", "", lightAngleAt(LocalTime.of(23, 18)), { FacePose(eyeOpen = 0f, sleep = 1f) },
+            { Offset(1f, 1f) }, { 0.64f }, alarm = "5:00 am",
+        )
+    }
+
+    @Test fun customize() = paparazzi.snapshot("customize") {
+        Customize(CardPrefs(shown = CardKind.entries.toSet() - CardKind.Delivery), h24 = false, onChange = {}, onDone = {})
+    }
+}

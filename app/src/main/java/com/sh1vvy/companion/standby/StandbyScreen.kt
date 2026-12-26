@@ -16,10 +16,11 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -27,7 +28,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -51,6 +51,30 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.sh1vvy.companion.R
+import com.sh1vvy.companion.cards.ALARM_CARD_WITHIN
+import com.sh1vvy.companion.cards.CardDeckView
+import com.sh1vvy.companion.cards.CardKind
+import com.sh1vvy.companion.cards.CardStage
+import com.sh1vvy.companion.cards.Customize
+import com.sh1vvy.companion.cards.PlaybackCard
+import com.sh1vvy.companion.cards.PrefsStore
+import com.sh1vvy.companion.cards.Shelf
+import com.sh1vvy.companion.cards.Swipe
+import com.sh1vvy.companion.cards.WeatherCard
+import com.sh1vvy.companion.cards.cardSwipes
+import com.sh1vvy.companion.cards.deckOf
+import com.sh1vvy.companion.cards.rememberDeck
+import com.sh1vvy.companion.cards.spokenTime
+import com.sh1vvy.companion.cards.withPhoneAlarm
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import java.time.Duration
 import com.sh1vvy.companion.face.eyesMoveSoon
 import com.sh1vvy.companion.face.poseAt
 import com.sh1vvy.companion.face.talking
@@ -88,6 +112,18 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
     val ring = call as? Call.Ringing
     val inCall = call.active
     val engaged = inCall || ring != null
+
+    // Cards: what's on the shelf, plus the phone's own alarm, filtered by what shivvy chose to see.
+    val store = remember { PrefsStore(context) }
+    val prefs by store.prefs.collectAsStateWithLifecycle()
+    val shelf = Shelf.Main
+    val shelved by shelf.cards.collectAsStateWithLifecycle()
+    val places = remember(shelved, moment, prefs) { deckOf(withPhoneAlarm(shelved, moment.nextAlarm, moment.now), prefs) }
+    val deck = rememberDeck(shelf, places, prefs, engaged)
+    val h24 = prefs.clock24 ?: DateFormat.is24HourFormat(context)
+    BackHandler(deck.customizing || deck.showing != null) {
+        if (deck.customizing) deck.customizing = false else deck.close()
+    }
     LaunchedEffect(call) {
         if (call is Call.Failed || call == Call.Missed) {
             delay(FAILURE_MS)
@@ -222,6 +258,9 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
                 turnedAt = SystemClock.uptimeMillis()
                 muse.decline(ring)
             }
+        } else if (!inCall && deck.showing != null) {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            deck.customizing = true
         } else if (!inCall) {
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
             connect()
@@ -241,17 +280,37 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
 
     val still = { lerp(lerp(dayInk.value, minOf(dayInk.value, 0.64f), sleep.value), 1f, (wake.value * (1f - 0.5f * sleep.value)).coerceIn(0f, 1f)) }
     val tapLabel = stringResource(if (ring != null) R.string.answer else if (inCall) R.string.hang_up else if (link != Link.Unpaired) R.string.talk else R.string.wake)
-    val connectLabel = stringResource(if (ring != null) R.string.decline else R.string.connect)
+    val connectLabel = stringResource(if (ring != null) R.string.decline else if (deck.showing != null) R.string.cards_customize else R.string.connect)
+    val nextLabel = stringResource(R.string.card_next)
+    val previousLabel = stringResource(R.string.card_previous)
+    val standbyLabel = stringResource(R.string.card_close)
+    // A song's clock ticks only while one is up and playing.
+    val ticking = deck.showing != null && (deck.last as? PlaybackCard)?.playing == true
+    val nowMs by produceState(System.currentTimeMillis(), ticking) {
+        value = System.currentTimeMillis()
+        while (ticking) {
+            delay(1_000 - value % 1_000)
+            value = System.currentTimeMillis()
+        }
+    }
+    val alarmSoon = moment.nextAlarm?.takeIf { prefs.showAlarm && it.isAfter(moment.now) && Duration.between(moment.now, it) <= ALARM_CARD_WITHIN }
+    // The alarm has its own line now, or was hidden in Customize: the line under the clock leaves it out.
+    val glance = glanceFor(moment.copy(nextAlarm = null))
     // Replace the words immediately. A short fade up keeps even rapid speech turns to one line.
     val message = callText(call, justMet, missed)
+    val prompting = awake && link == Link.Unpaired
+    val weather = (shelved.firstOrNull { it is WeatherCard } as? WeatherCard)
+        ?.takeIf { CardKind.Weather in prefs.shown && glance == Glance.Date && message == null && !prompting }
+    val cardInk = { lerp(CARD_INK, CARD_NIGHT_INK, sleep.value) }
     val emphasis = remember(message) { Animatable(if (message == null) 1f else 0.65f) }
     LaunchedEffect(emphasis) {
         if (emphasis.value < 1f) emphasis.animateTo(1f, tween(180))
     }
+    Box {
     StandbyLayout(
-        time = clockText(moment.now),
+        time = clockText(moment.now, h24),
         line = message
-            ?: if (awake && link == Link.Unpaired) stringResource(R.string.hold_to_connect) else lineText(glanceFor(moment), moment.now),
+            ?: if (prompting) stringResource(R.string.hold_to_connect) else lineText(glance, moment.now, h24),
         faceLabel = stringResource(
             when {
                 ring != null -> R.string.face_ringing
@@ -280,8 +339,28 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
                 muse.enableWakeWord(on)
             else askWake.launch(Manifest.permission.RECORD_AUDIO)
         },
+        weather = weather?.let { "${it.nowC}°" },
+        alarm = alarmSoon?.takeIf { !engaged }?.let { spokenTime(it.toLocalTime(), h24) },
+        cards = if (places.isEmpty() && !deck.open) null else CardStage(
+            compact = { deck.compact.value },
+            nudge = { deck.slide.value },
+        ) { unit ->
+            val card = deck.last ?: return@CardStage
+            CardDeckView(
+                places, card, moment.now, nowMs, h24, unit,
+                reveal = { deck.compact.value }, ink = cardInk,
+                slide = { if (deck.showing != null) deck.slide.value else 0f }, drop = { deck.drop.value },
+                onAction = { action -> deck.touched(); haptics.performHapticFeedback(HapticFeedbackType.ContextClick); shelf.act(card, action) },
+                onClose = deck::close,
+                onGo = { to ->
+                    val from = places.indexOfFirst { it.id == deck.showing }
+                    deck.show(to, if (places.indexOf(to) > from) 1 else -1)
+                },
+            )
+        },
         modifier = Modifier
             .onGloballyPositioned { screenAt = it }
+            .cardSwipes(deck)
             .pointerInput(ring) {
                 var wasAwake = false
                 detectTapGestures(onLongPress = { held(isFace(it)) }, onTap = { tapped(isFace(it), wasAwake) }, onPress = { at ->
@@ -291,6 +370,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
                         (at.y / size.height * 2 - 1).coerceIn(-1f, 1f),
                     )
                     touches++
+                    deck.touched()
                 })
             }
             .semantics {
@@ -302,8 +382,17 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
                     true
                 }
                 onLongClick(if (inCall) tapLabel else connectLabel) { held(ring == null); true }
+                if (places.isNotEmpty() && !engaged) customActions = listOfNotNull(
+                    CustomAccessibilityAction(nextLabel) { deck.released(Swipe.Forward); true },
+                    CustomAccessibilityAction(previousLabel) { deck.released(Swipe.Back); true },
+                    if (deck.showing != null) CustomAccessibilityAction(standbyLabel) { deck.close(); true } else null,
+                )
             },
     )
+    AnimatedVisibility(deck.customizing, enter = fadeIn(tween(220)), exit = fadeOut(tween(320))) {
+        Customize(prefs, h24, onChange = { next -> store.update { next } }, onDone = { deck.customizing = false }, onTouch = deck::touched)
+    }
+    }
 }
 
 internal fun callFeedback(previous: Call, next: Call): HapticFeedbackType? = when {
@@ -471,16 +560,16 @@ private fun MatchTheRoom(night: Boolean, awake: Boolean) {
 }
 
 @Composable
-private fun clockText(at: ZonedDateTime): String {
-    val pattern = if (DateFormat.is24HourFormat(LocalContext.current)) "HH:mm" else "h:mm"
+private fun clockText(at: ZonedDateTime, h24: Boolean): String {
+    val pattern = if (h24) "HH:mm" else "h:mm"
     return at.format(DateTimeFormatter.ofPattern(pattern, currentLocale()))
 }
 
 @Composable
-private fun lineText(glance: Glance, now: ZonedDateTime): String = when (glance) {
+private fun lineText(glance: Glance, now: ZonedDateTime, h24: Boolean): String = when (glance) {
     is Glance.LowBattery -> stringResource(R.string.battery_low, glance.percent)
     is Glance.Alarm -> {
-        val pattern = if (DateFormat.is24HourFormat(LocalContext.current)) "HH:mm" else "h:mm a"
+        val pattern = if (h24) "HH:mm" else "h:mm a"
         val time = glance.at.format(DateTimeFormatter.ofPattern(pattern, currentLocale()))
         stringResource(R.string.alarm_at, time)
     }
@@ -503,6 +592,9 @@ private const val ALONE_MS = 10 * 60_000L
 /** The listening field at night, against the day. */
 private const val NIGHT_GLOW = 0.35f
 private const val STILL_FRAME_MS = 250L
+/** Cards are lit for a moment, a little under full; at night they keep to the woken face's low light. */
+private const val CARD_INK = 0.92f
+private const val CARD_NIGHT_INK = 0.6f
 
 /** Slightly under 1/12 s, to land on that frame instead of the one after it. */
 private const val SLOW_FRAME_MS = 73L

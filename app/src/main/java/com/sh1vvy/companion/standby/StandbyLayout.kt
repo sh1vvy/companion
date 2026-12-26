@@ -39,8 +39,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
 import com.sh1vvy.companion.InstrumentSans
 import com.sh1vvy.companion.R
+import com.sh1vvy.companion.cards.CardStage
+import com.sh1vvy.companion.cards.Glyph
+import com.sh1vvy.companion.cards.GlyphIcon
+import com.sh1vvy.companion.cards.cardUnit
+import com.sh1vvy.companion.cards.fold
+import com.sh1vvy.companion.cards.shrink
 import com.sh1vvy.companion.face.Face
 import com.sh1vvy.companion.face.FacePose
 import com.sh1vvy.companion.muse.Wake
@@ -69,6 +76,9 @@ fun StandbyLayout(
     listening: Listening? = null,
     wakeWord: Wake? = null,
     onWakeWord: (Boolean) -> Unit = {},
+    cards: CardStage? = null,
+    weather: String? = null,
+    alarm: String? = null,
 ) {
     val spot = remember { Spot() }
     BoxWithConstraints(modifier.fillMaxSize().background(Color.Black), Alignment.Center) {
@@ -80,9 +90,12 @@ fun StandbyLayout(
                 field.clock.longValue   // follow the field's frames
                 1f - (1f - LISTENING_LOWEST) * field.presence
             } ?: 1f
-            translationX = at.x * DRIFT_X.toPx()
-            translationY = minOf(at.y, lowest) * (if (wide) DRIFT_Y_WIDE else DRIFT_Y).toPx()
+            // A card makes the stack taller, so it travels less up and down. It's never up for long.
+            val card = cards?.compact?.invoke() ?: 0f
+            translationX = at.x * DRIFT_X.toPx() + (cards?.nudge?.invoke() ?: 0f) * (1f - card)
+            translationY = minOf(at.y, lowest) * (if (wide) DRIFT_Y_WIDE else DRIFT_Y).toPx() * lerp(1f, CARD_DRIFT, card)
         }
+        val compact = { cards?.compact?.invoke() ?: 0f }
         val faceSize = if (wide) min(maxHeight * 0.86f, maxWidth * 0.42f) else min(maxWidth * 0.72f, maxHeight * 0.42f)
         val clockSize = if (wide) min(maxWidth * 0.145f, 150.dp) else min(maxWidth * 0.21f, 150.dp)
         val gap = maxWidth * 0.03f
@@ -90,24 +103,36 @@ fun StandbyLayout(
         val face = @Composable {
             Face(
                 pose, lightAngle,
-                Modifier.size(faceSize).onGloballyPositioned { spot.face = it; onFace(it) }.semantics { contentDescription = faceLabel },
+                Modifier.shrink { lerp(1f, FACE_COMPACT, compact()) }.size(faceSize)
+                    .onGloballyPositioned { spot.face = it; onFace(it) }.semantics { contentDescription = faceLabel },
             )
         }
-        val words = @Composable { Words(time, line, clockSize, lineWidth, ink, lineInk, wakeWord, onWakeWord) }
+        val words = @Composable { Words(time, line, clockSize, lineWidth, ink, lineInk, wakeWord, onWakeWord, weather, alarm, compact) }
+        val unit = cardUnit(maxWidth, maxHeight)
+        val stage = @Composable {
+            if (cards != null) Box(Modifier.fold(vertical = !wide, share = compact)) { cards.content(unit) }
+        }
 
         if (wide) {
             Row(drifting, Arrangement.Center, Alignment.CenterVertically) {
-                face()
-                Spacer(Modifier.width(gap))
-                words()
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    face()
+                    // Beside a card the clock sits under the face, as it does upright.
+                    if (cards != null) Box(Modifier.fold { compact() }) { words() }
+                }
+                Spacer(Modifier.fold(vertical = false) { 1f - compact() }.width(gap))
+                if (cards != null) Box(Modifier.fold(vertical = false) { 1f - compact() }) { words() } else words()
+                Spacer(Modifier.fold(vertical = false, share = compact).width(gap * 2))
+                stage()
             }
         } else {
             val lift = min(120.dp, maxHeight * 0.135f)
             Column(drifting, Arrangement.Center, Alignment.CenterHorizontally) {
                 face()
                 words()
+                stage()
                 // Lifts the group a little above centre, where the eye expects it.
-                Spacer(Modifier.height(lift))
+                Spacer(Modifier.fold { 1f - compact() }.height(lift))
             }
         }
         // Over everything and pinned to the bottom edge in both orientations. Only its dots slide with the drift.
@@ -138,19 +163,22 @@ private class Spot {
 private fun Words(
     time: String, line: String, clockSize: Dp, lineWidth: Dp, ink: () -> Float, lineInk: () -> Float,
     wakeWord: Wake?, onWakeWord: (Boolean) -> Unit,
+    weather: String?, alarm: String?, compact: () -> Float,
 ) {
     // The clock fits the screen, not the font setting. The line under it does follow the setting.
     val clock = with(LocalDensity.current) { clockSize.toSp() }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         BasicText(
             time,
-            Modifier.graphicsLayer { alpha = ink() },
+            Modifier.shrink { lerp(1f, CLOCK_COMPACT, compact()) }.graphicsLayer { alpha = ink() },
             style = TextStyle(
                 color = HearthInk, fontFamily = InstrumentSans, fontSize = clock, lineHeight = clock,
                 textAlign = TextAlign.Center, letterSpacing = (-0.045).em, fontFeatureSettings = "tnum",
             ),
             maxLines = 1,
         )
+        // With a card up, only the clock stays; the lines below fold away under it.
+        Column(Modifier.fold { 1f - compact() }, horizontalAlignment = Alignment.CenterHorizontally) {
         // The clock’s font metrics already supply part of the gap below the digits.
         Spacer(Modifier.height(4.dp))
         val caption = @Composable { modifier: Modifier ->
@@ -166,8 +194,20 @@ private fun Words(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        if (wakeWord == null) {
+        if (wakeWord == null && weather == null) {
             caption(Modifier.widthIn(max = lineWidth))
+        } else if (wakeWord == null) {
+            Row(Modifier.widthIn(max = lineWidth), verticalAlignment = Alignment.CenterVertically) {
+                GlyphIcon(Glyph.Sun, 17.dp, HearthLine, Modifier.graphicsLayer { alpha = lineInk() })
+                Spacer(Modifier.width(6.dp))
+                BasicText(
+                    "$weather  ·  ",
+                    Modifier.graphicsLayer { alpha = lineInk() },
+                    style = TextStyle(color = HearthLine, fontFamily = InstrumentSans, fontSize = 17.sp, lineHeight = 24.sp),
+                    maxLines = 1,
+                )
+                caption(Modifier.weight(1f, fill = false))
+            }
         } else {
             Row(Modifier.widthIn(max = lineWidth), verticalAlignment = Alignment.CenterVertically) {
                 caption(Modifier.weight(1f, fill = false))
@@ -192,12 +232,31 @@ private fun Words(
                 }
             }
         }
+        if (alarm != null) {
+            Row(
+                Modifier.padding(top = 14.dp).graphicsLayer { alpha = lineInk() }.semantics(mergeDescendants = true) {},
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                GlyphIcon(Glyph.Alarm, 18.dp, AlarmInk)
+                Spacer(Modifier.width(7.dp))
+                BasicText(alarm, style = TextStyle(color = AlarmInk, fontFamily = InstrumentSans, fontSize = 17.sp, lineHeight = 24.sp), maxLines = 1)
+            }
+        }
+        }
     }
 }
 
 private val HearthInk = Color(0xFFF4E4CC)
 // At daytime brightness the clock and supporting line land at 82% and 62% of the same ink.
 private val HearthLine = HearthInk.copy(alpha = 0.62f / 0.82f)
+/** The next alarm, warmer than the date so the eye finds it, and no brighter. */
+private val AlarmInk = Color(0xFFB89367)
+
+/** How small the face and clock become beside a card. */
+private const val FACE_COMPACT = 0.6f
+private const val CLOCK_COMPACT = 0.5f
+/** How far a stack with a card drifts up and down, as a share of the usual. */
+private const val CARD_DRIFT = 0.4f
 
 // As far as the widest clock can go without leaving the screen: the further it travels, the less any one
 // pixel is lit.

@@ -1,0 +1,180 @@
+package com.sh1vvy.companion.cards
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * Which card is up, and the motion between them. Cards are for moments: each one recedes to standby after a
+ * little while untouched, so nothing bright ever sits on the screen for long.
+ */
+@Stable
+class DeckState internal constructor(private val scope: CoroutineScope) {
+    /** The card on show, or null for standby. */
+    var showing by mutableStateOf<String?>(null)
+        private set
+    /** Kept through the recede, so the card can fade out instead of vanishing. */
+    var last by mutableStateOf<Card?>(null)
+        private set
+    var customizing by mutableStateOf(false)
+    /** Bumped by every touch, so the wait to recede starts over. */
+    var touches by mutableIntStateOf(0)
+        private set
+
+    val compact = Animatable(0f)
+    val slide = Animatable(0f)
+    val drop = Animatable(0f)
+    internal var places: List<Card> = emptyList()
+    internal var width = 1f
+
+    /** Something's showing, or still leaving. */
+    val open: Boolean get() = showing != null || compact.value > 0f || compact.isRunning
+
+    fun touched() { touches++ }
+
+    /**
+     * Shows [card], or standby for null. [from] is the side it comes in from: 1 the right, -1 the left, 0 for
+     * a card that arrives by itself.
+     */
+    fun show(card: Card?, from: Int = 0) {
+        val wasOpen = showing != null
+        showing = card?.id
+        if (card != null) last = card
+        touched()
+        scope.launch {
+            drop.snapTo(0f)
+            if (card != null && wasOpen) {
+                slide.snapTo(from * width * ARRIVE_FROM)
+                slide.animateTo(0f, spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow))
+            } else slide.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
+        }
+        scope.launch {
+            if (card != null) compact.animateTo(1f, spring(dampingRatio = 0.9f, stiffness = 260f))
+            // Receding is slow on purpose: it should feel like the room settling, not a door shutting.
+            else compact.animateTo(0f, tween(RECEDE_MS, easing = FastOutSlowInEasing))
+        }
+    }
+
+    fun close() {
+        customizing = false
+        show(null)
+    }
+
+    /** Forgets a card that's gone from the shelf; if it was up, standby comes back. */
+    internal fun keepUp(deck: List<Card>) {
+        places = deck
+        val id = showing ?: return
+        val now = deck.firstOrNull { it.id == id }
+        if (now == null) close() else last = now
+    }
+
+    internal fun dragged(dx: Float, dy: Float) {
+        scope.launch {
+            if (kotlin.math.abs(dx) >= kotlin.math.abs(dy)) {
+                drop.snapTo(0f)
+                // From standby the whole screen leans a little; a card follows the finger.
+                slide.snapTo(if (showing != null) dx else dx * 0.25f)
+            } else if (showing != null) {
+                slide.snapTo(0f)
+                drop.snapTo(dy.coerceAtLeast(0f))
+            }
+        }
+    }
+
+    internal fun released(swipe: Swipe) {
+        when (swipe) {
+            Swipe.Forward, Swipe.Back -> {
+                val next = stepFrom(places, showing, swipe == Swipe.Forward)
+                if (next == null && showing == null) settle()   // nothing to swipe to
+                else show(next, if (swipe == Swipe.Forward) 1 else -1)
+            }
+            Swipe.Down -> if (showing != null) close() else settle()
+            Swipe.None -> settle()
+        }
+    }
+
+    private fun settle() {
+        scope.launch { slide.animateTo(0f, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow)) }
+        scope.launch { drop.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)) }
+    }
+}
+
+/**
+ * The deck for this screen. A new card from the shelf comes forward by itself unless a call is on or its kind
+ * is hidden. A card recedes after [CardPrefs.recedeAfterS] untouched, Customize after a minute.
+ */
+@Composable
+fun rememberDeck(shelf: Shelf, deck: List<Card>, prefs: CardPrefs, engaged: Boolean): DeckState {
+    val scope = rememberCoroutineScope()
+    val state = remember(shelf) { DeckState(scope) }
+    state.places = deck
+    LaunchedEffect(deck) { state.keepUp(deck) }
+    val latest by rememberUpdatedState(deck)
+    val prefsNow by rememberUpdatedState(prefs)
+    val engagedNow by rememberUpdatedState(engaged)
+
+    LaunchedEffect(shelf, state) {
+        var seen = shelf.arrival.value?.number
+        shelf.arrival.collect { arrival ->
+            if (arrival == null || arrival.number == seen) return@collect
+            seen = arrival.number
+            val card = latest.firstOrNull { it.id == arrival.id }
+            if (arrivalShows(card, prefsNow, engagedNow)) state.show(card, from = if (state.showing != null) 1 else 0)
+        }
+    }
+    // A call is about the face: the card steps aside.
+    LaunchedEffect(engaged) { if (engaged && state.showing != null) state.close() }
+    LaunchedEffect(state.showing, state.touches, prefs.recedeAfterS, state.customizing) {
+        if (state.showing == null || state.customizing) return@LaunchedEffect
+        delay(prefs.recedeAfterS * 1000L)
+        state.close()
+    }
+    LaunchedEffect(state.customizing, state.touches) {
+        if (!state.customizing) return@LaunchedEffect
+        delay(CUSTOMIZE_MS)
+        state.customizing = false
+    }
+    return state
+}
+
+/** Swipes sideways between standby and the cards, and down back to standby. Taps pass straight through. */
+fun Modifier.cardSwipes(deck: DeckState): Modifier = pointerInput(deck) {
+    var dx = 0f
+    var dy = 0f
+    var since = 0L
+    deck.width = size.width.toFloat()
+    detectDragGestures(
+        onDragStart = { dx = 0f; dy = 0f; since = System.currentTimeMillis(); deck.touched() },
+        onDragEnd = {
+            deck.released(swipeMeans(dx / density, dy / density, System.currentTimeMillis() - since))
+        },
+        onDragCancel = { deck.released(Swipe.None) },
+    ) { change, amount ->
+        change.consume()
+        dx += amount.x
+        dy += amount.y
+        deck.dragged(dx, dy)
+    }
+}
+
+private const val ARRIVE_FROM = 0.3f
+private const val RECEDE_MS = 900
+private const val CUSTOMIZE_MS = 60_000L

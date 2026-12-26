@@ -1,0 +1,130 @@
+package com.sh1vvy.companion.cards
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+import com.sh1vvy.companion.InstrumentSans
+import com.sh1vvy.companion.R
+
+/**
+ * What appears when swiping, and how the clock reads. Plain words on black, a quiet switch per line. Stateless.
+ *
+ * @param h24 the clock as it reads now, the phone's setting until chosen here
+ * @param onTouch any touch, so it stays open while used
+ */
+@Composable
+fun Customize(
+    prefs: CardPrefs,
+    h24: Boolean,
+    onChange: (CardPrefs) -> Unit,
+    onDone: () -> Unit,
+    modifier: Modifier = Modifier,
+    onTouch: () -> Unit = {},
+) {
+    Box(
+        modifier.fillMaxSize().background(Color.Black)
+            // Swallows touches meant for the screen underneath.
+            .pointerInput(Unit) { detectTapGestures(onPress = { onTouch() }) },
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Column(
+            Modifier.widthIn(max = 460.dp).fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(horizontal = 28.dp, vertical = 40.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BasicText(stringResource(R.string.customize), Modifier.weight(1f), style = Title)
+                Box(
+                    Modifier.heightIn(min = 48.dp).border(1.dp, Border, RoundedCornerShape(50))
+                        .pressable(null, onDone).padding(horizontal = 20.dp, vertical = 11.dp),
+                    contentAlignment = Alignment.Center,
+                ) { BasicText(stringResource(R.string.done), style = Body.copy(fontSize = 15.sp)) }
+            }
+            BasicText(stringResource(R.string.customize_about), Modifier.padding(top = 14.dp, bottom = 10.dp), style = Note)
+            CardKind.entries.forEach { kind ->
+                Switch(stringResource(kind.label), kind in prefs.shown) { on ->
+                    onChange(prefs.copy(shown = if (on) prefs.shown + kind else prefs.shown - kind))
+                }
+            }
+            Spacer(Modifier.padding(vertical = 10.dp).fillMaxWidth().height(1.dp).background(Rule))
+            Switch(stringResource(R.string.customize_24h), h24) { onChange(prefs.copy(clock24 = it)) }
+            Switch(stringResource(R.string.customize_alarm), prefs.showAlarm) { onChange(prefs.copy(showAlarm = it)) }
+            BasicText(stringResource(R.string.customize_recede), Modifier.padding(top = 18.dp, bottom = 12.dp), style = Body)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                CardPrefs.RecedeChoices.forEach { s ->
+                    val on = prefs.recedeAfterS == s
+                    Box(
+                        Modifier.weight(1f).heightIn(min = 48.dp)
+                            .background(if (on) Chosen else Color.Black, RoundedCornerShape(50))
+                            .border(1.dp, if (on) Chosen else Border, RoundedCornerShape(50))
+                            .selectable(on, role = Role.RadioButton) { onChange(prefs.copy(recedeAfterS = s)) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        BasicText(
+                            if (s < 60) pluralStringResource(R.plurals.seconds, s, s) else pluralStringResource(R.plurals.minutes, s / 60, s / 60),
+                            style = Body.copy(fontSize = 15.sp, color = if (on) ChosenInk else Low),
+                        )
+                    }
+                }
+            }
+            BasicText(stringResource(R.string.customize_night), Modifier.padding(top = 26.dp), style = Note)
+        }
+    }
+}
+
+/** A line of words with a soft switch at its end; the whole line toggles. */
+@Composable
+private fun Switch(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).toggleable(on, role = Role.Switch, onValueChange = onChange),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BasicText(label, Modifier.weight(1f), style = Body)
+        Box(
+            Modifier.size(46.dp, 26.dp).background(if (on) Chosen else Track, RoundedCornerShape(50)),
+            contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart,
+        ) {
+            Box(Modifier.padding(horizontal = 4.dp).size(18.dp).background(if (on) ChosenInk else Knob, CircleShape))
+        }
+    }
+}
+
+private val Title = TextStyle(color = Light, fontFamily = InstrumentSans, fontSize = 26.sp, lineHeight = 32.sp, letterSpacing = (-0.03).em)
+private val Body = TextStyle(color = Light, fontFamily = InstrumentSans, fontSize = 18.sp, lineHeight = 24.sp)
+private val Note = TextStyle(color = Low, fontFamily = InstrumentSans, fontSize = 15.sp, lineHeight = 22.sp)
+private val Border = Color(0xFF413930)
+private val Rule = Color(0xFF332A22)
+private val Track = Color(0xFF2A241F)
+private val Knob = Color(0xFF8A7D6F)
+private val Chosen = Color(0xFFEDBF88)
+private val ChosenInk = Color(0xFF1A120A)
