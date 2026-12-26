@@ -8,6 +8,7 @@ import com.android.resources.ScreenOrientation
 import com.sh1vvy.companion.face.FacePose
 import com.sh1vvy.companion.face.poseAt
 import com.sh1vvy.companion.face.talking
+import com.sh1vvy.companion.standby.Listening
 import com.sh1vvy.companion.standby.StandbyLayout
 import com.sh1vvy.companion.standby.lightAngleAt
 import org.junit.Rule
@@ -23,9 +24,23 @@ class StandbyPictures {
 
     @get:Rule val paparazzi = Paparazzi(deviceConfig = onePlus7, theme = "android:Theme.Material.NoActionBar")
 
-    private fun draw(name: String, time: String, line: String, at: LocalTime, pose: FacePose, ink: Float, drift: Offset = Offset.Zero, lineInk: Float = ink) =
+    private fun draw(name: String, time: String, line: String, at: LocalTime, pose: FacePose, ink: Float, drift: Offset = Offset.Zero, lineInk: Float = ink, listening: Listening? = null) =
         paparazzi.snapshot(name) {
-            StandbyLayout(time, line, "", lightAngleAt(at), { pose }, { drift }, { ink }, lineInk = { lineInk })
+            StandbyLayout(time, line, "", lightAngleAt(at), { pose }, { drift }, { ink }, lineInk = { lineInk }, listening = listening)
+        }
+
+    /** A couple of seconds of someone talking, stopped mid-word with characters in flight. */
+    private fun heard(width: Float, height: Float, night: Float = 0f, seconds: Float = 1.55f, voice: (Double) -> Float = ListeningTest::speech) =
+        Listening().apply {
+            on = true
+            this.night = night
+            dim = 1f - 0.65f * night
+            var t = 0f
+            while (t < seconds) {
+                this.voice = voice(time)
+                advance(1f / 60, width, height, 2.625f)
+                t += 1f / 60
+            }
         }
 
     @Test fun afternoon() = draw("afternoon", "16:40", "Alarm at 05:00", LocalTime.of(16, 40), FacePose(), 0.82f, Offset(-1f, -1f))
@@ -63,6 +78,37 @@ class StandbyPictures {
     @Test fun speakingAtNight() = draw("speakingAtNight", "2:16", "Speaking", LocalTime.of(2, 16), poseAt(5.2, wake = 1f, sleep = 1f).during(speaking = 1f, voice = 0.4f), 0.6f, lineInk = 0.85f)
 
     @Test fun listeningAtNight() = draw("listeningAtNight", "2:16", "I’m listening", LocalTime.of(2, 16), poseAt(5.2, wake = 1f, sleep = 1f).during(listening = 1f), 0.6f, lineInk = 0.85f)
+
+    @Test fun hearing() = draw(
+        "hearing", "8:42", "I’m listening", LocalTime.of(20, 42), FacePose(wake = 1f).during(listening = 1f), 0.6f,
+        lineInk = 0.85f, listening = heard(1080f, 2340f),
+    )
+
+    @Test fun hearingQuiet() = draw(
+        "hearingQuiet", "8:42", "I’m listening. Tap my face to end", LocalTime.of(20, 42), FacePose(wake = 1f).during(listening = 1f), 0.6f,
+        lineInk = 0.85f, listening = heard(1080f, 2340f, seconds = 1.5f) { 0f },
+    )
+
+    @Test fun hearingAtNight() = draw(
+        "hearingAtNight", "2:16", "I’m listening", LocalTime.of(2, 16), poseAt(5.2, wake = 1f, sleep = 1f).during(listening = 1f), 0.6f,
+        lineInk = 0.85f, listening = heard(1080f, 2340f, night = 1f),
+    )
+
+    // The furthest the drift goes: the dots slide, the hill stays on the edge.
+    @Test fun hearingCorner() = draw(
+        "hearingCorner", "8:42", "I’m listening", LocalTime.of(20, 42), FacePose(wake = 1f).during(listening = 1f), 0.6f,
+        Offset(1f, 1f), lineInk = 0.85f, listening = heard(1080f, 2340f),
+    )
+
+    @Test fun dockedHearing() {
+        paparazzi.unsafeUpdateConfig(
+            onePlus7.copy(screenWidth = 2340, screenHeight = 1080, orientation = ScreenOrientation.LANDSCAPE),
+        )
+        draw(
+            "dockedHearing", "4:05", "I’m listening", LocalTime.of(16, 5), FacePose(wake = 1f).during(listening = 1f), 0.6f,
+            lineInk = 0.85f, listening = heard(2340f, 1080f),
+        )
+    }
 
     @Test fun blocked() = draw("blocked", "20:08", "Allow the microphone in App info", LocalTime.of(20, 8), FacePose(wake = 1f), 1f)
 
