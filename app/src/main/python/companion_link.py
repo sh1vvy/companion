@@ -32,6 +32,11 @@ time and one line of text. Its owner sleeps from 10:30pm to 5am, when it stays d
 `device.health` returns its battery level and whether it is charging.
 To call the owner on Companion, invoke `call.ring` once with {}. It returns ringing or busy.
 Ringing lasts up to 30 seconds. Only if the owner answers will the phone start a voice call.
+Use `cards.show` with {"text":"Time for a stretch","title":"Today"} for one short public message.
+Text is required (1–160 characters), title optional (1–40). Use printable single lines only.
+Never include secrets, codes, private details or transcripts. Anyone nearby can see the screen.
+A new card replaces the previous one and expires after 30 seconds. Acceptance doesn't guarantee visibility.
+Use `cards.clear` with {} to dismiss it. No card, calendar, alarm, reminder or playback data is returned.
 There is no shell or file access.
 """
 
@@ -127,7 +132,14 @@ class PhoneStatus:
     """What Muse may ask of this phone. The SDK's own executor also offers a shell and file access; this
     deliberately doesn't."""
 
-    SPECS = {"device.health": {
+    SPECS = {"cards.show": {
+        "description": "Offer one public message for 30 seconds. Never include secrets or transcripts.",
+        "required": {"text": {"type": "string", "description": "One printable line, 1–160 characters."}},
+        "optional": {"title": {"type": "string", "description": "One printable line, 1–40 characters."}},
+    }, "cards.clear": {
+        "description": "Dismiss the current Muse card.",
+        "required": {}, "optional": {},
+    }, "device.health": {
         "description": "The companion phone's battery level and whether it is charging.",
         "required": {}, "optional": {},
     }, "call.ring": {
@@ -143,13 +155,27 @@ class PhoneStatus:
 
     def run(self, command, params, timeout_ms=None):
         # LinkSession checks the pairing owner before dispatch on the standby connection.
+        if command in ("cards.show", "cards.clear"):
+            try:
+                if command == "cards.clear" and params == {}:
+                    self._events.clearCard()
+                elif (command == "cards.show" and isinstance(params, dict)
+                      and set(params) in ({"text"}, {"text", "title"})
+                      and all(isinstance(v, str) and v.strip() and v.isprintable()
+                              and len(v) <= (40 if k == "title" else 160) for k, v in params.items())):
+                    self._events.showCard(params.get("title", ""), params["text"])
+                else:
+                    return {"ok": False, "error": "invalid card parameters"}
+            except Exception:
+                return {"ok": False, "error": "card unavailable"}
+            return {"ok": True, "payload": {"accepted": True}}
         if command == "call.ring":
             if params != {}:
                 return {"ok": False, "error": "call.ring takes no parameters"}
             status = "ringing" if self._events.ring() else "busy"
             return {"ok": True, "payload": {"status": status}}
         if command != "device.health":
-            return {"ok": False, "error": f"unsupported command: {command}"}
+            return {"ok": False, "error": "unsupported command"}
         return {"ok": True, "payload": json.loads(str(self._events.health()))}
 
 

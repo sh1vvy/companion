@@ -1,0 +1,128 @@
+package com.sh1vvy.companion.cards
+
+import android.Manifest
+import android.app.AlarmManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.AudioManager
+import android.provider.AlarmClock
+import android.provider.CalendarContract.Instances
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import java.time.*
+
+data class Push(val title: String, val text: String)
+
+object Cards {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val current = MutableStateFlow<Push?>(null)
+    val pushed = current.asStateFlow()
+    private var expiry: Job? = null
+
+    @Synchronized fun show(card: Push) {
+        clear()
+        current.value = card
+        expiry = scope.launch {
+            delay(30_000)
+            synchronized(this@Cards) {
+                if (current.value === card) current.value = null
+            }
+        }
+    }
+
+    @Synchronized fun clear() {
+        expiry?.cancel()
+        current.value = null
+    }
+}
+
+data class AgendaItem(val title: String, val start: Instant, val allDay: Boolean)
+data class Reminder(val text: String, val due: Instant)
+data class CardData(
+    val today: LocalDate,
+    val events: List<AgendaItem>?,
+    val weather: Weather?,
+    val nextAlarm: ZonedDateTime?,
+    val musicActive: Boolean,
+    val reminders: List<Reminder>,
+    val pushed: Push? = null,
+)
+
+private val changes = MutableStateFlow(0L)
+private val Context.store get() = getSharedPreferences("reminders", Context.MODE_PRIVATE)
+private val Reminder.key get() = "${due.toEpochMilli()}|$text"
+
+fun Context.saveReminder(item: Reminder): Boolean {
+    require(item.text.isNotBlank() && item.text.length <= 160)
+    return store.edit().putBoolean(item.key, true).commit().also { changes.update { it + 1 } }
+}
+
+fun Context.removeReminder(item: Reminder): Boolean =
+    store.edit().remove(item.key).commit().also { changes.update { it + 1 } }
+
+internal fun todayReminders(keys: Set<String>, now: ZonedDateTime) = keys.mapNotNull { key ->
+    val due = key.substringBefore('|').toLongOrNull()?.let(Instant::ofEpochMilli) ?: return@mapNotNull null
+    if (due < now.toLocalDate().plusDays(1).atStartOfDay(now.zone).toInstant()) {
+        Reminder(key.substringAfter('|'), due)
+    } else null
+}.sortedBy { it.due }
+
+private fun Context.agenda(now: ZonedDateTime): List<AgendaItem>? {
+    if (checkSelfPermission(Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED) return null
+    val day = now.toLocalDate()
+    val start = day.atStartOfDay(now.zone).toInstant()
+    val end = day.plusDays(1).atStartOfDay(now.zone).toInstant()
+    // Calendar stores all-day boundaries at UTC midnight.
+    val utc = day.atStartOfDay(ZoneOffset.UTC).toInstant()
+    val tomorrow = utc.plusSeconds(86400)
+    return runCatching {
+        Instances.query(contentResolver, arrayOf(Instances.TITLE, Instances.BEGIN, Instances.END, Instances.ALL_DAY),
+            minOf(start, utc).toEpochMilli(), maxOf(end, tomorrow).toEpochMilli())?.use { rows ->
+            buildList {
+                while (rows.moveToNext() && size < 32) {
+                    val begin = Instant.ofEpochMilli(rows.getLong(1))
+                    val finish = Instant.ofEpochMilli(rows.getLong(2))
+                    val allDay = rows.getInt(3) != 0
+                    val from = if (allDay) utc else start
+                    val until = if (allDay) tomorrow else end
+                    if (begin < until && (begin >= from || finish > from)) {
+                        add(AgendaItem(rows.getString(0).orEmpty(), begin, allDay))
+                    }
+                }
+            }
+        }
+    }.getOrNull()
+}
+
+private fun Context.clock(intent: Intent) = runCatching {
+    startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+}.isSuccess
+
+fun Context.listAlarms() = clock(Intent(AlarmClock.ACTION_SHOW_ALARMS))
+
+fun Context.setAlarm(time: LocalTime) = clock(Intent(AlarmClock.ACTION_SET_ALARM)
+    .putExtra(AlarmClock.EXTRA_HOUR, time.hour)
+    .putExtra(AlarmClock.EXTRA_MINUTES, time.minute))
+
+private fun ticks(interval: Long) = flow {
+    while (true) {
+        emit(Unit)
+        delay(interval)
+    }
+}
+
+fun Context.cardData(city: City): Flow<CardData> {
+    val local = combine(ticks(60_000), changes) { _, _ ->
+        val now = ZonedDateTime.now()
+        val alarm = getSystemService(AlarmManager::class.java)?.nextAlarmClock
+        CardData(now.toLocalDate(), agenda(now), null,
+            alarm?.let { Instant.ofEpochMilli(it.triggerTime).atZone(now.zone) },
+            false, todayReminders(store.all.keys, now))
+    }
+    val audio = ticks(5_000).map { getSystemService(AudioManager::class.java)?.isMusicActive == true }
+    val forecast = ticks(900_000).map { weather(city) }.onStart { emit(null) }
+    return combine(local, audio, forecast, Cards.pushed) { data, active, current, push ->
+        data.copy(musicActive = active, weather = current, pushed = push)
+    }.distinctUntilChanged().flowOn(Dispatchers.IO)
+}
