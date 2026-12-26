@@ -1,0 +1,38 @@
+<resources>
+    <string name="app_name">Companion</string>
+    <string name="alarm_at">Alarm at %1$s</string>
+    <string name="battery_low">%1$d%% left, plug me in</string>
+    <string name="face_resting">Your companion, resting</string>
+    <string name="face_awake">Your companion, awake</string>
+    <string name="face_asleep">Your companion, asleep</string>
+    <string name="wake">Wake</string>
+
+    <string name="hold_to_connect">Hold to connect Muse</string>
+    <string name="connect">Connect Muse</string>
+    <string name="key_title">Let’s meet Muse</string>
+    <string name="key_body">I need an SDK key from Meta first. Make one on this phone, copy it, then come back and paste it.</string>
+    <string name="key_open">Get a key</string>
+    <string name="key_paste">Paste my key</string>
+    <string name="key_wrong_title">That isn’t the key</string>
+    <string name="key_wrong_body">It starts with mgst_ and is 48 characters long. Copy the whole thing and try again.</string>
+    <string name="ready_title">Ready when you are</string>
+    <string name="ready_body">Have the Muse app open on your own phone. Muse will be able to see this phone’s battery, and nothing else on it.</string>
+    <string name="ready_start">Start pairing</string>
+    <string name="opening_title">One moment</string>
+    <string name="opening_body">Getting ready to be found.</string>
+    <string name="waiting_body">Choose me in the Muse app, under Settings, Devices, Add Device.\n\nCan’t see me? Turn on Allow community devices, in Developer mode on the same screen.</string>
+    <string name="stop">Stop</string>
+    <string name="paired_title">We’re connected</string>
+    <string name="paired_body">You can put me back on my stand now.</string>
+    <string name="connecting_title">Paired</string>
+    <string name="connecting_body">Finding my way to Muse.</string>
+    <string name="done">Done</string>
+    <string name="again">Try again</string>
+    <string name="failed_title">That didn’t work</string>
+    <string name="failed_offline">I can’t get online. Check the Wi-Fi, and that this phone lets me use it: App info, Mobile data &amp; Wi-Fi, Allow network access.</string>
+    <string name="app_info">App info</string>
+    <string name="failed_bluetooth">Bluetooth is off. Turn it on, then try again.</string>
+    <string name="failed_permission">I need the Nearby devices permission so the Muse app can find me.</string>
+    <string name="failed_timeout">Pairing ended before the Muse app finished.</string>
+    <string name="failed_other">Something went wrong while pairing: %1$s</string>
+</resources>

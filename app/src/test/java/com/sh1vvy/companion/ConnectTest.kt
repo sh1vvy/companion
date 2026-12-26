@@ -1,0 +1,55 @@
+package com.sh1vvy.companion
+
+import app.cash.paparazzi.DeviceConfig
+import app.cash.paparazzi.Paparazzi
+import com.android.resources.Density
+import com.android.resources.ScreenOrientation
+import com.sh1vvy.companion.face.poseAt
+import com.sh1vvy.companion.muse.ConnectLayout
+import com.sh1vvy.companion.muse.Pairing
+import com.sh1vvy.companion.muse.isSdkKey
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+class ConnectTest {
+    @Test fun `only a whole key is accepted`() {
+        val shape = "mgst_" + "x".repeat(42) + "A"
+        assertTrue(isSdkKey(shape))
+        assertTrue(isSdkKey("  $shape\n"))
+        assertFalse(isSdkKey(""))
+        assertFalse(isSdkKey(shape.dropLast(1)))
+        assertFalse(isSdkKey(shape + "A"))
+        assertFalse(isSdkKey("my key is $shape"))
+    }
+}
+
+class ConnectPictures {
+    private val onePlus7 = DeviceConfig(
+        screenWidth = 1080, screenHeight = 2340, xdpi = 402, ydpi = 402, density = Density(420), softButtons = false,
+    )
+
+    @get:Rule val paparazzi = Paparazzi(
+        deviceConfig = onePlus7,
+        theme = "android:Theme.Material.NoActionBar",
+    )
+
+    private fun draw(name: String, pairing: Pairing, connected: Boolean = false) =
+        paparazzi.snapshot(name) { ConnectLayout(pairing, connected, { poseAt(5.2, wake = 0.8f, sleep = 0f) }) }
+
+    @Test fun key() = draw("key", Pairing.NeedsKey)
+    @Test fun ready() = draw("ready", Pairing.Ready)
+    @Test fun waiting() = draw("waiting", Pairing.Waiting("MuseGadget7A3F2C"))
+    @Test fun connected() = draw("connected", Pairing.Paired, connected = true)
+    @Test fun offline() = draw("offline", Pairing.Failed(Pairing.Why.Offline))
+    @Test fun failed() = draw("failed", Pairing.Failed(Pairing.Why.BluetoothOff))
+
+    // The longest step, on its side: the button has to stay in reach.
+    @Test fun waitingDocked() {
+        paparazzi.unsafeUpdateConfig(
+            onePlus7.copy(screenWidth = 2340, screenHeight = 1080, orientation = ScreenOrientation.LANDSCAPE),
+        )
+        draw("waitingDocked", Pairing.Waiting("MuseGadget7A3F2C"))
+    }
+}

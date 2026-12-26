@@ -1,0 +1,66 @@
+package com.sh1vvy.companion.standby
+
+import java.time.Duration
+import java.time.LocalTime
+import java.time.ZonedDateTime
+import kotlin.math.PI
+import kotlin.math.log10
+import kotlin.math.sin
+
+/** What the phone knows right now. Nothing here is made up: a missing alarm stays missing. */
+data class Moment(
+    val now: ZonedDateTime,
+    val nextAlarm: ZonedDateTime? = null,
+    val batteryPercent: Int? = null,
+    val charging: Boolean = false,
+)
+
+/** The single line under the clock. */
+sealed interface Glance {
+    data class LowBattery(val percent: Int) : Glance
+    data class Alarm(val at: ZonedDateTime) : Glance
+    data object Date : Glance
+}
+
+/** One thing at a time: a dying battery, then an alarm that's close, then the date. */
+fun glanceFor(moment: Moment): Glance {
+    val battery = moment.batteryPercent
+    if (battery != null && battery <= LOW_BATTERY && !moment.charging) return Glance.LowBattery(battery)
+    val alarm = moment.nextAlarm
+    if (alarm != null && alarm.isAfter(moment.now) && Duration.between(moment.now, alarm) <= ALARM_SOON) {
+        return Glance.Alarm(alarm)
+    }
+    return Glance.Date
+}
+
+private val SleepFrom: LocalTime = LocalTime.of(22, 30)
+private val SleepUntil: LocalTime = LocalTime.of(5, 0)
+
+/** Wind-down at 10:30pm, up at 5am. */
+fun isNight(time: LocalTime): Boolean = time >= SleepFrom || time < SleepUntil
+
+/**
+ * Where everything sits this minute, -1 to 1 on each axis. The two periods share no common factor,
+ * so the path takes about 55 hours to repeat and no edge rests in one place.
+ */
+fun driftAt(epochMinute: Long): Pair<Float, Float> = Pair(
+    sin(2 * PI * (epochMinute % 47) / 47).toFloat(),
+    sin(2 * PI * (epochMinute % 71) / 71).toFloat(),
+)
+
+/** The light comes from the left at 6am, above at noon and the right at 6pm, then swings back overnight. */
+fun lightAngleAt(time: LocalTime): Float {
+    val day = time.toSecondOfDay() / 86_400.0
+    return (-PI / 2 - Math.toRadians(58.0) * sin(2 * PI * day)).toFloat()
+}
+
+/** Screen brightness (0 to 1) for a room this bright. Eyes and light sensors are both logarithmic. */
+fun brightnessFor(lux: Float, night: Boolean, awake: Boolean): Float {
+    val room = (log10(lux.coerceAtLeast(0f) + 1f) / 4f).coerceIn(0f, 1f)
+    val base = 0.02f + 0.68f * room * room
+    val resting = if (night) base.coerceAtMost(0.06f) else base
+    return if (awake) (resting + if (night) 0.06f else 0.18f).coerceAtMost(1f) else resting
+}
+
+private const val LOW_BATTERY = 15
+private val ALARM_SOON: Duration = Duration.ofHours(12)

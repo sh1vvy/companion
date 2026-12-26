@@ -1,0 +1,160 @@
+package com.sh1vvy.companion.muse
+
+import android.content.Context
+import android.util.Log
+import androidx.annotation.Keep
+import com.chaquo.python.PyObject
+import com.chaquo.python.Python
+import com.chaquo.python.android.AndroidPlatform
+import com.sh1vvy.companion.R
+import com.sh1vvy.companion.standby.readMoment
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import org.json.JSONObject
+import java.io.File
+import java.util.concurrent.Executors
+
+enum class Link { Unpaired, Connecting, Connected }
+
+/** Where pairing has got to. */
+sealed interface Pairing {
+    data object NeedsKey : Pairing
+    data object WrongKey : Pairing
+    data object Ready : Pairing
+    data object Opening : Pairing
+    data class Waiting(val name: String) : Pairing
+    data object Paired : Pairing
+    data class Failed(val why: Why, val detail: String = "") : Pairing
+
+    enum class Why { Offline, BluetoothOff, NoPermission, TimedOut, Other }
+}
+
+/** An SDK token as gadgets.muse.ai issues them. The same check as Meta's SDK. */
+fun isSdkKey(text: String): Boolean = SdkKey.matches(text.trim())
+private val SdkKey = Regex("mgst_[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]")
+
+/** This phone's connection to Muse. Python, and everything that waits, stays off the main thread. */
+class Muse private constructor(private val context: Context) {
+    private val state = File(context.filesDir, "musegadget")
+    private val key = File(state, "sdk_token")
+    private val paired get() = File(state, "pairing.json").isFile
+
+    private val pairWorker = Executors.newSingleThreadExecutor { Thread(it, "muse-pair") }
+    private val linkWorker = Executors.newSingleThreadExecutor { Thread(it, "muse-link") }
+    private val stopper = Executors.newSingleThreadExecutor { Thread(it, "muse-stop") }
+    @Volatile private var wanted = false
+    @Volatile private var cancelled = false
+
+    private val _link = MutableStateFlow(if (paired) Link.Connecting else Link.Unpaired)
+    val link: StateFlow<Link> = _link
+
+    private val _pairing = MutableStateFlow(start())
+    val pairing: StateFlow<Pairing> = _pairing
+
+    init {
+        // In case the app stopped halfway through pairing last time.
+        stopper.execute { MuseRadio.returnName(context) }
+    }
+
+    private fun start(): Pairing = when {
+        paired -> Pairing.Paired
+        key.isFile -> Pairing.Ready
+        else -> Pairing.NeedsKey
+    }
+
+    /** Keeps the key in the app's private files. It's never shown, logged or backed up. */
+    fun saveKey(text: String): Boolean {
+        val good = isSdkKey(text)
+        if (good) {
+            state.mkdirs()
+            key.writeText(text.trim())
+        }
+        _pairing.value = if (good) Pairing.Ready else Pairing.WrongKey
+        return good
+    }
+
+    fun fail(why: Pairing.Why) { _pairing.value = Pairing.Failed(why) }
+
+    /** Needs the Bluetooth permissions. Ends in [Pairing.Paired] or [Pairing.Failed]. */
+    fun pair() {
+        if (_pairing.value == Pairing.Opening || _pairing.value is Pairing.Waiting) return
+        cancelled = false
+        _pairing.value = Pairing.Opening
+        pairWorker.execute {
+            val end = runCatching {
+                python().callAttr("pair", context.filesDir.path, MuseRadio(context), PairEvents()).toString()
+            }.getOrElse { Log.w(TAG, "pairing failed", it); "error:${it.javaClass.simpleName}" }
+            _pairing.value = when {
+                end == "paired" -> Pairing.Paired
+                cancelled -> start()
+                end == "offline" -> Pairing.Failed(Pairing.Why.Offline)
+                end == "window_closed" -> Pairing.Failed(Pairing.Why.TimedOut)
+                end == "invalid_sdk_token" -> Pairing.WrongKey
+                end == "bluetooth:${MuseRadio.OFF}" -> Pairing.Failed(Pairing.Why.BluetoothOff)
+                else -> Pairing.Failed(Pairing.Why.Other, end.substringAfter(':'))
+            }
+            if (end == "paired") {
+                _link.value = Link.Connecting
+                connect()
+            }
+        }
+    }
+
+    fun cancelPairing() {
+        cancelled = true
+        stopper.execute { if (Python.isStarted()) python().callAttr("cancel_pairing") }
+    }
+
+    /** Leaves the last result behind, for the next time the screen opens. */
+    fun reset() {
+        if (_pairing.value != Pairing.Opening && _pairing.value !is Pairing.Waiting) _pairing.value = start()
+    }
+
+    /** Connects if this phone is paired, and stays connected until [disconnect]. */
+    fun connect() {
+        wanted = true
+        linkWorker.execute {
+            if (!wanted || !paired) return@execute
+            _link.value = Link.Connecting
+            val end = runCatching {
+                python().callAttr("connect", context.filesDir.path, context.getString(R.string.app_name), LinkEvents())
+                    .toString()
+            }.getOrElse { Log.w(TAG, "connection stopped", it); "error" }
+            _link.value = if (paired) Link.Connecting else Link.Unpaired
+            if (end == "unpaired") _pairing.value = start()
+        }
+    }
+
+    fun disconnect() {
+        wanted = false
+        stopper.execute { if (!wanted && Python.isStarted()) python().callAttr("disconnect") }
+    }
+
+    private fun python(): PyObject {
+        synchronized(Python::class.java) {
+            if (!Python.isStarted()) Python.start(AndroidPlatform(context))
+        }
+        return Python.getInstance().getModule("companion_link")
+    }
+
+    /** Called from Python by name. */
+    @Keep inner class PairEvents {
+        fun onOpen(name: String) { if (!cancelled) _pairing.value = Pairing.Waiting(name) else cancelPairing() }
+    }
+
+    @Keep inner class LinkEvents {
+        fun wanted(): Boolean = wanted
+        fun onLink(to: String) { _link.value = if (to == "connected") Link.Connected else Link.Connecting }
+        fun health(): String {
+            val now = context.readMoment()
+            return JSONObject().put("battery_percent", now.batteryPercent).put("charging", now.charging).toString()
+        }
+    }
+
+    companion object {
+        private const val TAG = "Muse"
+        @Volatile private var only: Muse? = null
+        fun get(context: Context): Muse =
+            only ?: synchronized(this) { only ?: Muse(context.applicationContext).also { only = it } }
+    }
+}

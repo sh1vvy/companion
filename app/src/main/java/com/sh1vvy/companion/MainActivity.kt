@@ -1,0 +1,60 @@
+package com.sh1vvy.companion
+
+import android.os.Build
+import android.os.Bundle
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import com.sh1vvy.companion.muse.Muse
+import com.sh1vvy.companion.muse.ConnectScreen
+import com.sh1vvy.companion.standby.StandbyScreen
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        enableEdgeToEdge(bars, bars)
+        super.onCreate(savedInstanceState)
+        // Standby is the whole point: the phone never sleeps while this is in front, plugged in or not.
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        val muse = Muse.get(this)
+        setContent {
+            var connecting by rememberSaveable { mutableStateOf(false) }
+            if (connecting) ConnectScreen(muse) { connecting = false }
+            else StandbyScreen(muse) { connecting = true }
+        }
+    }
+
+    // This screen is always in front, so being connected while it shows is being connected all day.
+    override fun onStart() {
+        super.onStart()
+        Muse.get(this).connect()
+    }
+
+    override fun onStop() {
+        Muse.get(this).disconnect()
+        super.onStop()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Status icons are bright and never move: the first thing that would burn in.
+        if (hasFocus) WindowCompat.getInsetsController(window, window.decorView).apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+}
