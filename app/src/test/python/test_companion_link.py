@@ -145,6 +145,10 @@ class FakeStream:
         if check:
             check()
         event = json.loads(data)
+        if event["type"] == "response.cancel":
+            self.muse.cancelled.append(event["response_id"])
+        if event["type"] == "input_audio_buffer.append":
+            self.muse.on_input(base64.b64decode(event["audio"]))
         if event["type"] == "hatch.voice.call.start":
             self.muse.call_id = event["call_id"]
 
@@ -164,6 +168,8 @@ class FakeMuse:
     """Stands in for LinkSession; the SDK's own VoiceCall runs on top of it."""
 
     def __init__(self, script=(), status=200, stays=False):
+        self.cancelled = []
+        self.on_input = lambda pcm: None
         self.script, self.status, self.stays, self.ended = script, status, stays, 0
 
     def __call__(self, **options):
@@ -255,6 +261,58 @@ class TalkTest(unittest.TestCase):
         self.assertEqual(muse.ended, 1)
         self.assertFalse(muse.options["register_device"])
         self.assertFalse(muse.options["run_command"]("system.run", {})["ok"])
+
+    def test_barge_in_cancels_fences_late_audio_and_keeps_onset(self):
+        def delta(provider, pcm):
+            return {"type": "continuous_audio_video.delta", "response_id": provider,
+                    "audio_delta": {"audio_frames": base64.b64encode(pcm).decode()}}
+
+        old, onset, reply = (struct.pack("<h", n) * 960 for n in (1200, 1800, 2400))
+
+        class CuttingIn(FakeAudio):
+            cut = False
+            flushed = False
+            sent_onset = False
+
+            def read(self):
+                if self.heard and not self.cut:
+                    self.cut = True
+                    return b""
+                if self.cut and not self.flushed:
+                    raise AssertionError("speech before flush")
+                frame = super().read()
+                if self.cut and frame is not None and not self.sent_onset:
+                    self.sent_onset = True
+                    return onset
+                return frame
+
+            def flush(self):
+                self.flushed = True
+                return 0
+
+            def queuedBytes(self):
+                # Keep the rest of the long reply in the SDK queue.
+                return self.queueBytes() if self.heard and not self.flushed else 0
+
+            def outputLatency(self): return 0.3
+
+        muse = FakeMuse([
+            {"type": "response.created", "response": {"id": "r1"}},
+            delta("old", old * 10),
+            delta("old", old),
+            {"type": "input_audio_buffer.speech_started", "item_id": "i2"},
+            {"type": "hatch.voice.turn_started", "item_id": "i2", "submission_message_id": "m2"},
+            delta("old", old),
+            delta("new", reply),
+        ])
+        received = []
+        muse.on_input = lambda pcm: received.append(pcm == onset) if muse.cancelled else None
+        end, seen, audio = self.talk(muse, CuttingIn())
+        self.assertEqual(end, "ended")
+        self.assertEqual(muse.cancelled, ["r1"])
+        self.assertTrue(received and received[0])
+        self.assertTrue(audio.heard == old + reply)
+        self.assertEqual(seen[:3], ["ready", "thinking", "done"])
 
     def test_hanging_up_tells_muse(self):
         muse = FakeMuse(stays=True)

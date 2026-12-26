@@ -9,6 +9,7 @@ import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
 import android.os.Process
 import android.util.Log
 import androidx.annotation.Keep
@@ -31,6 +32,10 @@ class CallAudio(private val context: Context, private val onSpeaking: (Boolean) 
     private var opened = false
     private val captured = ArrayDeque<ByteArray>()
     private val queue = PlayQueue()
+    private val detector = BargeIn()
+    private var cutPending = false
+    private var flushTrack = false
+    private var aec: AcousticEchoCanceler? = null
     private var record: AudioRecord? = null
     private var track: AudioTrack? = null
     private var focus: AudioFocusRequest? = null
@@ -55,6 +60,16 @@ class CallAudio(private val context: Context, private val onSpeaking: (Boolean) 
             synchronized(guard) { if (closed) { mic.release(); return true } else record = mic }
             val out = openSpeaker()
             synchronized(guard) { if (closed) { out.release(); return true } else track = out }
+            // Also attach to an already running wake recorder. Some ROMs advertise an
+            // effect but refuse creation or enabling. The software check always runs.
+            val effect = runCatching {
+                if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(mic.audioSessionId) else null
+            }.getOrNull()
+            synchronized(guard) {
+                if (closed) { effect?.release(); return true }
+                aec = effect
+                runCatching { effect?.setEnabled(true) }
+            }
             requestFocus()
             if (listening == null) mic.startRecording()
             out.play()
@@ -71,8 +86,17 @@ class CallAudio(private val context: Context, private val onSpeaking: (Boolean) 
 
     fun isOpen(): Boolean = synchronized(guard) { opened && !closed }
 
-    /** The next captured frame, or null if there isn't one yet. */
+    /** The next frame, empty for a local interruption, or null if there is no frame yet. */
     fun read(): ByteArray? = synchronized(guard) {
+        // Empty PCM is a control marker. Fence stale writes until Python takes it,
+        // then the SDK flushes synchronously before its first cancellation await.
+        if (cutPending) {
+            cutPending = false
+            // SDK cancellation can wait one second on the wire. Keep the onset
+            // during that wait, then let the SDK catch up as for a wake call.
+            captureLimit = maxOf(captureLimit, CAPTURE_FRAMES + RATE * 2 / FRAME_BYTES)
+            return ByteArray(0)
+        }
         if (captured.size <= CAPTURE_FRAMES) captureLimit = CAPTURE_FRAMES
         captured.removeFirstOrNull()
     }
@@ -80,9 +104,13 @@ class CallAudio(private val context: Context, private val onSpeaking: (Boolean) 
     fun clearCapture() = synchronized(guard) { captured.clear() }
 
     /** False when it's closed, or fuller than [queueBytes]. */
-    fun write(pcm: ByteArray): Boolean = synchronized(guard) { !closed && queue.add(pcm) }
+    fun write(pcm: ByteArray): Boolean = synchronized(guard) { !closed && (cutPending || queue.add(pcm)) }
     fun queuedBytes(): Int = synchronized(guard) { queue.bytes }
-    fun flush(): Int = synchronized(guard) { queue.clear() }
+    fun flush(): Int = synchronized(guard) {
+        flushTrack = true
+        detector.flushed()
+        queue.clear()
+    }
     fun queueBytes(): Int = PlayQueue.ROOM
 
     /** Seconds from leaving the queue to being heard, and from being said to reaching [read]. */
@@ -98,6 +126,9 @@ class CallAudio(private val context: Context, private val onSpeaking: (Boolean) 
             if (closed) return
             closed = true
             threads = opened
+            cutPending = false
+            runCatching { aec?.release() }
+            aec = null
             captured.clear()
             queue.clear()
             mic = record; record = null
@@ -123,12 +154,19 @@ class CallAudio(private val context: Context, private val onSpeaking: (Boolean) 
                     if (n <= 0) return
                     filled += n
                 }
-                if (!speaking) level = loudness(rms(frame))
+                val loud = rms(frame)
+                if (!speaking) level = loudness(loud)
                 synchronized(guard) {
                     if (closed) return
-                    // Behind by more than this, the oldest sound is the least use.
-                    if (captured.size >= captureLimit) captured.removeFirst()
-                    captured.addLast(frame)
+                    val cut = detector.input(frame, loud, speaking) { pcm ->
+                        if (captured.size >= captureLimit) captured.removeFirst()
+                        captured.addLast(pcm)
+                    }
+                    if (cut) {
+                        cutPending = true
+                        queue.clear()
+                        flushTrack = true
+                    }
                 }
             }
         } finally {
@@ -143,16 +181,34 @@ class CallAudio(private val context: Context, private val onSpeaking: (Boolean) 
         var quietBytes = 0
         try {
             while (isOpen()) {
-                val sound = synchronized(guard) { queue.next(FRAME_BYTES / 2) }
-                val loud = sound?.let(::rms) ?: 0f
-                quietBytes = if (loud >= AUDIBLE) 0 else quietBytes + (sound ?: silence).size
-                val now = if (loud >= AUDIBLE) true else speaking && (queuedBytes() > 0 || quietBytes < PAUSE_BYTES)
-                if (now != speaking) {
+                // Only this thread touches the running track. A cut waits at most the
+                // current short write, then discards even the audio buffered by Android.
+                val reset: Boolean
+                val sound: ByteArray
+                val loud: Float
+                val now: Boolean
+                val changed: Boolean
+                synchronized(guard) {
+                    if (closed) return
+                    reset = flushTrack
+                    flushTrack = false
+                    sound = queue.next(FRAME_BYTES / 2) ?: silence
+                    loud = if (sound === silence) 0f else rms(sound)
+                    quietBytes = if (loud >= AUDIBLE) 0 else quietBytes + sound.size
+                    now = loud >= AUDIBLE || (!reset && speaking && (queue.bytes > 0 || quietBytes < PAUSE_BYTES))
+                    changed = now != speaking
                     speaking = now
-                    onSpeaking(now)
+                    detector.output(sound, loud)
                 }
+                if (reset) {
+                    out.pause()
+                    out.flush()
+                    if (!isOpen()) return
+                    out.play()
+                }
+                if (changed) onSpeaking(now)
                 if (now) level = loudness(loud)
-                if (out.write(sound ?: silence, 0, (sound ?: silence).size) < 0) return
+                if (out.write(sound, 0, sound.size) < 0) return
             }
         } finally {
             close()

@@ -229,7 +229,8 @@ class PhoneAudio:
     """Kotlin's CallAudio as the SDK's VoiceCall expects it: the microphone to read and the speaker to
     write, both PCM16LE mono at 24 kHz in frames of up to 40 ms."""
 
-    def __init__(self, audio, wake=False):
+    def __init__(self, audio, wake=False, interrupt=None):
+        self._interrupt = interrupt
         self._wake = wake
         self._audio = audio
         self.queue_bytes = int(audio.queueBytes())
@@ -251,6 +252,10 @@ class PhoneAudio:
             frame = self._audio.read()
             if frame is None:
                 await asyncio.sleep(0.01)
+            elif len(frame) == 0:
+                # CallAudio has already stopped the track. Fence the SDK's queued
+                # and in-flight reply before sending the preserved speech onset.
+                await self._interrupt()
             else:
                 yield bytes(frame)
         raise _AudioStopped("microphone stopped")
@@ -270,6 +275,12 @@ class _Thinking:
     def __init__(self, events):
         self._events = events
         self._working = self._responding = self._told = False
+
+    def interrupted(self):
+        self._working = self._responding = False
+        if self._told:
+            self._told = False
+            self._events.onThinking(False)
 
     def __call__(self, event):
         from musegadget.voice_call import ResponseDone, ResponseStarted, Working
@@ -327,16 +338,23 @@ async def _talk(audio, events, wake=False):
     try:
         await session.wait_transport_ready(TRANSPORT_READY_TIMEOUT_S)
         check_wanted()
-        call = VoiceCall(session, device_id=node_id, idle_timeout=QUIET_S, overall_timeout=LONGEST_S,
+        thinking = _Thinking(events)
+        # Kotlin gates speaker bleed. SDK half duplex would discard the onset
+        # even after a flush, for both device latencies plus its settle time.
+        call = VoiceCall(session, device_id=node_id, half_duplex=False, idle_timeout=QUIET_S, overall_timeout=LONGEST_S,
                          # No preroll. Count only frames captured after detection.
                          speech_timeout=5.0 if wake else None, speech_after_bytes=0,
-                         on_event=_Thinking(events))
+                         on_event=thinking)
 
         async def announce():
             await call.ready.wait()
             events.onReady()
+        async def interrupt():
+            thinking.interrupted()
+            await call.barge_in()
+
         greeting = asyncio.create_task(announce())
-        phone = PhoneAudio(audio, wake)
+        phone = PhoneAudio(audio, wake, interrupt)
         try:
             return await call.run(phone, phone, realtime_input=True)
         except Exception as exc:
