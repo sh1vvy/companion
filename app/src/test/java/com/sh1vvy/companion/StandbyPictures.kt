@@ -28,6 +28,8 @@ class StandbyPictures {
             StandbyLayout(time, line, "", lightAngleAt(at), { pose }, { drift }, { ink }, lineInk = { lineInk })
         }
 
+    @Test fun afternoon() = draw("afternoon", "16:40", "Alarm at 05:00", LocalTime.of(16, 40), FacePose(), 0.82f, Offset(-1f, -1f))
+
     @Test fun morning() = draw("morning", "7:10", "Sunday, 27 December", LocalTime.of(7, 10), FacePose(gazeX = 0.4f), 0.82f)
 
     @Test fun evening() = draw("evening", "8:42", "Alarm at 5:00 AM", LocalTime.of(20, 42), FacePose(), 0.82f)
