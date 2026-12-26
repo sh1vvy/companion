@@ -3,6 +3,7 @@ package com.sh1vvy.companion.muse
 import android.annotation.SuppressLint
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
@@ -10,6 +11,8 @@ import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.NoiseSuppressor
+import android.os.Build
 import android.os.Process
 import android.util.Log
 import androidx.annotation.Keep
@@ -36,6 +39,8 @@ class CallAudio(private val context: Context, private val onSpeaking: (Boolean) 
     private var cutPending = false
     private var flushTrack = false
     private var aec: AcousticEchoCanceler? = null
+    private var suppressor: NoiseSuppressor? = null
+    private var route: Route? = null
     private var record: AudioRecord? = null
     private var track: AudioTrack? = null
     private var focus: AudioFocusRequest? = null
@@ -62,6 +67,10 @@ class CallAudio(private val context: Context, private val onSpeaking: (Boolean) 
             // A wake passes its running recorder directly to the call. Keep up to ten seconds
             // of post-detection speech while connecting, then go back to the usual small queue.
             if (listening != null) captureLimit = RATE * 2 * 10 / FRAME_BYTES
+            // Before the microphone opens: the echo canceller only gets the speaker's signal as its
+            // reference on the communication route, and some phones pick their input processing then.
+            val held = Route.take(context)
+            synchronized(guard) { if (closed) { held?.restore(); return true } else route = held }
             val mic = listening ?: openMicrophone() ?: return false
             synchronized(guard) { if (closed) { mic.release(); return true } else record = mic }
             val out = openSpeaker()
@@ -71,10 +80,15 @@ class CallAudio(private val context: Context, private val onSpeaking: (Boolean) 
             val effect = runCatching {
                 if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(mic.audioSessionId) else null
             }.getOrNull()
+            val quieter = runCatching {
+                if (NoiseSuppressor.isAvailable()) NoiseSuppressor.create(mic.audioSessionId) else null
+            }.getOrNull()
             synchronized(guard) {
-                if (closed) { effect?.release(); return true }
+                if (closed) { effect?.release(); quieter?.release(); return true }
                 aec = effect
+                suppressor = quieter
                 runCatching { effect?.setEnabled(true) }
+                runCatching { quieter?.setEnabled(true) }
             }
             requestFocus()
             if (listening == null) mic.startRecording()
@@ -114,7 +128,6 @@ class CallAudio(private val context: Context, private val onSpeaking: (Boolean) 
     fun queuedBytes(): Int = synchronized(guard) { queue.bytes }
     fun flush(): Int = synchronized(guard) {
         flushTrack = true
-        detector.flushed()
         queue.clear()
     }
     fun queueBytes(): Int = PlayQueue.ROOM
@@ -128,13 +141,17 @@ class CallAudio(private val context: Context, private val onSpeaking: (Boolean) 
         val out: AudioTrack?
         val request: AudioFocusRequest?
         val threads: Boolean
+        val held: Route?
         synchronized(guard) {
             if (closed) return
             closed = true
             threads = opened
             cutPending = false
             runCatching { aec?.release() }
+            runCatching { suppressor?.release() }
             aec = null
+            suppressor = null
+            held = route; route = null
             captured.clear()
             queue.clear()
             mic = record; record = null
@@ -147,6 +164,7 @@ class CallAudio(private val context: Context, private val onSpeaking: (Boolean) 
         runCatching { out?.pause(); out?.flush() }
         if (!threads) { mic?.release(); out?.release() }
         request?.let { context.getSystemService(AudioManager::class.java)?.abandonAudioFocusRequest(it) }
+        held?.restore()
     }
 
     private fun listen(mic: AudioRecord) {
@@ -186,8 +204,13 @@ class CallAudio(private val context: Context, private val onSpeaking: (Boolean) 
         Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
         val silence = ByteArray(FRAME_BYTES / 4)
         var quietBytes = 0
+        val volume = Volume(context)
+        var writes = 0
+        var gain = 1f
         try {
             while (isOpen()) {
+                // Turning the phone up makes the bleed louder too; the detector scales its estimate.
+                if (writes++ % 25 == 0) gain = volume.gain()
                 // Only this thread touches the running track. A cut waits at most the
                 // current short write, then discards even the audio buffered by Android.
                 val reset: Boolean
@@ -205,7 +228,7 @@ class CallAudio(private val context: Context, private val onSpeaking: (Boolean) 
                     now = loud >= AUDIBLE || (!reset && speaking && (queue.bytes > 0 || quietBytes < PAUSE_BYTES))
                     changed = now != speaking
                     speaking = now
-                    detector.output(sound, loud)
+                    detector.output(sound, loud, gain)
                 }
                 if (reset) {
                     out.pause()
@@ -247,12 +270,82 @@ class CallAudio(private val context: Context, private val onSpeaking: (Boolean) 
         /** Roughly what the phone's own sound hardware adds each way. */
         const val DEVICE_S = 0.08
         /** The SDK's own line between sound and silence. */
-        const val AUDIBLE = 300f
+        const val AUDIBLE = BargeIn.AUDIBLE
         /** A breath between sentences isn't the end of speaking. */
         const val PAUSE_BYTES = RATE * 2 * 6 / 10
         val SILENT_FRAME = ByteArray(FRAME_BYTES)
-        val Speech: AudioAttributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+        // A voice call, not media: Android's echo canceller takes this stream as its reference.
+        val Speech: AudioAttributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
+    }
+}
+
+/** The call volume now, relative to when the call started, as a linear factor. */
+private class Volume(context: Context) {
+    private val manager = context.getSystemService(AudioManager::class.java)
+    private val start = db()
+
+    fun gain(): Float {
+        val now = db()
+        if (start == null || now == null) return 1f
+        return Math.pow(10.0, (now - start) / 20.0).toFloat().coerceIn(0.05f, 20f)
+    }
+
+    private fun db(): Float? {
+        if (manager == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return null
+        return runCatching {
+            val stream = AudioManager.STREAM_VOICE_CALL
+            manager.getStreamVolumeDb(stream, manager.getStreamVolume(stream), AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
+        }.getOrNull()?.takeIf { it.isFinite() }
+    }
+}
+
+/**
+ * The phone in communication mode, on the loudspeaker unless a headset or Bluetooth is in use, for one
+ * call. [restore] puts back what was there before, once.
+ */
+private class Route(private val manager: AudioManager, private val mode: Int, private val speakerWas: Boolean?) {
+    private var restored = false
+
+    fun restore() {
+        synchronized(this) { if (restored) return else restored = true }
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                manager.clearCommunicationDevice()
+            } else if (speakerWas != null) {
+                @Suppress("DEPRECATION")
+                manager.isSpeakerphoneOn = speakerWas
+            }
+            manager.mode = mode
+        }
+    }
+
+    companion object {
+        /** Null if there's no audio manager or it refuses: the call still works, with weaker echo cancelling. */
+        fun take(context: Context): Route? {
+            val manager = context.getSystemService(AudioManager::class.java) ?: return null
+            return runCatching {
+                val before = manager.mode
+                manager.mode = AudioManager.MODE_IN_COMMUNICATION
+                var speakerWas: Boolean? = null
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    // Communication audio defaults to the earpiece. A docked phone talks out loud.
+                    val current = manager.communicationDevice?.type
+                    if (current == null || current == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE) {
+                        manager.availableCommunicationDevices
+                            .firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+                            ?.let { manager.setCommunicationDevice(it) }
+                    }
+                } else {
+                    @Suppress("DEPRECATION")
+                    if (!manager.isWiredHeadsetOn && !manager.isBluetoothScoOn) {
+                        speakerWas = manager.isSpeakerphoneOn
+                        manager.isSpeakerphoneOn = true
+                    }
+                }
+                Route(manager, before, speakerWas)
+            }.getOrNull()
+        }
     }
 }
 
