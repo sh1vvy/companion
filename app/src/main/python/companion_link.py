@@ -211,11 +211,25 @@ class _NotPaired(Exception):
     pass
 
 
+def listen_for_wake(native_dir, microphone):
+    """Only the local detector sees standby frames. Stop at the first detection or cancellation."""
+    from contextlib import closing
+    from musegadget.wakeword import WakeWordDetector
+
+    os.environ["MUSE_WAKEWORD_LIBRARY"] = os.path.join(native_dir, "libmuse_wakeword.so")
+    with WakeWordDetector() as detector, closing(detector.resampler()) as resampler:
+        while (frame := microphone.read()) is not None:
+            if detector.feed(resampler.feed(bytes(frame))):
+                return True
+    return False
+
+
 class PhoneAudio:
     """Kotlin's CallAudio as the SDK's VoiceCall expects it: the microphone to read and the speaker to
     write, both PCM16LE mono at 24 kHz in frames of up to 40 ms."""
 
-    def __init__(self, audio):
+    def __init__(self, audio, wake=False):
+        self._wake = wake
         self._audio = audio
         self.queue_bytes = int(audio.queueBytes())
         self.output_latency = float(audio.outputLatency())
@@ -230,7 +244,8 @@ class PhoneAudio:
         return int(self._audio.capturedBytes())
 
     async def __aiter__(self):
-        self._audio.clearCapture()   # nothing from before Muse picked up
+        if not self._wake:
+            self._audio.clearCapture()   # taps and answered calls start fresh at pickup
         while self._audio.isOpen():
             frame = self._audio.read()
             if frame is None:
@@ -269,7 +284,7 @@ class _Thinking:
             self._events.onThinking(busy)
 
 
-async def _talk(audio, events):
+async def _talk(audio, events, wake=False):
     """One call, on a connection of its own to the Muse this phone is paired with."""
     from musegadget import __version__, config, identity, muse_api, server_hosts
     from musegadget.link_client import DeviceDescription, LinkSession
@@ -312,13 +327,15 @@ async def _talk(audio, events):
         await session.wait_transport_ready(TRANSPORT_READY_TIMEOUT_S)
         check_wanted()
         call = VoiceCall(session, device_id=node_id, idle_timeout=QUIET_S, overall_timeout=LONGEST_S,
+                         # No preroll. Count only frames captured after detection.
+                         speech_timeout=5.0 if wake else None, speech_after_bytes=0,
                          on_event=_Thinking(events))
 
         async def announce():
             await call.ready.wait()
             events.onReady()
         greeting = asyncio.create_task(announce())
-        phone = PhoneAudio(audio)
+        phone = PhoneAudio(audio, wake)
         try:
             return await call.run(phone, phone, realtime_input=True)
         except Exception as exc:
@@ -337,7 +354,7 @@ async def _talk(audio, events):
             log.info("call connection closed (%s)", type(exc).__name__)
 
 
-def talk(files_dir, number, audio, events):
+def talk(files_dir, number, audio, events, wake=False):
     """Talks with Muse until either side ends it. Returns how it ended: ended, unpaired, refused, audio or
     failed. Never logs what was said, or error text, which can carry credentials."""
     global _call
@@ -350,10 +367,10 @@ def talk(files_dir, number, audio, events):
             _call = (number, asyncio.get_running_loop(), asyncio.current_task())
         if not audio.isOpen():   # ended while Python was starting
             return "hung_up"
-        return await _talk(audio, events)
+        return await _talk(audio, events, wake)
 
     try:
-        log.info("call ended: %s", asyncio.run(main()))
+        asyncio.run(main())
         return "ended"
     except asyncio.CancelledError:
         log.info("call ended: hung_up")

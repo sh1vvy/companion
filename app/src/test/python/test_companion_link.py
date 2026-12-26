@@ -179,8 +179,32 @@ class FakeMuse:
         return {"ok": True, "response": {"ok": True, "result": {"ok": True}}}
 
 
+class WakeTest(unittest.TestCase):
+    @mock.patch.dict("os.environ")
+    @mock.patch("musegadget.wakeword.WakeWordDetector")
+    def test_resamples_until_first_wake_then_releases(self, factory):
+        detector = factory.return_value.__enter__.return_value
+        resampler = detector.resampler.return_value
+        detector.feed.side_effect = [False, True]
+        microphone = mock.Mock()
+        microphone.read.side_effect = [bytearray(1920), bytearray(1920)]
+        self.assertTrue(companion_link.listen_for_wake("/native", microphone))
+        self.assertEqual(resampler.feed.call_count, 2)
+        detector.feed.assert_called_with(resampler.feed.return_value)
+        resampler.close.assert_called_once()
+        factory.return_value.__exit__.assert_called_once()
+
+    @mock.patch.dict("os.environ")
+    @mock.patch("musegadget.wakeword.WakeWordDetector")
+    def test_cancellation_never_fires(self, factory):
+        microphone = mock.Mock()
+        microphone.read.return_value = None
+        self.assertFalse(companion_link.listen_for_wake("/native", microphone))
+        factory.return_value.__enter__.return_value.feed.assert_not_called()
+
+
 class TalkTest(unittest.TestCase):
-    def talk(self, muse, audio=None, during=None, state=config.VALID):
+    def talk(self, muse, audio=None, during=None, state=config.VALID, wake=False):
         audio, events, result = audio or FakeAudio(), CallEvents(), []
         pairing = {"access_token": "t", "node_id": "node"}
         who = mock.Mock(paired_node_id=lambda _: "node")
@@ -193,7 +217,7 @@ class TalkTest(unittest.TestCase):
                 mock.patch.object(muse_api, "vm_session_id", lambda _: "vm"), \
                 mock.patch.object(server_hosts, "noise_host", lambda _: "host"), \
                 mock.patch.object(link_client, "LinkSession", muse):
-            thread = threading.Thread(target=lambda: result.append(companion_link.talk(home, 7, audio, events)), daemon=True)
+            thread = threading.Thread(target=lambda: result.append(companion_link.talk(home, 7, audio, events, wake)), daemon=True)
             thread.start()
             if during:
                 self.assertTrue(events.ready.wait(10))
@@ -201,6 +225,20 @@ class TalkTest(unittest.TestCase):
             thread.join(10)
             self.assertFalse(thread.is_alive())
         return result[0], events.seen, audio
+
+    def test_silent_wake_ends_and_keeps_the_connection_backlog(self):
+        audio = FakeAudio()
+        audio.clearCapture = mock.Mock()
+        muse = FakeMuse(stays=True)
+        self.assertEqual(self.talk(muse, audio, wake=True)[0], "ended")
+        self.assertEqual(muse.ended, 1)
+        audio.clearCapture.assert_not_called()
+
+    def test_tap_discards_audio_before_pickup(self):
+        audio = FakeAudio()
+        audio.clearCapture = mock.Mock()
+        asyncio.run(anext(companion_link.PhoneAudio(audio).__aiter__()))
+        audio.clearCapture.assert_called_once()
 
     def test_a_turn_is_thought_about_and_heard(self):
         voice = struct.pack("<960h", *([4000, -4000] * 480))

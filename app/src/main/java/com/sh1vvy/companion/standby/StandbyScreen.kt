@@ -46,6 +46,7 @@ import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.util.lerp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -78,6 +79,11 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
     DisposableEffect(muse) {
         muse.standbyVisible(true)
         onDispose { muse.standbyVisible(false) }
+    }
+    val wakeWord by muse.wakeWord.collectAsStateWithLifecycle()
+    LifecycleResumeEffect(muse) {
+        muse.standbyResumed(true)
+        onPauseOrDispose { muse.standbyResumed(false) }
     }
     val ring = call as? Call.Ringing
     val inCall = call.active
@@ -185,6 +191,11 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
         if (allowed) muse.talk(invitation)
         else muse.failCall(if (canAsk) Call.Why.NoMicrophone else Call.Why.MicrophoneBlocked, invitation)
     }
+    val askWake = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        if (allowed) muse.enableWakeWord(true)
+        else muse.failCall(if (activity?.shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO) == true)
+            Call.Why.NoMicrophone else Call.Why.MicrophoneBlocked)
+    }
     var turnedAt by remember { mutableLongStateOf(-DOUBLE_TAP_MS) }
     val tapped by rememberUpdatedState { onFace: Boolean, wasAwake: Boolean ->
         val now = SystemClock.uptimeMillis()
@@ -263,6 +274,12 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
         lineInk = { emphasis.value * lerp(still(), CALL_LINE_INK, talk.value) },
         onFace = { faceAt = it },
         listening = hearing,
+        wakeWord = if (link != Link.Unpaired && !engaged) wakeWord else null,
+        onWakeWord = { on ->
+            if (!on || context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+                muse.enableWakeWord(on)
+            else askWake.launch(Manifest.permission.RECORD_AUDIO)
+        },
         modifier = Modifier
             .onGloballyPositioned { screenAt = it }
             .pointerInput(ring) {

@@ -1,11 +1,15 @@
 package com.sh1vvy.companion.muse
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import android.media.AudioRecord
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.Keep
+import androidx.core.content.edit
 import com.chaquo.python.PyObject
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
@@ -94,7 +98,7 @@ class Muse private constructor(private val context: Context) {
         pairWorker.execute {
             val end = runCatching {
                 python().callAttr("pair", context.filesDir.path, MuseRadio(context), PairEvents()).toString()
-            }.getOrElse { Log.w(TAG, "pairing failed", it); "error:${it.javaClass.simpleName}" }
+            }.getOrElse { Log.w(TAG, "pairing failed (${it.javaClass.simpleName})"); "error:${it.javaClass.simpleName}" }
             _pairing.value = when {
                 end == "paired" -> Pairing.Paired
                 cancelled -> start()
@@ -105,7 +109,7 @@ class Muse private constructor(private val context: Context) {
                 else -> Pairing.Failed(Pairing.Why.Other, end.substringAfter(':'))
             }
             if (end == "paired") {
-                _link.value = Link.Connecting
+                updateLink(Link.Connecting)
                 startLink()
             }
         }
@@ -191,8 +195,79 @@ class Muse private constructor(private val context: Context) {
     private var standby = false
     private var respond: ((Reply) -> Unit)? = null
 
+    private val preferences = context.getSharedPreferences("standby", Context.MODE_PRIVATE)
+    private var enabled = preferences.getBoolean("hey_muse", false)
+    private var resumed = false
+    private var input: WakeInput? = null
+    private val _wakeWord = MutableStateFlow(Wake.Off)
+    val wakeWord: StateFlow<Wake> = _wakeWord
+
+    fun enableWakeWord(on: Boolean) = synchronized(callGuard) {
+        enabled = on
+        preferences.edit { putBoolean("hey_muse", on) }
+        refreshWake()
+    }
+
+    fun standbyResumed(now: Boolean) = synchronized(callGuard) {
+        resumed = now
+        refreshWake()
+    }
+
+    // Under callGuard. Invalidate the session before queueing any other microphone user.
+    private fun refreshWake() {
+        if (!canListen(enabled, resumed, _link.value, _call.value)) {
+            input?.cancelled = true
+            input = null
+            _wakeWord.value = Wake.Off
+            return
+        }
+        if (input != null) return
+        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            enableWakeWord(false)
+            return
+        }
+        _wakeWord.value = Wake.Starting
+        lateinit var source: WakeInput
+        source = WakeInput {
+            synchronized(callGuard) { if (input === source) _wakeWord.value = Wake.Listening }
+        }
+        input = source
+        callWorker.execute { detect(source) }
+    }
+
+    private fun detect(source: WakeInput) {
+        try {
+            if (source.cancelled) return
+            val detected = runCatching {
+                python().callAttr("listen_for_wake", context.applicationInfo.nativeLibraryDir, source).toBoolean()
+            }.getOrElse {
+                Log.w(TAG, "wake detector stopped (${it.javaClass.simpleName})")
+                false
+            }
+            val talk = synchronized(callGuard) {
+                if (source !== input) return
+                if (!detected || !paired || !wanted) {
+                    enableWakeWord(false)
+                    _wakeWord.value = Wake.Unavailable
+                    return
+                }
+                beginCall()
+            }
+            runCall(talk, source.take())
+        } finally {
+            source.close()
+        }
+    }
+
+    private fun setCall(next: Call) {
+        _call.value = next
+        refreshWake()
+    }
+
     private fun updateLink(state: Link) = synchronized(callGuard) {
+        val changedPairing = (_link.value == Link.Unpaired) != (state == Link.Unpaired)
         _link.value = state
+        if (changedPairing) refreshWake()
         // Only the invitation belongs to standby. An answered call has its own session.
         if (state != Link.Connected) (_call.value as? Call.Ringing)?.let { finishRing(it, Reply.Cancelled) }
     }
@@ -207,7 +282,7 @@ class Muse private constructor(private val context: Context) {
         if (!standby || !wanted || link.value != Link.Connected || !_call.value.available) return null
         val ring = Call.Ringing(SystemClock.uptimeMillis() + 30_000L)
         respond = onReply
-        _call.value = ring
+        setCall(ring)
         main.postAtTime({ synchronized(callGuard) { finishRing(ring, Reply.Missed) } }, ring, ring.until)
         ring
     }
@@ -223,7 +298,7 @@ class Muse private constructor(private val context: Context) {
         main.removeCallbacksAndMessages(ring)
         val send = respond
         respond = null
-        _call.value = next
+        setCall(next)
         main.post { send?.invoke(if (next == Call.Missed) Reply.Missed else reply) }
     }
 
@@ -235,21 +310,25 @@ class Muse private constructor(private val context: Context) {
                 finishRing(ring, Reply.Answered)
                 if (_call.value != Call.Starting) return
             } else if (!_call.value.available) return
-            Talk().also { talking = it; _call.value = Call.Starting }
+            beginCall()
         }
-        callWorker.execute {
-            val end = when {
-                !talk.audio.open() -> "audio"
-                else -> runCatching {
-                    python().callAttr("talk", context.filesDir.path, talk.number, talk.audio, talk).toString()
-                }.getOrElse { Log.w(TAG, "call stopped (${it.javaClass.simpleName})"); "failed" }
-            }
-            talk.audio.close()
-            synchronized(callGuard) {
-                if (talking === talk) {   // hanging up has already said how it ended
-                    talking = null
-                    _call.value = callEnd(if (talk.audio.interrupted) "ended" else end, talk.ready)
-                }
+        callWorker.execute { runCall(talk) }
+    }
+
+    private fun beginCall() = Talk().also { talking = it; setCall(Call.Starting) }
+
+    private fun runCall(talk: Talk, listening: AudioRecord? = null) {
+        val end = when {
+            !talk.audio.open(listening) -> "audio"
+            else -> runCatching {
+                python().callAttr("talk", context.filesDir.path, talk.number, talk.audio, talk, listening != null).toString()
+            }.getOrElse { Log.w(TAG, "call stopped (${it.javaClass.simpleName})"); "failed" }
+        }
+        talk.audio.close()
+        synchronized(callGuard) {
+            if (talking === talk) {
+                talking = null
+                setCall(callEnd(if (talk.audio.interrupted) "ended" else end, talk.ready))
             }
         }
     }
@@ -258,7 +337,7 @@ class Muse private constructor(private val context: Context) {
     fun hangUp() {
         val talk = synchronized(callGuard) {
             (_call.value as? Call.Ringing)?.let { finishRing(it, Reply.Cancelled) }
-            _call.value = Call.None
+            setCall(Call.None)
             talking.also { talking = null }
         } ?: return
         stopper.execute {

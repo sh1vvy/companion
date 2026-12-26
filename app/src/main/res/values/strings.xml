@@ -11,6 +11,10 @@
     <string name="wake">Wake</string>
 
     <string name="talk">Talk to Muse</string>
+    <string name="wake_off">○ Hey Muse off</string>
+    <string name="wake_starting">… Hey Muse starting</string>
+    <string name="wake_listening">● Hey Muse on</string>
+    <string name="wake_unavailable">Hey Muse unavailable</string>
     <string name="hang_up">End the call</string>
     <string name="answer">Answer</string>
     <string name="decline">Decline</string>
@@ -44,7 +48,7 @@
     <string name="key_wrong_title">That isn’t the key</string>
     <string name="key_wrong_body">It starts with mgst_ and is 48 characters long. Copy the whole thing and try again.</string>
     <string name="ready_title">Ready when you are</string>
-    <string name="ready_body">Have the Muse app open on your own phone. Muse will be able to see this phone’s battery, and nothing else on it.</string>
+    <string name="ready_body">Open Muse on your own phone. Muse can check this phone’s battery. Optional “Hey Muse” listens locally on standby and starts a voice call when heard.</string>
     <string name="ready_start">Start pairing</string>
     <string name="opening_title">One moment</string>
     <string name="opening_body">Getting ready to be found.</string>
