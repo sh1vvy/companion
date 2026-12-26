@@ -34,7 +34,7 @@ fun glanceFor(moment: Moment): Glance {
 }
 
 /** What a tap means just now. */
-enum class Tap { Wake, Talk, HangUp, Decline }
+enum class Tap { Wake, Talk, HangUp }
 
 /**
  * The face is what you talk to: a tap on it starts a conversation, and another ends it. The rest of the
@@ -45,7 +45,8 @@ enum class Tap { Wake, Talk, HangUp, Decline }
  */
 fun tapMeans(inCall: Boolean, paired: Boolean, onFace: Boolean, night: Boolean, wasAwake: Boolean, again: Boolean, ringing: Boolean = false): Tap = when {
     again -> Tap.Wake
-    ringing -> if (onFace) Tap.Talk else Tap.Decline
+    // Declining has its own button. A hand brushing past must never turn Muse away.
+    ringing -> if (onFace) Tap.Talk else Tap.Wake
     inCall -> if (onFace) Tap.HangUp else Tap.Wake
     paired && onFace && (!night || wasAwake) -> Tap.Talk
     else -> Tap.Wake

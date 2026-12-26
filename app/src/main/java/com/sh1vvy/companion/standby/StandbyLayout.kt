@@ -2,6 +2,10 @@ package com.sh1vvy.companion.standby
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.sh1vvy.companion.cards.pressable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -80,6 +84,7 @@ fun StandbyLayout(
     keepLine: Boolean = false,
     weather: String? = null,
     alarm: String? = null,
+    call: CallStrip? = null,
 ) {
     val spot = remember { Spot() }
     BoxWithConstraints(modifier.fillMaxSize().background(Color.Black), Alignment.Center) {
@@ -108,7 +113,12 @@ fun StandbyLayout(
                     .onGloballyPositioned { spot.face = it; onFace(it) }.semantics { contentDescription = faceLabel },
             )
         }
-        val words = @Composable { Words(time, line, clockSize, lineWidth, ink, lineInk, wakeWord, onWakeWord, weather, alarm, compact, keepLine) }
+        val words = @Composable {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Words(time, line, clockSize, lineWidth, ink, lineInk, wakeWord, onWakeWord, weather, alarm, compact, keepLine)
+                if (call != null) CallRow(call, lineInk)
+            }
+        }
         val unit = cardUnit(maxWidth, maxHeight)
         val stage = @Composable {
             if (cards != null) Box(Modifier.fold(vertical = !wide, share = compact)) { cards.content(unit) }
@@ -143,6 +153,41 @@ fun StandbyLayout(
                 val at = drift()
                 listening.draw(this, spot.ear(pose()) ?: Offset(size.width * 0.66f, size.height * 0.4f), at.x * DRIFT_X.toPx(), at.y)
             }
+        }
+    }
+}
+
+/**
+ * In a call: how long it's been, and a plain way to end it, under the line. It drifts with everything else and
+ * stays dim, because a call can last hours.
+ *
+ * @param elapsed null until someone is there
+ */
+class CallStrip(val elapsed: String?, val onEnd: () -> Unit)
+
+@Composable
+private fun CallRow(call: CallStrip, lineInk: () -> Float) {
+    Row(
+        Modifier.padding(top = 22.dp).graphicsLayer { alpha = lineInk() * CALL_ROW_INK },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (call.elapsed != null) {
+            BasicText(
+                call.elapsed,
+                style = TextStyle(color = HearthLine, fontFamily = InstrumentSans, fontSize = 17.sp, lineHeight = 24.sp, fontFeatureSettings = "tnum"),
+                maxLines = 1,
+            )
+            Spacer(Modifier.width(18.dp))
+        }
+        val end = stringResource(R.string.hang_up)
+        Row(
+            Modifier.heightIn(min = 48.dp).border(1.dp, EndInk.copy(alpha = 0.7f), RoundedCornerShape(50))
+                .pressable(end, call.onEnd).padding(start = 16.dp, end = 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            GlyphIcon(Glyph.Phone, 20.dp, EndInk, Modifier.graphicsLayer { rotationZ = 135f })
+            Spacer(Modifier.width(8.dp))
+            BasicText(stringResource(R.string.call_end), style = TextStyle(color = EndInk, fontFamily = InstrumentSans, fontSize = 16.sp, lineHeight = 22.sp))
         }
     }
 }
@@ -252,6 +297,10 @@ private val HearthInk = Color(0xFFF4E4CC)
 private val HearthLine = HearthInk.copy(alpha = 0.62f / 0.82f)
 /** The next alarm, warmer than the date so the eye finds it, and no brighter. */
 private val AlarmInk = Color(0xFFB89367)
+
+/** The end of a call, the same warm rose as Decline. */
+private val EndInk = Color(0xFFE0907E)
+private const val CALL_ROW_INK = 0.8f
 
 /** How small the face and clock become beside a card. */
 private const val FACE_COMPACT = 0.6f

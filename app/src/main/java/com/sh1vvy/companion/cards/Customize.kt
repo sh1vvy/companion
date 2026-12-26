@@ -97,6 +97,28 @@ fun Customize(
                     }
                 }
             }
+            BasicText(stringResource(R.string.customize_ring), Modifier.padding(top = 18.dp, bottom = 12.dp), style = Body)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                RingAlert.entries.forEach { alert ->
+                    val on = prefs.ringAlert == alert
+                    Box(
+                        Modifier.weight(1f).heightIn(min = 48.dp)
+                            .background(if (on) Chosen else Color.Black, RoundedCornerShape(50))
+                            .border(1.dp, if (on) Chosen else Border, RoundedCornerShape(50))
+                            .selectable(on, role = Role.RadioButton) { onChange(prefs.copy(ringAlert = alert)) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        BasicText(
+                            stringResource(when (alert) {
+                                RingAlert.Sound -> R.string.ring_sound
+                                RingAlert.Vibrate -> R.string.ring_vibrate
+                                RingAlert.Silent -> R.string.ring_silent
+                            }),
+                            style = Body.copy(fontSize = 15.sp, color = if (on) ChosenInk else Low),
+                        )
+                    }
+                }
+            }
             BasicText(stringResource(R.string.customize_night), Modifier.padding(top = 26.dp), style = Note)
         }
     }

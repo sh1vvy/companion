@@ -19,6 +19,7 @@ class PrefsStore(context: Context) {
             .putInt(CLOCK, when (next.clock24) { null -> 0; true -> 24; false -> 12 })
             .putBoolean(ALARM, next.showAlarm)
             .putInt(RECEDE, next.recedeAfterS)
+            .putString(RING, next.ringAlert.name)
             .apply()
     }
 
@@ -32,6 +33,8 @@ class PrefsStore(context: Context) {
             showAlarm = file.getBoolean(ALARM, defaults.showAlarm),
             recedeAfterS = file.getInt(RECEDE, defaults.recedeAfterS).takeIf { it in CardPrefs.RecedeChoices }
                 ?: defaults.recedeAfterS,
+            ringAlert = file.getString(RING, null)?.let { name -> RingAlert.entries.firstOrNull { it.name == name } }
+                ?: defaults.ringAlert,
         )
     }
 
@@ -40,5 +43,6 @@ class PrefsStore(context: Context) {
         const val CLOCK = "clock"
         const val ALARM = "alarm"
         const val RECEDE = "recede"
+        const val RING = "ring"
     }
 }
