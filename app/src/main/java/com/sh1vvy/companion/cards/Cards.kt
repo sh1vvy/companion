@@ -12,23 +12,28 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import java.time.*
 
-data class Push(val title: String, val text: String)
+// Identity matters even when Muse repeats exactly the same card.
+class Presentation(val card: Card)
 
 object Cards {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val current = MutableStateFlow<Push?>(null)
+    private val current = MutableStateFlow<Presentation?>(null)
     val pushed = current.asStateFlow()
     private var expiry: Job? = null
 
-    @Synchronized fun show(card: Push) {
-        clear()
-        current.value = card
+    @Synchronized fun show(card: Card) {
+        expiry?.cancel()
+        val update = Presentation(card)
+        current.value = update
         expiry = scope.launch {
             delay(30_000)
-            synchronized(this@Cards) {
-                if (current.value === card) current.value = null
-            }
+            expire(update)
         }
+    }
+
+    // A late timer must not dismiss the next presentation, even if its content is identical.
+    internal fun expire(update: Presentation) {
+        current.compareAndSet(update, null)
     }
 
     @Synchronized fun clear() {
@@ -46,7 +51,7 @@ data class CardData(
     val nextAlarm: ZonedDateTime?,
     val musicActive: Boolean,
     val reminders: List<Reminder>,
-    val pushed: Push? = null,
+    val pushed: Card? = null,
 )
 
 private val changes = MutableStateFlow(0L)
@@ -126,6 +131,6 @@ fun Context.cardData(city: City): Flow<CardData> {
     // The cache keeps a good forecast for 15 minutes but retries a failed one after a minute.
     val forecast = ticks(60_000).map { weather(city) }.onStart { emit(null) }
     return combine(local, audio, forecast, Cards.pushed) { data, active, current, push ->
-        data.copy(musicActive = active, weather = current, pushed = push)
+        data.copy(musicActive = active, weather = current, pushed = push?.card)
     }.distinctUntilChanged().flowOn(Dispatchers.IO)
 }

@@ -28,6 +28,7 @@ enum class Glyph(internal val d: String, internal val filled: Boolean = false, i
     Music("M0 4l4-4 4 4-4 4zm8 0 4-4 4 4-4 4zm8 0 4-4 4 4-4 4zM8 12l4-4 4 4-4 4z", filled = true, wide = true),
     Bell("M4 18h16l-2-4V9a6 6 0 0 0-12 0v5zM10 21h4"),
     Parcel("M2 7l10-5 10 5v10l-10 5-10-5zM2 7l10 5 10-5M12 12v10M7 5l10 5"),
+    Message("M3 4h18v13H9l-5 4v-4H3zM8 9h8M8 13h5"),
     Close("M6 6l12 12M18 6 6 18"),
 }
 
@@ -39,6 +40,7 @@ val CardKind.glyph: Glyph
         CardKind.Playback -> Glyph.Music
         CardKind.Reminder -> Glyph.Bell
         CardKind.Delivery -> Glyph.Parcel
+        CardKind.Generic -> Glyph.Message
     }
 
 @Composable

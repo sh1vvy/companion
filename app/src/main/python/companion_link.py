@@ -11,6 +11,9 @@ import os
 import sys
 import threading
 import types
+from functools import partial
+
+import card_components
 
 log = logging.getLogger("companion")
 
@@ -32,10 +35,15 @@ time and one line of text. Its owner sleeps from 10:30pm to 5am, when it stays d
 `device.health` returns its battery level and whether it is charging.
 To call the owner on Companion, invoke `call.ring` once with {}. It returns ringing or busy.
 Ringing lasts up to 30 seconds. Only if the owner answers will the phone start a voice call.
-Use `cards.show` with {"text":"Time for a stretch","title":"Today"} for one short public message.
-Text is required (1–160 characters), title optional (1–40). Use printable single lines only.
+Use `cards.show` proactively whenever a glance would help, including while speaking or listening.
+Send only known public facts. These are display-only snapshots. They never schedule or control anything.
+""" + card_components.EXAMPLES + """
+Omit component for a generic message. Use printable single lines up to 40 characters (text 160, detail 80).
+Use local HH:MM and optional YYYY-MM-DD date (today by default, next occurrence for an alarm).
+Up to 5 hours, 3 events (omit at for all day), 3 steps (done defaults true). Celsius and seconds are
+integers (-100 to 70 C, length 1 to 86400 seconds). Position cannot exceed length. Use only the listed fields.
 Never include secrets, codes, private details or transcripts. Anyone nearby can see the screen.
-A new card replaces the previous one and expires after 30 seconds. Acceptance doesn't guarantee visibility.
+A new card replaces the previous one and expires after 30 seconds or when a call ends. Acceptance doesn't guarantee visibility.
 Use `cards.clear` with {} to dismiss it. No card, calendar, alarm, reminder or playback data is returned.
 There is no shell or file access.
 """
@@ -132,14 +140,7 @@ class PhoneStatus:
     """What Muse may ask of this phone. The SDK's own executor also offers a shell and file access; this
     deliberately doesn't."""
 
-    SPECS = {"cards.show": {
-        "description": "Offer one public message for 30 seconds. Never include secrets or transcripts.",
-        "required": {"text": {"type": "string", "description": "One printable line, 1–160 characters."}},
-        "optional": {"title": {"type": "string", "description": "One printable line, 1–40 characters."}},
-    }, "cards.clear": {
-        "description": "Dismiss the current Muse card.",
-        "required": {}, "optional": {},
-    }, "device.health": {
+    SPECS = {**card_components.SPECS, "device.health": {
         "description": "The companion phone's battery level and whether it is charging.",
         "required": {}, "optional": {},
     }, "call.ring": {
@@ -154,21 +155,8 @@ class PhoneStatus:
         return self.SPECS
 
     def run(self, command, params, timeout_ms=None):
-        # LinkSession checks the pairing owner before dispatch on the standby connection.
-        if command in ("cards.show", "cards.clear"):
-            try:
-                if command == "cards.clear" and params == {}:
-                    self._events.clearCard()
-                elif (command == "cards.show" and isinstance(params, dict)
-                      and set(params) in ({"text"}, {"text", "title"})
-                      and all(isinstance(v, str) and v.strip() and v.isprintable()
-                              and len(v) <= (40 if k == "title" else 160) for k, v in params.items())):
-                    self._events.showCard(params.get("title", ""), params["text"])
-                else:
-                    return {"ok": False, "error": "invalid card parameters"}
-            except Exception:
-                return {"ok": False, "error": "card unavailable"}
-            return {"ok": True, "payload": {"accepted": True}}
+        if command in card_components.SPECS:
+            return card_components.dispatch(self._events, command, params, timeout_ms)
         if command == "call.ring":
             if params != {}:
                 return {"ok": False, "error": "call.ring takes no parameters"}
@@ -366,8 +354,8 @@ async def _talk(audio, events, wake=False):
     session = LinkSession(
         noise_host=server_hosts.noise_host(pairing.get("noise_host")),
         vm_id=muse_api.vm_session_id(vm), vm_auth_token=vm["vm_auth_token"], app_id="hatch-web",
-        register_device=False, device=DeviceDescription(node_id, "Companion voice", __version__, {}),
-        run_command=lambda *_: {"ok": False, "error": "unsupported command"},
+        register_device=False, device=DeviceDescription(node_id, "Companion voice", __version__, card_components.SPECS),
+        run_command=partial(card_components.dispatch, events),
         # Unpairing, or pairing with someone else, ends the call.
         owner_guard=lambda: config.pairing_is(owner),
     )

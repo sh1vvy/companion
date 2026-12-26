@@ -75,6 +75,7 @@
     <string name="card_music">Music</string>
     <string name="card_reminder">Reminder</string>
     <string name="card_delivery">Delivery</string>
+    <string name="card_generic">Message</string>
     <string name="card_close">Back to standby</string>
     <string name="cards_customize">Customize cards</string>
     <string name="card_next">Next card</string>
@@ -100,6 +101,8 @@
     <string name="music_next">Next song</string>
     <string name="music_play">Play</string>
     <string name="music_pause">Pause</string>
+    <string name="music_playing">Playing</string>
+    <string name="music_paused">Paused</string>
     <string name="music_seek">Song position</string>
     <string name="reminder_done">Done</string>
     <string name="reminder_later">In %1$d min</string>
