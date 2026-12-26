@@ -55,8 +55,8 @@ fun poseAt(t: Double, wake: Float, sleep: Float, touchX: Float = 0f, touchY: Flo
  *
  * @param voice how loud whoever is talking is, 0 to 1
  */
-fun FacePose.talking(t: Double, listening: Float, thinking: Float, speaking: Float, voice: Float): FacePose {
-    val elsewhere = (1f - listening - thinking - speaking).coerceIn(0f, 1f)
+fun FacePose.talking(t: Double, listening: Float, thinking: Float, speaking: Float, voice: Float, ringing: Float = 0f): FacePose {
+    val elsewhere = (1f - listening - thinking - speaking - ringing).coerceIn(0f, 1f)
     // It looks at you while either of you speaks, and up and away while it thinks.
     val pondering = sin(2.0 * PI * t / PONDER_S).toFloat()
     val pulse = 0.5f + 0.5f * sin(2.0 * PI * t / PULSE_S).toFloat()
@@ -67,9 +67,9 @@ fun FacePose.talking(t: Double, listening: Float, thinking: Float, speaking: Flo
         gazeX = gazeX * elsewhere + thinking * 0.6f * pondering,
         gazeY = gazeY * elsewhere - thinking * 0.85f,
         mouth = speaking * voice,
-        lift = (listening * voice + thinking * 0.45f * pulse + speaking * 0.35f * voice).coerceIn(0f, 1f) * (1f - 0.6f * sleep),
+        lift = (ringing * pulse * 0.55f + listening * voice + thinking * 0.45f * pulse + speaking * 0.35f * voice).coerceIn(0f, 1f) * (1f - 0.6f * sleep),
         ponder = thinking,
-        attend = listening,
+        attend = listening + ringing * (0.35f + 0.3f * pulse),
     )
 }
 

@@ -16,6 +16,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -72,9 +73,15 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
     val connect by rememberUpdatedState(onConnect)
 
     val call by muse.call.collectAsStateWithLifecycle()
+    DisposableEffect(muse) {
+        muse.standbyVisible(true)
+        onDispose { muse.standbyVisible(false) }
+    }
+    val ring = call as? Call.Ringing
     val inCall = call.active
+    val engaged = inCall || ring != null
     LaunchedEffect(call) {
-        if (call is Call.Failed) {
+        if (call is Call.Failed || call == Call.Missed) {
             delay(FAILURE_MS)
             muse.forgetCall()
         }
@@ -84,10 +91,10 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
     var touches by remember { mutableIntStateOf(0) }
     var touch by remember { mutableStateOf(Offset.Zero) }
     var awake by remember { mutableStateOf(false) }
-    LaunchedEffect(touches, inCall) {
-        if (touches == 0 && !inCall) return@LaunchedEffect
+    LaunchedEffect(touches, engaged) {
+        if (touches == 0 && !engaged && !awake) return@LaunchedEffect
         awake = true
-        if (inCall) return@LaunchedEffect
+        if (engaged) return@LaunchedEffect
         delay(AWAKE_MS)
         awake = false
     }
@@ -119,7 +126,8 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
     )
     val drift = rememberDrift(moment.now, seconds, moving)
 
-    val talk = animateFloatAsState(if (inCall) 1f else 0f, tween(900), label = "talk")
+    val ringing = moodAsState(ring != null)
+    val talk = animateFloatAsState(if (engaged) 1f else 0f, tween(900), label = "talk")
     val listening = moodAsState(call == Call.On.Listening)
     val thinking = moodAsState(call == Call.On.Thinking)
     val speaking = moodAsState(call == Call.On.Speaking)
@@ -151,26 +159,44 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
     }
 
     val activity = LocalActivity.current
+    // Keep the original invitation through permission UI. Ignore results after recreation.
+    var pending by remember { mutableStateOf<Call?>(null) }
     val askMicrophone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
         // Android stops asking after a second no. From then on only its settings can change it.
         val canAsk = activity?.shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO) == true
-        if (allowed) muse.talk() else muse.failCall(if (canAsk) Call.Why.NoMicrophone else Call.Why.MicrophoneBlocked)
+        val request = pending ?: return@rememberLauncherForActivityResult
+        pending = null
+        val invitation = request as? Call.Ringing
+        if (allowed) muse.talk(invitation)
+        else muse.failCall(if (canAsk) Call.Why.NoMicrophone else Call.Why.MicrophoneBlocked, invitation)
     }
     var turnedAt by remember { mutableLongStateOf(-DOUBLE_TAP_MS) }
     val tapped by rememberUpdatedState { onFace: Boolean, wasAwake: Boolean ->
         val now = SystemClock.uptimeMillis()
-        val tap = tapMeans(inCall, link != Link.Unpaired, onFace, night, wasAwake, again = now - turnedAt < DOUBLE_TAP_MS)
+        val tap = tapMeans(
+            inCall, link != Link.Unpaired, onFace, night, wasAwake,
+            again = now - turnedAt < DOUBLE_TAP_MS, ringing = ring != null,
+        )
         if (tap != Tap.Wake) turnedAt = now
         when (tap) {
+            Tap.Decline -> ring?.let(muse::decline)
             Tap.HangUp -> muse.hangUp()
             Tap.Talk ->
-                if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) muse.talk()
-                else askMicrophone.launch(Manifest.permission.RECORD_AUDIO)
+                if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) muse.talk(ring)
+                else {
+                    pending = call
+                    askMicrophone.launch(Manifest.permission.RECORD_AUDIO)
+                }
             Tap.Wake -> if (inCall && !onFace) misses++
         }
     }
     val held by rememberUpdatedState { onFace: Boolean ->
-        if (!inCall) connect() else if (onFace) muse.hangUp() else misses++
+        if (ring != null) {
+            if (!onFace) {
+                turnedAt = SystemClock.uptimeMillis()
+                muse.decline(ring)
+            }
+        } else if (!inCall) connect() else if (onFace) muse.hangUp() else misses++
     }
     var screenAt by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var faceAt by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -182,14 +208,15 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
     }
 
     val still = { lerp(lerp(dayInk.value, minOf(dayInk.value, 0.64f), sleep.value), 1f, (wake.value * (1f - 0.5f * sleep.value)).coerceIn(0f, 1f)) }
-    val tapLabel = stringResource(if (inCall) R.string.hang_up else if (link != Link.Unpaired) R.string.talk else R.string.wake)
-    val connectLabel = stringResource(R.string.connect)
+    val tapLabel = stringResource(if (ring != null) R.string.answer else if (inCall) R.string.hang_up else if (link != Link.Unpaired) R.string.talk else R.string.wake)
+    val connectLabel = stringResource(if (ring != null) R.string.decline else R.string.connect)
     StandbyLayout(
         time = clockText(moment.now),
         line = callText(call, justMet, missed)
             ?: if (awake && link == Link.Unpaired) stringResource(R.string.hold_to_connect) else lineText(glanceFor(moment), moment.now),
         faceLabel = stringResource(
             when {
+                ring != null -> R.string.face_ringing
                 call == Call.On.Listening -> R.string.face_listening
                 call == Call.On.Thinking -> R.string.face_thinking
                 call == Call.On.Speaking -> R.string.face_speaking
@@ -201,7 +228,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
         lightAngle = lightAngleAt(moment.now.toLocalTime()),
         pose = {
             poseAt(seconds.value, wake.value.coerceIn(0f, 1.15f), sleep.value, touch.x, touch.y)
-                .talking(seconds.value, listening.value, thinking.value, speaking.value, voice.value)
+                .talking(seconds.value, listening.value, thinking.value, speaking.value, voice.value, ringing.value)
         },
         drift = drift,
         // A call can last hours, and is about the face: the clock steps back, but the line stays readable.
@@ -210,7 +237,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
         onFace = { faceAt = it },
         modifier = Modifier
             .onGloballyPositioned { screenAt = it }
-            .pointerInput(Unit) {
+            .pointerInput(ring) {
                 var wasAwake = false
                 detectTapGestures(onLongPress = { held(isFace(it)) }, onTap = { tapped(isFace(it), wasAwake) }, onPress = { at ->
                     wasAwake = awake
@@ -230,7 +257,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
                     tapped(true, wasAwake)
                     true
                 }
-                onLongClick(connectLabel) { held(true); true }
+                onLongClick(connectLabel) { held(ring == null); true }
             },
     )
 }
@@ -260,6 +287,8 @@ private fun rememberVoice(on: Boolean, voice: () -> Float): State<Float> {
 @Composable
 private fun callText(call: Call, justMet: Boolean, missed: Boolean): String? = when (call) {
     Call.None -> null
+    is Call.Ringing -> R.string.call_ringing
+    Call.Missed -> R.string.call_missed
     Call.Starting -> if (missed) R.string.call_how_to_end else R.string.call_starting
     is Call.On if missed -> R.string.call_how_to_end
     Call.On.Listening -> if (justMet) R.string.call_listening_first else R.string.call_listening

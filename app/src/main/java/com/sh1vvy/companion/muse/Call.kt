@@ -3,6 +3,9 @@ package com.sh1vvy.companion.muse
 /** A conversation with Muse, as the face shows it. */
 sealed interface Call {
     data object None : Call
+    /** Identity follows a single invitation, including through the permission dialog. */
+    class Ringing internal constructor(val until: Long) : Call
+    data object Missed : Call
     data object Starting : Call
 
     /** Someone is there. */
@@ -36,3 +39,18 @@ fun callEnd(end: String, wasReady: Boolean): Call = when (end) {
     "refused" -> Call.Failed(Call.Why.Refused)
     else -> Call.Failed(if (wasReady) Call.Why.Dropped else Call.Why.Unreachable)
 }
+
+enum class Reply { Answered, Declined, Missed, Cancelled }
+
+/** A stale gesture, timer or permission result must never affect a later invitation. */
+internal fun Call.resolve(ring: Call.Ringing, reply: Reply, now: Long, failure: Call.Why? = null): Call {
+    if (this !== ring) return this
+    return when {
+        now >= ring.until || reply == Reply.Missed -> Call.Missed
+        failure != null -> Call.Failed(failure)
+        reply == Reply.Answered -> Call.Starting
+        else -> Call.None
+    }
+}
+
+internal val Call.available get() = !active && this !is Call.Ringing
