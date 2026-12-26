@@ -24,16 +24,17 @@ import java.util.concurrent.TimeUnit
 /**
  * The words shivvy says in a call, for the listening field to draw. Android's on-device recognizer is fed
  * the call's own microphone frames through a pipe, so it never opens the microphone itself and can't take
- * it from the call. Nothing leaves the phone, and nothing is kept: each settled word goes to [onWord] once
+ * it from the call. Nothing leaves the phone, and nothing is kept: each new word goes to [onWord] once
  * and is forgotten here. Never log what it hears.
  *
  * Main thread only, except [feed], which any thread may call and which never blocks or throws. Without an
  * on-device recognizer (before Android 13, or none installed) it does nothing, and the field shows sparks.
  */
-class Hearing(private val context: Context, private val onWord: (String) -> Unit) {
+class Hearing(private val context: Context, private val onWord: (String, Boolean) -> Unit) {
     private val main = Handler(Looper.getMainLooper())
     private val frames = ArrayBlockingQueue<ByteArray>(QUEUE_FRAMES)
-    private val feed = WordFeed()
+    private val feed = WordFeed { onWord(it, true) }
+    private var segmented = true
     private val sinkGuard = Any()
     private var sink: ParcelFileDescriptor? = null   // guarded by sinkGuard
     private var source: ParcelFileDescriptor? = null
@@ -46,12 +47,18 @@ class Hearing(private val context: Context, private val onWord: (String) -> Unit
 
     /** A 24 kHz call frame. Dropped if the recognizer is behind: the call matters, the words don't. */
     fun feed(pcm: ByteArray) {
-        if (!stopped && started) frames.offer(pcm)
+        if (stopped) return
+        if (!frames.offer(pcm)) {
+            frames.poll()
+            frames.offer(pcm)
+        }
+        if (stopped) frames.clear()
     }
 
     fun start() {
-        if (started || stopped || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-        if (!runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(context) }.getOrDefault(false)) return
+        if (started || stopped) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return stop()
+        if (!runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(context) }.getOrDefault(false)) return stop()
         started = true
         try {
             recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(context).apply { setRecognitionListener(listener) }
@@ -86,11 +93,11 @@ class Hearing(private val context: Context, private val onWord: (String) -> Unit
             // Full means the recognizer isn't reading: drop the frame rather than wait.
             Os.fcntlInt(write.fileDescriptor, OsConstants.F_SETFL, OsConstants.O_NONBLOCK)
             source = read
-            frames.clear()
             synchronized(sinkGuard) { sink = write }
             sessionAt = SystemClock.uptimeMillis()
             r.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                if (segmented) putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_AUDIO_SOURCE)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
@@ -117,21 +124,29 @@ class Hearing(private val context: Context, private val onWord: (String) -> Unit
 
     /** After an utterance, or a short miss, go again; keep missing at once and the words aren't to be had. */
     private fun again(heardSomething: Boolean) {
+        if (stopped) return
         endSession()
         val quick = SystemClock.uptimeMillis() - sessionAt < 1_000
         misses = if (heardSomething || !quick) 0 else misses + 1
         if (misses >= GIVE_UP) { Log.i(TAG, "on-device words unavailable"); stop(); return }
-        val wait = if (misses == 0) 60L else 250L shl misses
+        val wait = if (misses == 0) 0L else 250L shl misses
         main.postAtTime({ if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) begin() }, this, SystemClock.uptimeMillis() + wait)
     }
 
     private fun give(words: List<String>) {
-        if (!stopped) for (w in words) onWord(w)
+        if (!stopped) for (w in words) onWord(w, false)
     }
 
     private fun Bundle.best(): String? = getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
 
     private val listener = object : RecognitionListener {
+        override fun onSegmentResults(segmentResults: Bundle) {
+            give(feed.final(segmentResults.best().orEmpty()))
+        }
+        override fun onEndOfSegmentedSession() {
+            feed.reset()
+            again(heardSomething = true)
+        }
         override fun onPartialResults(partialResults: Bundle) { partialResults.best()?.let { give(feed.partial(it)) } }
         override fun onResults(results: Bundle) {
             give(feed.final(results.best().orEmpty()))
@@ -139,6 +154,12 @@ class Hearing(private val context: Context, private val onWord: (String) -> Unit
         }
         override fun onError(error: Int) {
             feed.reset()
+            // Some services reject segmented input. Retry with the ordinary partial/final contract.
+            if (segmented && error == SpeechRecognizer.ERROR_CLIENT) {
+                segmented = false
+                again(heardSomething = true)
+                return
+            }
             when (error) {
                 // No words for this language on the phone, or not allowed: they won't come later in the call.
                 SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS, SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
@@ -162,6 +183,10 @@ class Hearing(private val context: Context, private val onWord: (String) -> Unit
     private fun pump() {
         try {
             while (!stopped) {
+                if (synchronized(sinkGuard) { sink == null }) {
+                    Thread.sleep(10)
+                    continue
+                }
                 val frame = frames.poll(200, TimeUnit.MILLISECONDS) ?: continue
                 val pcm = to16k(frame)
                 synchronized(sinkGuard) {
@@ -180,8 +205,8 @@ class Hearing(private val context: Context, private val onWord: (String) -> Unit
     private companion object {
         const val TAG = "Hearing"
         const val HEARD_RATE = 16_000
-        /** One second of call audio. */
-        const val QUEUE_FRAMES = 25
+        /** At most 400 ms across startup and session changes. */
+        const val QUEUE_FRAMES = 10
         const val GIVE_UP = 4
     }
 }

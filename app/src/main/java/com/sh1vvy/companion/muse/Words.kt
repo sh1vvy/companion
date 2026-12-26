@@ -25,25 +25,21 @@ internal fun wordsOf(text: String): List<String> {
     return out
 }
 
-/**
- * One utterance as the recognizer revises it. A partial result's last word may still change, so only the
- * words before it are let go; the final result lets go the rest. Holds a count, never the words.
- */
-internal class WordFeed {
+/** Cumulative hypotheses. Show even the first word immediately. Let the field correct the
+ * provisional tail in place, without keeping a copy of the hypothesis here. */
+internal class WordFeed(private val revise: (String) -> Unit = {}) {
     private var given = 0
 
-    /** The words new since the last call that are now settled. */
-    fun partial(text: String): List<String> = take(wordsOf(text).dropLast(1))
+    fun partial(text: String): List<String> {
+        val words = wordsOf(text)
+        if (words.size < given) return emptyList()
+        if (given > 0) revise(words[given - 1])
+        return words.drop(given).also { given = words.size }
+    }
 
-    /** Everything not yet given, then ready for the next utterance. */
-    fun final(text: String): List<String> = take(wordsOf(text)).also { given = 0 }
+    fun final(text: String) = partial(text).also { reset() }
 
     fun reset() { given = 0 }
-
-    private fun take(words: List<String>): List<String> {
-        if (words.size <= given) return emptyList()
-        return words.subList(given, words.size).toList().also { given = words.size }
-    }
 }
 
 /** 24 kHz 16-bit mono to 16 kHz, what on-device recognizers take: each 3 samples become 2. */

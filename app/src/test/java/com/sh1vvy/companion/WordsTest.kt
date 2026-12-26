@@ -15,22 +15,24 @@ class WordsTest {
         assertEquals(emptyList<String>(), wordsOf("  …  "))
     }
 
-    @Test fun `a partial lets go only the words before its last`() {
-        val feed = WordFeed()
-        assertEquals(emptyList<String>(), feed.partial("what"))
-        assertEquals(listOf("what's"), feed.partial("what's on"))
+    @Test fun `partials stream immediately and correct the tail in place`() {
+        val revisions = mutableListOf<String>()
+        val feed = WordFeed { revisions.add(it) }
+        assertEquals(listOf("what"), feed.partial("what"))
+        assertEquals(listOf("on"), feed.partial("what's on"))
         assertEquals(emptyList<String>(), feed.partial("what's on"))
-        assertEquals(listOf("on"), feed.partial("what's on to"))
-        assertEquals(listOf("today"), feed.final("what's on today"))
+        assertEquals(listOf("to"), feed.partial("what's on to"))
+        assertEquals(emptyList<String>(), feed.final("what's on today"))
+        assertEquals("today", revisions.last())
         // The next utterance starts over.
         assertEquals(listOf("thanks"), feed.final("thanks"))
     }
 
     @Test fun `a revision never repeats a word`() {
         val feed = WordFeed()
-        assertEquals(listOf("put", "the"), feed.partial("put the kettle"))
+        assertEquals(listOf("put", "the", "kettle"), feed.partial("put the kettle"))
         assertEquals(emptyList<String>(), feed.partial("but"))
-        assertEquals(listOf("kettle", "on"), feed.final("put the kettle on"))
+        assertEquals(listOf("on"), feed.final("put the kettle on"))
     }
 
     @Test fun `24 kHz becomes 16 kHz`() {
