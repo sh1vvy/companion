@@ -37,9 +37,7 @@ internal fun reminderFrom(json: String, now: ZonedDateTime): Reminder? = runCatc
                     if (it.isAfter(now)) it else it.withLaterOffsetAtOverlap()
                 }
             } else {
-                now.toLocalDate().atTime(time).atZone(now.zone)
-                    .let { if (it.isAfter(now)) it else it.withLaterOffsetAtOverlap() }
-                    .let { if (it.isAfter(now)) it else it.plusDays(1) }
+                nextOccurrence(time, now)
             }
         }
         Reminder(title, due.toInstant()).takeIf {
@@ -48,6 +46,20 @@ internal fun reminderFrom(json: String, now: ZonedDateTime): Reminder? = runCatc
         }
     }
 }.getOrNull()
+
+/**
+ * Next occurrence of [time] in [now]'s zone. Resolves fall-back overlaps to the upcoming offset,
+ * and avoids carrying a DST spring-forward shift onto tomorrow's wall time once today's gap has passed.
+ */
+internal fun nextOccurrence(time: LocalTime, now: ZonedDateTime): ZonedDateTime {
+    val today = now.toLocalDate()
+    val local = today.atTime(time)
+    val candidate = local.atZone(now.zone)
+        .let { if (it.isAfter(now)) it else it.withLaterOffsetAtOverlap() }
+    val gapPassed = candidate.toLocalDateTime() != local && !now.toLocalTime().isBefore(time)
+    return if (candidate.isAfter(now) && !gapPassed) candidate
+    else today.plusDays(1).atTime(time).atZone(now.zone)
+}
 
 /** What a tap on Keep asks the phone to remember, if anything: only Muse's reminder card, not yet kept or past. */
 internal fun keptReminder(card: Card, action: CardAction, now: ZonedDateTime): Reminder? =

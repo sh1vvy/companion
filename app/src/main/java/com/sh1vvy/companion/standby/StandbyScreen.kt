@@ -78,6 +78,7 @@ import kotlinx.coroutines.withContext
 import com.sh1vvy.companion.cards.ALARM_CARD_WITHIN
 import com.sh1vvy.companion.cards.CardDeckView
 import com.sh1vvy.companion.cards.Cards
+import com.sh1vvy.companion.cards.cardsChanged
 import com.sh1vvy.companion.cards.withPush
 import com.sh1vvy.companion.cards.CardKind
 import com.sh1vvy.companion.cards.KeepCardsFresh
@@ -163,12 +164,20 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
     val shelved by shelf.cards.collectAsStateWithLifecycle()
     val push by Cards.pushed.collectAsStateWithLifecycle()
     val now = moment.now
+    var lastDayAndZone by remember { mutableStateOf(now.toLocalDate() to now.zone) }
+    LaunchedEffect(now.toLocalDate(), now.zone) {
+        val current = now.toLocalDate() to now.zone
+        if (current != lastDayAndZone) {
+            lastDayAndZone = current
+            cardsChanged()
+        }
+    }
     val night = isNight(now.toLocalTime(), prefs)
     val h24 = prefs.clock24 ?: DateFormat.is24HourFormat(context)
     val tomorrow = now.plusDays(1).toLocalDate()
     val preview = night && now.toLocalTime() >= prefs.bedtime && prefs.privateBriefs && CardKind.Today in prefs.shown
     val previewMinute = if (preview) now.toEpochSecond() / 60 else -1L
-    val upcoming by produceState<TodayCard?>(null, previewMinute) {
+    val upcoming by produceState<TodayCard?>(null, previewMinute, now.zone) {
         value = if (previewMinute < 0) null else withContext(Dispatchers.IO) {
             context.agenda(now.plusDays(1))?.let { todayCard(tomorrow, it, now.zone) }
         }
@@ -522,7 +531,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
             )
         } else null,
         weather = weather?.takeIf { firstThing == null }?.let { "${it.nowC}°" },
-        alarm = alarmSoon?.takeIf { !engaged && firstThing == null }?.let { spokenTime(it.toLocalTime(), h24) },
+        alarm = alarmSoon?.takeIf { !engaged && firstThing == null }?.let { spokenTime(it.withZoneSameInstant(moment.now.zone).toLocalTime(), h24) },
         call = if (inCall) CallStrip(if (call is Call.On) elapsedText(talkedS) else null, camera) {
             cooldown.mark(SystemClock.uptimeMillis())
             muse.hangUp()
@@ -946,7 +955,7 @@ internal fun lineText(glance: Glance, now: ZonedDateTime, h24: Boolean): String 
     is Glance.Alarm -> {
         val locale = currentLocale()
         val formatter = remember(h24, locale) { DateTimeFormatter.ofPattern(if (h24) "HH:mm" else "h:mm a", locale) }
-        stringResource(R.string.alarm_at, glance.at.format(formatter))
+        stringResource(R.string.alarm_at, glance.at.withZoneSameInstant(now.zone).format(formatter))
     }
     Glance.Date -> {
         val locale = currentLocale()

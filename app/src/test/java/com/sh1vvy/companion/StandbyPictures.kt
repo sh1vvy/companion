@@ -1,10 +1,19 @@
 package com.sh1vvy.companion
 
+import android.content.res.Configuration
+import android.os.LocaleList
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalConfiguration
 import com.sh1vvy.companion.cards.WeatherCard
 import com.sh1vvy.companion.cards.CardStage
 import com.sh1vvy.companion.cards.CardDeckView
 import com.sh1vvy.companion.standby.CallStrip
+import com.sh1vvy.companion.standby.Glance
+import com.sh1vvy.companion.standby.clockText
+import com.sh1vvy.companion.standby.lineText
+import java.time.ZoneId
 import java.time.ZonedDateTime
+import java.util.Locale
 import androidx.compose.ui.semantics.SemanticsProperties as Props
 import androidx.compose.ui.semantics.getOrNull
 import org.junit.Assert.assertEquals
@@ -249,6 +258,56 @@ class StandbyPictures {
         dial("day", HomeLine(Glyph.Calendar, "17:30   Walk by the sea"), Offset(1f, 1f))
         draw("night", "23:48", "Alarm at 5:00 AM", LocalTime.of(23, 48),
             FacePose(eyeOpen = 0f, sleep = 1f), 0.6f, Offset(-1f, -1f), wakeWord = Wake.Listening)
+    }
+
+    @Test fun largeTextDocked() {
+        val docked = onePlus7.copy(screenWidth = 2340, screenHeight = 1080, orientation = ScreenOrientation.LANDSCAPE, fontScale = 2f)
+        paparazzi.unsafeUpdateConfig(docked)
+        paparazzi.snapshot("day12h") {
+            StandbyLayout(
+                "12:59", "Wednesday, 30 September", "", lightAngleAt(LocalTime.of(12, 59)),
+                { FacePose() }, { Offset(1f, 1f) }, { 0.82f }, wakeWord = Wake.Listening, alarm = "11:59 pm",
+                home = HomeDial("Contai  24°", HomeLine(Glyph.Calendar, "11:59 pm   Walk by the sea")),
+            )
+        }
+        draw("night24h", "23:59", "Wednesday, 30 September", LocalTime.of(23, 59),
+            FacePose(eyeOpen = 0f, sleep = 1f), 0.64f, Offset(-1f, -1f), wakeWord = Wake.Listening)
+    }
+
+    @Test fun largeTextCompact() {
+        val compact = DeviceConfig(
+            screenWidth = 1080, screenHeight = 1920, xdpi = 480, ydpi = 480, density = Density.XXHIGH,
+            softButtons = false, fontScale = 2f,
+        )
+        paparazzi.unsafeUpdateConfig(compact)
+        paparazzi.snapshot("day12h") {
+            StandbyLayout(
+                "12:00", "Wednesday, 30 September", "", lightAngleAt(LocalTime.NOON),
+                { FacePose() }, { Offset(1f, 1f) }, { 0.82f }, wakeWord = Wake.Listening, alarm = "12 am",
+                home = HomeDial("Contai  24°", HomeLine(Glyph.Calendar, "12 pm   Lunch")),
+            )
+        }
+    }
+
+    @Test fun largeTextLocale() {
+        val zone = ZoneId.of("Asia/Kolkata")
+        val at = ZonedDateTime.of(2026, 9, 30, 20, 8, 0, 0, zone)
+        val es = Locale.forLanguageTag("es-ES")
+        fun snap(name: String, device: DeviceConfig) {
+            paparazzi.unsafeUpdateConfig(device.copy(fontScale = 2f))
+            paparazzi.snapshot(name) {
+                val cfg = Configuration(LocalConfiguration.current).apply { setLocales(LocaleList(es)) }
+                CompositionLocalProvider(LocalConfiguration provides cfg) {
+                    StandbyLayout(
+                        clockText(at, h24 = true), lineText(Glance.Date, at, h24 = true), "", lightAngleAt(at.toLocalTime()),
+                        { FacePose() }, { Offset(1f, 1f) }, { 0.82f }, wakeWord = Wake.Listening, alarm = "00:00",
+                        home = HomeDial("Contai  24°", HomeLine(Glyph.Calendar, "00:00   Midnight")),
+                    )
+                }
+            }
+        }
+        snap("portrait", onePlus7)
+        snap("landscape", onePlus7.copy(screenWidth = 2340, screenHeight = 1080, orientation = ScreenOrientation.LANDSCAPE))
     }
 
     @Test fun emptyDeck() {
