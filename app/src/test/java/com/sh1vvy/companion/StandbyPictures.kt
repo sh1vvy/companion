@@ -169,10 +169,10 @@ class StandbyPictures {
         }
     }
 
-    @Test fun blocked() = draw("blocked", "20:08", "Allow the microphone in App info", LocalTime.of(20, 8), FacePose(wake = 1f), 1f)
+    @Test fun blocked() = draw("blocked", "20:08", "Allow microphone access in App info", LocalTime.of(20, 8), FacePose(wake = 1f), 1f)
 
     // The longest thing the line ever says.
-    @Test fun longest() = draw("longest", "20:08", "Muse can’t take calls on your account yet", LocalTime.of(20, 8), FacePose(wake = 1f), 1f, Offset(1f, 1f))
+    @Test fun longest() = draw("longest", "20:08", "I can’t start a call with Muse right now", LocalTime.of(20, 8), FacePose(wake = 1f), 1f, Offset(1f, 1f))
 
     @Test fun docked() {
         paparazzi.unsafeUpdateConfig(
