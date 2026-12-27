@@ -30,20 +30,25 @@ data class FacePose(
     val attend: Float = 0f,
 )
 
+// Keep the phase and noise multiplications finite. A broken clock draws the first frame.
+private fun frameTime(t: Double): Double =
+    if (t in -Double.MAX_VALUE / 128.0..Double.MAX_VALUE / 128.0) t else 0.0
+
 /**
  * @param t seconds since the face appeared
  * @param touchX where it was last touched, -1 to 1; it looks there while awake
  */
 fun poseAt(t: Double, wake: Float, sleep: Float, touchX: Float = 0f, touchY: Float = 0f): FacePose {
+    val seconds = frameTime(t)
     // Woken at night it only half opens its eyes.
     val lids = (1f - sleep) + sleep * wake * 0.45f
     val wander = 1f - wake
     val awakeEnough = 1f - sleep
     return FacePose(
-        breath = sin(2.0 * PI * t / BREATH_S).toFloat(),
-        eyeOpen = lids * (1f - blinkAt(t)),
-        gazeX = glance(t, seed = 11) * wander * awakeEnough + touchX * wake,
-        gazeY = glance(t, seed = 47) * 0.5f * wander * awakeEnough + touchY * wake,
+        breath = sin(2.0 * PI * seconds / BREATH_S).toFloat(),
+        eyeOpen = lids * (1f - blinkAt(seconds)),
+        gazeX = glance(seconds, seed = 11) * wander * awakeEnough + touchX * wake,
+        gazeY = glance(seconds, seed = 47) * 0.5f * wander * awakeEnough + touchY * wake,
         wake = wake,
         sleep = sleep,
     )
@@ -61,10 +66,11 @@ fun FacePose.talking(t: Double, listening: Float, thinking: Float, speaking: Flo
         mouth == 0f && lift == 0f && ponder == 0f && attend == 0f
     ) return this
 
+    val seconds = frameTime(t)
     val elsewhere = (1f - listening - thinking - speaking - ringing).coerceIn(0f, 1f)
     // It looks at you while either of you speaks, and up and away while it thinks.
-    val pondering = sin(2.0 * PI * t / PONDER_S).toFloat()
-    val pulse = 0.5f + 0.5f * sin(2.0 * PI * t / PULSE_S).toFloat()
+    val pondering = sin(2.0 * PI * seconds / PONDER_S).toFloat()
+    val pulse = 0.5f + 0.5f * sin(2.0 * PI * seconds / PULSE_S).toFloat()
     // At night it opens its eyes further to talk, but its light stays as low as when it's only woken.
     val open = 1f + 0.7f * sleep * (1f - elsewhere)
     return copy(
@@ -83,9 +89,10 @@ fun FacePose.talking(t: Double, listening: Float, thinking: Float, speaking: Flo
  * to draw with few frames; these aren't.
  */
 fun eyesMoveSoon(t: Double): Boolean {
-    val soon = t + LOOK_AHEAD_S
-    if (blinkAt(t) > 0f || blinkAt(soon) > 0f) return true
-    return glanceMoving(t) || glanceMoving(soon)
+    val seconds = frameTime(t)
+    val soon = seconds + LOOK_AHEAD_S
+    if (blinkAt(seconds) > 0f || blinkAt(soon) > 0f) return true
+    return glanceMoving(seconds) || glanceMoving(soon)
 }
 
 private fun glanceMoving(t: Double): Boolean {
