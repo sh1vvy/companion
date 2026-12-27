@@ -8,6 +8,8 @@ import kotlin.math.abs
 
 enum class Wake { Off, Starting, Listening, Unavailable }
 
+internal fun wakeEnabled(preferences: Map<String, *>) = preferences["hey_muse"] == true
+
 internal fun canListen(enabled: Boolean, visible: Boolean, link: Link, call: Call) =
     enabled && visible && link != Link.Unpaired && call.available
 
