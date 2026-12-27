@@ -58,7 +58,7 @@ import com.sh1vvy.companion.cards.Cards
 import com.sh1vvy.companion.cards.CardKind
 import com.sh1vvy.companion.cards.CardStage
 import com.sh1vvy.companion.cards.Customize
-import com.sh1vvy.companion.cards.KeepCardsFresh
+import com.sh1vvy.companion.cards.rememberMusicAndRefreshCards
 import com.sh1vvy.companion.cards.PlaybackCard
 import com.sh1vvy.companion.cards.PrefsStore
 import com.sh1vvy.companion.cards.Shelf
@@ -120,13 +120,14 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
     val store = remember { PrefsStore(context) }
     val prefs by store.prefs.collectAsStateWithLifecycle()
     val shelf = Shelf.Main
-    KeepCardsFresh(shelf)
+    val musicActive = rememberMusicAndRefreshCards(shelf)
     val shelved by shelf.cards.collectAsStateWithLifecycle()
     val push by Cards.pushed.collectAsStateWithLifecycle()
     val places = remember(shelved, moment, prefs, push) {
         deckOf(withPhoneAlarm(shelved, moment.nextAlarm, moment.now) + listOfNotNull(push?.card), prefs)
     }
-    val deck = rememberDeck(shelf, places, prefs, engaged, push, ring != null)
+    val dayHome = !night && call == Call.None && glanceFor(moment.copy(nextAlarm = null)) == Glance.Date
+    val deck = rememberDeck(shelf, places, prefs, engaged, push, ring != null, inlineUpdates = dayHome)
     val h24 = prefs.clock24 ?: DateFormat.is24HourFormat(context)
     BackHandler(deck.customizing || deck.showing != null) {
         if (deck.customizing) deck.customizing = false else deck.close()
@@ -372,6 +373,13 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
                 muse.enableWakeWord(on)
             else askWake.launch(Manifest.permission.RECORD_AUDIO)
         },
+        home = if (dayHome && !prompting) {
+            HomeDial(
+                weather?.let { "${it.place}  ${it.nowC}°" },
+                homeLine(places, moment.now, h24, musicActive && CardKind.Playback in prefs.shown,
+                    stringResource(R.string.audio_active)),
+            )
+        } else null,
         weather = weather?.let { "${it.nowC}°" },
         alarm = alarmSoon?.takeIf { !engaged }?.let { spokenTime(it.toLocalTime(), h24) },
         call = if (inCall) CallStrip(if (call is Call.On) elapsedText(talkedS) else null) {

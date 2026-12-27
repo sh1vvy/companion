@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
@@ -112,15 +113,14 @@ internal fun todayCard(day: LocalDate, events: List<AgendaItem>, zone: ZoneId): 
 /** Puts the phone's cards on [this], replacing the last lot. Quiet: the phone's own news never pops up by itself. */
 fun Shelf.stock(cards: List<Card>) = restock({ it.id.startsWith(PHONE_CARD) }, cards)
 
-/** shivvy is in Durgapur. */
-val HOME = City.Durgapur
+val HOME = City.Contai
 
 /**
  * Keeps the phone's cards on [shelf] while the screen is up, and asks once for the calendar, so Today has
  * something true to say.
  */
 @Composable
-fun KeepCardsFresh(shelf: Shelf = Shelf.Main, city: City = HOME) {
+fun rememberMusicAndRefreshCards(shelf: Shelf = Shelf.Main, city: City = HOME): Boolean {
     val context = LocalContext.current.applicationContext
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val askCalendar = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { cardsChanged() }
@@ -135,12 +135,17 @@ fun KeepCardsFresh(shelf: Shelf = Shelf.Main, city: City = HOME) {
     val feed = remember(context) {
         CardFeed(save = { context.saveReminder(it) }, remove = { context.removeReminder(it) }, words = context::getString)
     }
+    val music = remember { mutableStateOf(false) }
     LaunchedEffect(shelf, feed, city) {
         shelf.onAction = { card, action -> feed.acted(card, action) }
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            context.cardData(city).collect { data -> shelf.stock(feed.cards(data, ZoneId.systemDefault())) }
+            context.cardData(city).collect { data ->
+                music.value = data.musicActive
+                shelf.stock(feed.cards(data, ZoneId.systemDefault()))
+            }
         }
     }
+    return music.value
 }
 
 private const val ASKED_CALENDAR = "asked_calendar"

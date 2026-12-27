@@ -1,0 +1,109 @@
+package com.sh1vvy.companion.standby
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.*
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.*
+import com.sh1vvy.companion.InstrumentSans
+import com.sh1vvy.companion.cards.*
+import java.time.ZonedDateTime
+import java.time.temporal.ChronoUnit
+
+data class HomeDial(val weather: String?, val line: HomeLine?)
+data class HomeLine(val icon: Glyph, val text: String)
+
+// Use the existing minute tick and the already filtered deck. No additional idle timer.
+internal fun homeLine(cards: List<Card>, now: ZonedDateTime, h24: Boolean, active: Boolean, audio: String): HomeLine? {
+    val lines = mutableListOf<HomeLine>()
+    val events = cards.filterIsInstance<TodayCard>().filter { it.day == now.toLocalDate() }
+        .flatMap { it.events }.filter { it.title.isNotBlank() }
+    val minute = now.toLocalTime().truncatedTo(ChronoUnit.MINUTES)
+    val next = events.filter { it.at?.let { time -> time >= minute } == true }.minByOrNull { it.at!! }
+        ?: events.firstOrNull { it.at == null }
+    next?.let { event ->
+        lines += HomeLine(Glyph.Calendar, event.at?.let { spokenTime(it, h24) + "   " }.orEmpty() + event.title)
+    }
+    val ms = now.toInstant().toEpochMilli()
+    val track = cards.filterIsInstance<PlaybackCard>().lastOrNull { it.playing && it.positionAt(ms) < it.lengthS }
+    if (track != null) {
+        val music = HomeLine(Glyph.Music, listOf(track.title, track.artist).filter { it.isNotBlank() }.joinToString(" · "))
+        if (track.id == MUSE_SLOT) return music
+        lines += music
+    } else if (active) lines += HomeLine(Glyph.Music, audio)
+    cards.filterIsInstance<DeliveryCard>().lastOrNull()?.let { parcel ->
+        val status = parcel.detail?.takeIf { it.isNotBlank() } ?: parcel.steps.lastOrNull { it.done }?.what
+        val delivery = HomeLine(Glyph.Parcel, listOfNotNull(parcel.title, status).joinToString(" · "))
+        if (parcel.id == MUSE_SLOT) return delivery
+        lines += delivery
+    }
+    return if (lines.isEmpty()) null else lines[Math.floorMod(now.toEpochSecond() / 60, lines.size.toLong()).toInt()]
+}
+
+private val Apricot = Color(0xFFECA66E)
+private val Linen = Color(0xFFC6BBAA)
+
+@Composable
+internal fun DayClock(
+    time: String, date: String, home: HomeDial, alarm: String?, width: Dp, size: Dp,
+    ink: () -> Float, compact: () -> Float, wake: @Composable () -> Unit,
+) {
+    val type = TextStyle(fontFamily = InstrumentSans, color = Linen, fontSize = 16.sp, lineHeight = 22.sp)
+    val fit = TextAutoSize.StepBased(12.sp, 17.sp, .5.sp)
+    val details = Modifier.fold(vertical = false) { 1f - compact() }.fold { 1f - compact() }.graphicsLayer { alpha = ink() }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(details.widthIn(max = width), verticalAlignment = Alignment.CenterVertically) {
+            BasicText(date, Modifier.weight(1f, fill = false), style = type, maxLines = 1, autoSize = fit, overflow = TextOverflow.Ellipsis)
+            home.weather?.let {
+                Spacer(Modifier.width(18.dp))
+                BasicText(it, style = type.copy(color = Apricot), maxLines = 1)
+            }
+        }
+        val clock = with(LocalDensity.current) { size.toSp() }
+        BasicText(
+            buildAnnotatedString {
+                append(time.substringBefore(':'))
+                withStyle(SpanStyle(color = Apricot)) { append(":") }
+                append(time.substringAfter(':'))
+            },
+            Modifier.shrink { 1f - .58f * compact() }.graphicsLayer { alpha = ink() }
+                .drawWithContent {
+                    drawContent()
+                    val y = this.size.height * .515f
+                    drawLine(Color.Black, Offset(0f, y), Offset(this.size.width, y), 1.25.dp.toPx())
+                },
+            style = type.copy(color = HearthInk, fontSize = clock, lineHeight = clock,
+                letterSpacing = (-.045).em, fontFeatureSettings = "tnum", textAlign = TextAlign.Center),
+            maxLines = 1,
+        )
+        Column(Modifier.fold(vertical = false) { 1f - compact() }.fold { 1f - compact() }.widthIn(max = width), horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (alarm != null) {
+                    Row(Modifier.graphicsLayer { alpha = ink() }, verticalAlignment = Alignment.CenterVertically) {
+                        GlyphIcon(Glyph.Alarm, 18.dp, Apricot)
+                        Spacer(Modifier.width(6.dp))
+                        BasicText(alarm, style = type.copy(color = Apricot), maxLines = 1)
+                    }
+                }
+                wake()
+            }
+            home.line?.let {
+                Row(Modifier.padding(top = 14.dp).graphicsLayer { alpha = ink() }, verticalAlignment = Alignment.CenterVertically) {
+                    GlyphIcon(it.icon, 17.dp, Linen)
+                    Spacer(Modifier.width(8.dp))
+                    BasicText(it.text, style = type, autoSize = fit, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}

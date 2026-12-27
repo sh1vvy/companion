@@ -85,6 +85,7 @@ fun StandbyLayout(
     weather: String? = null,
     alarm: String? = null,
     call: CallStrip? = null,
+    home: HomeDial? = null,
 ) {
     val spot = remember { Spot() }
     BoxWithConstraints(modifier.fillMaxSize().background(Color.Black), Alignment.Center) {
@@ -115,7 +116,11 @@ fun StandbyLayout(
         }
         val words = @Composable {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Words(time, line, clockSize, lineWidth, ink, lineInk, wakeWord, onWakeWord, weather, alarm, compact, keepLine)
+                if (home != null) {
+                    DayClock(time, line, home, alarm, lineWidth, min(lineWidth * .395f, this@BoxWithConstraints.maxHeight * .39f), ink, compact) {
+                        if (wakeWord != null) WakeSwitch(wakeWord, onWakeWord, ink)
+                    }
+                } else Words(time, line, clockSize, lineWidth, ink, lineInk, wakeWord, onWakeWord, weather, alarm, compact, keepLine)
                 if (call != null) CallRow(call, lineInk)
             }
         }
@@ -137,7 +142,7 @@ fun StandbyLayout(
                 stage()
             }
         } else {
-            val lift = min(120.dp, maxHeight * 0.135f)
+            val lift = if (home != null) 36.dp else min(120.dp, maxHeight * 0.135f)
             Column(drifting, Arrangement.Center, Alignment.CenterHorizontally) {
                 face()
                 words()
@@ -257,25 +262,7 @@ private fun Words(
         } else {
             Row(Modifier.widthIn(max = lineWidth), verticalAlignment = Alignment.CenterVertically) {
                 caption(Modifier.weight(1f, fill = false))
-                val on = wakeWord == Wake.Listening || wakeWord == Wake.Starting
-                Box(
-                    Modifier.graphicsLayer { alpha = ink() }
-                        .toggleable(on, role = Role.Switch, onValueChange = onWakeWord)
-                        .padding(start = 12.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    BasicText(
-                        stringResource(when (wakeWord) {
-                            Wake.Off -> R.string.wake_off
-                            Wake.Starting -> R.string.wake_starting
-                            Wake.Listening -> R.string.wake_listening
-                            Wake.Unavailable -> R.string.wake_unavailable
-                        }),
-                        style = TextStyle(color = if (on) HearthInk else HearthLine, fontFamily = InstrumentSans,
-                            fontSize = 14.sp, lineHeight = 24.sp),
-                        maxLines = 1,
-                    )
-                }
+                WakeSwitch(wakeWord, onWakeWord, ink)
             }
         }
         if (alarm != null) {
@@ -292,7 +279,30 @@ private fun Words(
     }
 }
 
-private val HearthInk = Color(0xFFF4E4CC)
+@Composable
+private fun WakeSwitch(wakeWord: Wake, onWakeWord: (Boolean) -> Unit, ink: () -> Float) {
+    val on = wakeWord == Wake.Listening || wakeWord == Wake.Starting
+    Box(
+        Modifier.graphicsLayer { alpha = ink() }
+            .toggleable(on, role = Role.Switch, onValueChange = onWakeWord)
+            .padding(start = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(
+            stringResource(when (wakeWord) {
+                Wake.Off -> R.string.wake_off
+                Wake.Starting -> R.string.wake_starting
+                Wake.Listening -> R.string.wake_listening
+                Wake.Unavailable -> R.string.wake_unavailable
+            }),
+            style = TextStyle(color = if (on) HearthInk else HearthLine, fontFamily = InstrumentSans,
+                fontSize = 14.sp, lineHeight = 24.sp),
+            maxLines = 1,
+        )
+    }
+}
+
+internal val HearthInk = Color(0xFFF4E4CC)
 // At daytime brightness the clock and supporting line land at 82% and 62% of the same ink.
 private val HearthLine = HearthInk.copy(alpha = 0.62f / 0.82f)
 /** The next alarm, warmer than the date so the eye finds it, and no brighter. */

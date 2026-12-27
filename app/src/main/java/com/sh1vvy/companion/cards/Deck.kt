@@ -127,6 +127,7 @@ class DeckState internal constructor(private val scope: CoroutineScope) {
 @Composable
 fun rememberDeck(
     shelf: Shelf, deck: List<Card>, prefs: CardPrefs, engaged: Boolean, push: Presentation?, ringing: Boolean,
+    inlineUpdates: Boolean = false,
 ): DeckState {
     val scope = rememberCoroutineScope()
     val state = remember(shelf) { DeckState(scope) }
@@ -151,7 +152,10 @@ fun rememberDeck(
     }
     // A single update carries both the arrival and its content. Voice turns never reset the timer.
     LaunchedEffect(push, ringing) {
-        if (arrivalShows(push?.card, prefs, engaged, ringing)) state.show(push?.card)
+        val card = push?.card
+        // A full presentation would cover the home line for the entire lifetime of the push.
+        val inline = inlineUpdates && !state.open && (card is DeliveryCard || (card is PlaybackCard && card.playing))
+        if (!inline && arrivalShows(card, prefs, engaged, ringing)) state.show(card)
     }
     LaunchedEffect(state.showing, state.touches, prefs.recedeAfterS, state.customizing) {
         if (state.showing == null || state.customizing) return@LaunchedEffect
