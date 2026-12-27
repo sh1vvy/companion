@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -22,6 +23,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp as mix
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.paneTitle
@@ -67,6 +69,7 @@ fun CardDeckView(
     reveal: () -> Float,
     ink: () -> Float,
     modifier: Modifier = Modifier,
+    active: Boolean = true,
     slide: () -> Float = { 0f },
     drop: () -> Float = { 0f },
     onAction: (CardAction) -> Unit = {},
@@ -74,8 +77,21 @@ fun CardDeckView(
     onGo: (Card?) -> Unit = {},
 ) {
     // Announce the destination without speaking private card contents.
-    val destination = stringResource((card as? Brief)?.labelRes ?: card.kind.label)
-    Column(modifier.semantics {
+    val labels = places.map { stringResource((it as? Brief)?.labelRes ?: it.kind.label) }
+    val counts = labels.groupingBy { it }.eachCount()
+    val seen = mutableMapOf<String, Int>()
+    val destinations = labels.map { label ->
+        val total = counts.getValue(label)
+        if (total == 1) label else {
+            val number = seen.getOrDefault(label, 0) + 1
+            seen[label] = number
+            stringResource(R.string.card_numbered, label, number, total)
+        }
+    }
+    val destination = destinations.getOrNull(places.indexOfFirst { it.id == card.id })
+        ?: stringResource((card as? Brief)?.labelRes ?: card.kind.label)
+    // Keep drawing through the recede, but retire the pane and its actions immediately.
+    Column(if (!active) modifier.clearAndSetSemantics {} else modifier.semantics {
         paneTitle = destination
         isTraversalGroup = true
         traversalIndex = 1f
@@ -93,32 +109,35 @@ fun CardDeckView(
                 alpha = fadeX * fadeY
             },
         )
-        Rail(places, card.id, unit, ink, reveal, onGo)
+        Rail(places, destinations, card.id, unit, ink, reveal, onGo)
     }
 }
 
 /** A dot for standby and one for each card; the one on show stretches into a dash. */
 @Composable
-private fun Rail(places: List<Card>, at: String, unit: Dp, ink: () -> Float, reveal: () -> Float, onGo: (Card?) -> Unit) {
+private fun Rail(places: List<Card>, destinations: List<String>, at: String, unit: Dp, ink: () -> Float, reveal: () -> Float, onGo: (Card?) -> Unit) {
     val target = minOf(48.dp, unit * 82 / (places.size + 1))
     val standby = stringResource(R.string.standby)
-    Row(Modifier.semantics { isTraversalGroup = true }.padding(top = unit * 5).rise(reveal, 4).graphicsLayer { alpha = ink() }) {
-        (listOf<Card?>(null) + places).forEach { place ->
-            val on = place?.id == at
-            // The dash stretches and warms as its card arrives, instead of jumping between dots.
-            val stretch by animateFloatAsState(if (on) 1f else 0f, tween(RAIL_MS, easing = FastOutSlowInEasing), label = "rail")
-            Box(
-                // A finger's height to aim at, however small the dots are drawn.
-                Modifier.size(target, maxOf(unit * 11, 48.dp))
-                    .semantics { selected = on }
-                    .pressable((place as? Brief)?.let { stringResource(it.labelRes) } ?: place?.kind?.label?.let { stringResource(it) } ?: standby) { onGo(place) },
-                contentAlignment = Alignment.Center,
-            ) {
+    Row(Modifier.semantics { isTraversalGroup = true; traversalIndex = 1f }.padding(top = unit * 5).rise(reveal, 4).graphicsLayer { alpha = ink() }) {
+        (listOf<Card?>(null) + places).forEachIndexed { index, place ->
+            // A shelf insertion must not transfer focus to a different card at the old index.
+            key(place?.id) {
+                val on = place?.id == at
+                // The dash stretches and warms as its card arrives, instead of jumping between dots.
+                val stretch by animateFloatAsState(if (on) 1f else 0f, tween(RAIL_MS, easing = FastOutSlowInEasing), label = "rail")
                 Box(
-                    Modifier.size(unit * lerp(1.5f, 5f, stretch), unit * 1.5f).drawBehind {
-                        drawRoundRect(mix(RailRest, Gold, stretch), Offset.Zero, Size(size.width, size.height), CornerRadius(size.height / 2))
-                    },
-                )
+                    // A finger's height to aim at, however small the dots are drawn.
+                    Modifier.size(target, maxOf(unit * 11, 48.dp))
+                        .semantics { selected = on }
+                        .pressable(if (place == null) standby else destinations[index - 1]) { onGo(place) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier.size(unit * lerp(1.5f, 5f, stretch), unit * 1.5f).drawBehind {
+                            drawRoundRect(mix(RailRest, Gold, stretch), Offset.Zero, Size(size.width, size.height), CornerRadius(size.height / 2))
+                        },
+                    )
+                }
             }
         }
     }
