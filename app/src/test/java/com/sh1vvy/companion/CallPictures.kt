@@ -48,6 +48,11 @@ class CallPictures {
         ring("ringingDocked", LocalTime.of(16, 40), 0.6)
     }
 
+    @Test fun ringingDockedAtNight() {
+        paparazzi.unsafeUpdateConfig(docked)
+        ring("ringingDockedAtNight", LocalTime.of(2, 16), 0.6, sleep = 1f)
+    }
+
     private fun inCall(name: String, line: String, pose: FacePose, elapsed: String?, at: LocalTime = LocalTime.of(20, 42), drift: Offset = Offset.Zero, camera: State? = null) =
         paparazzi.snapshot(name) {
             StandbyLayout(

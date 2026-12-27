@@ -40,6 +40,7 @@ import com.sh1vvy.companion.cards.WeatherCard
 import com.sh1vvy.companion.face.FacePose
 import com.sh1vvy.companion.face.poseAt
 import com.sh1vvy.companion.face.talking
+import com.sh1vvy.companion.standby.CARD_NIGHT_INK
 import com.sh1vvy.companion.standby.CallStrip
 import com.sh1vvy.companion.standby.StandbyLayout
 import com.sh1vvy.companion.standby.lightAngleAt
@@ -162,6 +163,8 @@ class CardsPictures {
         val prefs = CardPrefs(privateBriefs = true)
         val evening = briefFor(end, prefs, data, start, false)!!
         val dawn = briefFor(start, prefs, data, null, false)!!
+        card("windDownPortrait", evening, end, pose = poseAt(5.2, wake = 0f, sleep = 1f),
+            ink = 0.6f, cardInk = CARD_NIGHT_INK, places = all + evening)
         card("morningPortrait", dawn, start, places = all + dawn)
         paparazzi.unsafeUpdateConfig(docked)
         card("morning", dawn, start, places = all + dawn, drift = Offset(1f, 1f))
@@ -203,10 +206,20 @@ class CardsPictures {
     @Test fun movieTicket() = card("movieTicket", movieTicket, places = all + movieTicket)
     @Test fun movieShowtimes() = card("movieShowtimes", movieShowtimes, places = listOf(movieShowtimes))
     @Test fun movieMinimal() = card("movieMinimal", movieMinimal, places = listOf(movieMinimal))
-    @Test fun movieAtNight() = card(
-        "movieAtNight", movieTicket, at = night, pose = poseAt(5.2, wake = 1f, sleep = 1f),
-        ink = 0.64f, cardInk = 0.6f, places = listOf(movieTicket),
+    private fun nightCard(name: String, selected: Card, places: List<Card> = all) = card(
+        name, selected, at = night, pose = poseAt(5.2, wake = 1f, sleep = 1f),
+        ink = 0.64f, cardInk = CARD_NIGHT_INK, places = places,
     )
+
+    @Test fun reminderAtNight() = nightCard("reminderAtNight", reminder)
+    @Test fun playbackAtNight() = nightCard("playbackAtNight", song)
+    @Test fun movieAtNight() = nightCard("movieAtNight", movieTicket, listOf(movieTicket))
+
+    @Test fun dockedMovieAtNight() {
+        paparazzi.unsafeUpdateConfig(docked)
+        nightCard("dockedMovieAtNight", movieShowtimes, listOf(movieShowtimes))
+    }
+
     @Test fun movieLongest() {
         val longestMovie = MovieCard(
             "ml", "Everything Everywhere All at Once", "INOX Junction Mall City Centre",
@@ -279,7 +292,14 @@ class CardsPictures {
         )
     }
 
-    @Test fun standbyFilledNight() = paparazzi.snapshot("standbyFilledNight") {
+    @Test fun standbyFilledNight() = filledNight("standbyFilledNight")
+
+    @Test fun dockedStandbyFilledNight() {
+        paparazzi.unsafeUpdateConfig(docked)
+        filledNight("dockedStandbyFilledNight")
+    }
+
+    private fun filledNight(name: String) = paparazzi.snapshot(name) {
         StandbyLayout(
             "11:18", "Sunday, 27 December", "", lightAngleAt(LocalTime.of(23, 18)), { FacePose(eyeOpen = 0f, sleep = 1f) },
             { Offset(1f, 1f) }, { 0.64f }, alarm = "5:00 am",
