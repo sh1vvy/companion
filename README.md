@@ -28,9 +28,10 @@ camera permission. Muse is told it can't turn the camera on.
 
 **Incoming calls** use `call.ring` while connected. Tap Answer or the face to talk, or Decline
 to dismiss. Ringing stops after 30 seconds. A foreground service tries to keep the paired link
-connected even with the screen off. **Ring when I’m closed** in Customize is off by default.
-Enable it and allow notifications to receive calls away from standby. Android’s full-screen alert
-setting controls whether a call can light the lock screen. The microphone waits for an answer.
+connected even with the screen off. It tries again as soon as a network becomes usable, including
+after a per-app network switch or Data Saver unblocks it, but not on signal changes. **Ring when I’m
+closed** in Customize is off by default. Enable it and allow notifications to receive calls away from
+standby. Android’s full-screen alert setting controls whether a call can light the lock screen. The microphone waits for an answer.
 
 **Hey Muse** is off by default. Once paired, tap **Hey Muse off** beside the date or alarm to enable it.
 The filled dot and **Hey Muse on** mean the microphone is listening continuously, including at night.
@@ -118,13 +119,17 @@ tools/build-wakeword.sh              # once per checkout and after deleting the 
 ./gradlew :app:installDebug           # onto a connected phone
 ```
 
-Unit tests and lint can run without the native runner. Without a `local.properties`, set `ANDROID_HOME`.
+Unit tests and lint can run without the native runner, but packaging an APK can't: `checkWakewordRunner`
+stops the build until `tools/build-wakeword.sh` has written it. Without a `local.properties`, set `ANDROID_HOME`.
 The Python tests run outside Gradle:
 
 ```sh
 PYTHONDONTWRITEBYTECODE=1 uv run -q --no-project --python 3.11 --with 'cryptography==42.0.8' \
   --with 'websockets==17.2' app/src/test/python/test_companion_link.py
 ```
+
+On `main` at 3f33162 that is 323 Gradle unit tests and 32 Python tests, all passing. Lint reports six warnings:
+a newer Gradle, four newer library versions and no x86_64 build for ChromeOS. They are left in place on purpose.
 
 ### Building with Hey Muse
 
