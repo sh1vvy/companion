@@ -375,6 +375,41 @@ class LinkTest(unittest.TestCase):
             self.assertNotIn("Traceback", text)
             self.assertNotIn("Stack", text)
             self.assertGreaterEqual(logging.getLogger("websockets").getEffectiveLevel(), logging.WARNING)
+
+            # Paths that skip a logger's own message: a task's failure nobody awaited (asyncio puts its repr in
+            # the message), an uncaught error on another thread, and an unraisable one. All go to stderr.
+            stream.seek(0)
+            stream.truncate()
+            self.assertEqual(len(logging.getLogger("asyncio").filters), 1)   # configured twice, filtered once
+
+            async def forgotten():
+                async def fail():
+                    raise ValueError("mgst_forgotten-task")
+                task = asyncio.get_running_loop().create_task(fail())
+                await asyncio.sleep(0)
+                del task
+            asyncio.run(forgotten())
+            import gc
+            gc.collect()
+
+            def fail_on_a_thread():
+                raise ValueError("mgst_thread")
+            thread = threading.Thread(target=fail_on_a_thread)
+            with mock.patch("sys.stderr", io.StringIO()) as stderr:
+                thread.start()
+                thread.join()
+
+                class Unraisable:
+                    def __del__(self):
+                        raise ValueError("mgst_unraisable")
+                Unraisable()
+                gc.collect()
+            text = stream.getvalue() + stderr.getvalue()
+            self.assertIn("a background task failed", text)
+            self.assertIn("a thread stopped (ValueError)", text)
+            self.assertIn("an error was ignored (ValueError)", text)
+            self.assertNotIn("mgst_", text)
+            self.assertNotIn("Traceback", text)
         finally:
             root.handlers[:], level = saved
             root.setLevel(level)

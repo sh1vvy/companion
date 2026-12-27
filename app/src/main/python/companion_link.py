@@ -108,6 +108,30 @@ def _quiet_logs():
     # websockets debug log includes the Authorization header. Silence both, standby link included.
     for name in ("musegadget", "websockets"):
         logging.getLogger(name).setLevel(logging.CRITICAL + 1)
+    # asyncio puts the failed task's repr, exception text included, in the message itself.
+    background = logging.getLogger("asyncio")
+    if not any(isinstance(f, _MessageOnlyClass) for f in background.filters):
+        background.addFilter(_MessageOnlyClass())
+    # Uncaught errors on other threads, and unraisable ones, skip logging and print their text to stderr.
+    threading.excepthook = _thread_error
+    sys.unraisablehook = _unraisable
+
+
+class _MessageOnlyClass(logging.Filter):
+    """Swaps a record's message for a fixed one. The formatter then adds only the exception's class name."""
+
+    def filter(self, record):
+        record.msg, record.args = "a background task failed", None
+        return True
+
+
+def _thread_error(args):
+    if args.exc_type is not SystemExit:
+        log.warning("a thread stopped (%s)", args.exc_type.__name__)
+
+
+def _unraisable(unraisable):
+    log.warning("an error was ignored (%s)", unraisable.exc_type.__name__)
 
 
 class _BleServer:
