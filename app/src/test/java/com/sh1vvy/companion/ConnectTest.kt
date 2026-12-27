@@ -43,6 +43,7 @@ class ConnectPictures {
     @Test fun waiting() = draw("waiting", Pairing.Waiting("MuseGadget7A3F2C"))
     @Test fun connected() = draw("connected", Pairing.Paired, connected = true)
     @Test fun offline() = draw("offline", Pairing.Failed(Pairing.Why.Offline))
+    @Test fun otherFailure() = draw("otherFailure", Pairing.Failed(Pairing.Why.Other))
     @Test fun failed() = draw("failed", Pairing.Failed(Pairing.Why.BluetoothOff))
 
     // The longest step, on its side: the button has to stay in reach.

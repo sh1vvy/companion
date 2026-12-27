@@ -324,7 +324,7 @@ private fun UpdateCard() {
                 release = found
                 apk = cached
                 message = when {
-                    found == null -> "No newer release available."
+                    found == null -> "No updates available."
                     cached != null -> installHint
                     else -> ""
                 }
@@ -335,7 +335,7 @@ private fun UpdateCard() {
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            message = if (downloading) "Couldn’t download or verify the update." else "Couldn’t check. Reopen Customize to retry."
+            message = if (downloading) "I couldn’t get the update." else "Couldn’t check. Reopen Customize to retry."
         } finally {
             downloading = false
         }
@@ -350,7 +350,7 @@ private fun UpdateCard() {
                 openInstaller(context, ready)
             } catch (_: Exception) {
                 apk = null
-                message = "Couldn’t open the installer. Try downloading again."
+                message = "Try downloading the update again."
             }
         }
     }

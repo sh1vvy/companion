@@ -216,7 +216,7 @@ fun ConnectLayout(
                             Pairing.Why.BluetoothOff -> stringResource(R.string.failed_bluetooth)
                             Pairing.Why.NoPermission -> stringResource(R.string.failed_permission)
                             Pairing.Why.TimedOut -> stringResource(R.string.failed_timeout)
-                            Pairing.Why.Other -> stringResource(R.string.failed_other, at.detail)
+                            Pairing.Why.Other -> stringResource(R.string.failed_other)
                         }
                         Words(stringResource(R.string.failed_title), why)
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

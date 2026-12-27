@@ -38,7 +38,7 @@ sealed interface Pairing {
     data object Opening : Pairing
     data class Waiting(val name: String) : Pairing
     data object Paired : Pairing
-    data class Failed(val why: Why, val detail: String = "") : Pairing
+    data class Failed(val why: Why) : Pairing
 
     enum class Why { Offline, BluetoothOff, NoPermission, TimedOut, Other }
 }
@@ -111,7 +111,7 @@ class Muse private constructor(private val context: Context) {
                 end == "window_closed" -> Pairing.Failed(Pairing.Why.TimedOut)
                 end == "invalid_sdk_token" -> Pairing.WrongKey
                 end == "bluetooth:${MuseRadio.OFF}" -> Pairing.Failed(Pairing.Why.BluetoothOff)
-                else -> Pairing.Failed(Pairing.Why.Other, end.substringAfter(':'))
+                else -> Pairing.Failed(Pairing.Why.Other)
             }
             if (end == "paired") {
                 updateLink(Link.Connecting)

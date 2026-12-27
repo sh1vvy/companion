@@ -40,7 +40,7 @@
     <string name="call_how_to_end">Tap End, or my face, to hang up</string>
     <string name="call_no_microphone">I need the microphone to hear you</string>
     <string name="call_microphone_blocked">Allow the microphone in App info</string>
-    <string name="call_audio">The microphone or speaker stopped working</string>
+    <string name="call_audio">I couldn’t use the mic or speaker</string>
     <string name="call_refused">Muse can’t take calls on your account yet</string>
     <string name="call_unreachable">I couldn’t reach Muse</string>
     <string name="call_dropped">I lost Muse. Tap to try again</string>
@@ -74,12 +74,12 @@
     <string name="done">Done</string>
     <string name="again">Try again</string>
     <string name="failed_title">That didn’t work</string>
-    <string name="failed_offline">I can’t get online. Check the Wi-Fi, and that this phone lets me use it: App info, Mobile data &amp; Wi-Fi, Allow network access.</string>
+    <string name="failed_offline">Check Wi-Fi and “Allow network access”.</string>
     <string name="app_info">App info</string>
     <string name="failed_bluetooth">Bluetooth is off. Turn it on, then try again.</string>
     <string name="failed_permission">I need the Nearby devices permission so the Muse app can find me.</string>
     <string name="failed_timeout">Pairing ended before the Muse app finished.</string>
-    <string name="failed_other">Something went wrong while pairing: %1$s</string>
+    <string name="failed_other">I couldn’t connect to Muse.</string>
 
     <string name="standby">Standby</string>
     <string name="card_weather">Weather</string>
