@@ -106,4 +106,68 @@ class RemindersTest {
         shelf.bringForward(card.id)
         assertNotEquals(first, shelf.arrival.value)   // each time is news
     }
+
+    @Test fun reminderParsingAndKeepBoundaries() {
+        val exactMinute = ZonedDateTime.of(2026, 12, 27, 9, 10, 0, 0, zone)
+        // in_min=1 with seconds > 0 truncates to next minute (still after now); 0 or negative rejected.
+        assertEquals(at(9, 11).toInstant(), reminderFrom("""{"title":"Sip","in_min":1}""", now)?.due)
+        assertNull(reminderFrom("""{"title":"Sip","in_min":0}""", now))
+        assertNull(reminderFrom("""{"title":"Sip","in_min":0}""", exactMinute))
+        assertNull(reminderFrom("""{"title":"Sip","in_min":-5}""", now))
+        // 6*24*60 minutes lands on day +6 (allowed); crossing onto day +7 is rejected.
+        assertNotNull(reminderFrom("""{"title":"Week","in_min":8640}""", exactMinute))
+        assertNull(reminderFrom("""{"title":"Too far","in_min":8641}""", ZonedDateTime.of(2026, 12, 27, 23, 59, 0, 0, zone)))
+        // Exact now with `at` rolls to tomorrow if no date, rejected if date is today.
+        assertEquals(at(9, 10, days = 1).toInstant(), reminderFrom("""{"title":"Daily","at":"09:10"}""", exactMinute)?.due)
+        assertNull(reminderFrom("""{"title":"Now","at":"09:10","date":"2026-12-27"}""", exactMinute))
+        // Trimmed title up to exact 80 chars succeeds; bad time or impossible date rejected.
+        assertNotNull(reminderFrom("""{"title":" ${"a".repeat(80)} ","at":"16:00"}""", now))
+        assertNull(reminderFrom("""{"title":"Bad time","at":"9:00"}""", now))
+        assertNull(reminderFrom("""{"title":"Bad date","at":"10:00","date":"2026-02-29"}""", now))
+
+        // keptReminder: exact now excluded, whitespace trimmed, non-ReminderCard on MUSE_SLOT ignored.
+        assertNull(keptReminder(ReminderCard(MUSE_SLOT, "Now", now), CardAction.Keep, now))
+        assertEquals(Reminder("Call", at(18).toInstant()), keptReminder(ReminderCard(MUSE_SLOT, " Call ", at(18)), CardAction.Keep, now))
+        assertNull(keptReminder(AlarmCard(MUSE_SLOT, at(18)), CardAction.Keep, now))
+        assertNull(keptReminder(ReminderCard(MUSE_SLOT, "Call", at(18)), CardAction.Later(10), now))
+    }
+
+    @Test fun comingDueWindowBoundariesDoubleSnoozeAndDoneRules() {
+        val item = Reminder("Stretch", at(16).toInstant())
+        val phone = Phone(item)
+        val feed = feed(phone)
+        fun tick(t: Instant, events: List<AgendaItem>? = null) =
+            feed.cards(phone.data(events), zone).let { feed.comingDue(phone.data(events), t) }
+
+        // Exact DUE_WINDOW (5 min past due) is excluded; 1 ms inside window is included.
+        assertNull(tick(at(16, 5).toInstant()))
+        assertEquals(reminderId(item), tick(at(16, 5).toInstant().minusMillis(1)))
+        // Once removed from store and re-added, announced retention lets it fire again.
+        phone.store.clear()
+        assertNull(tick(at(16, 1).toInstant()))
+        phone.store += item
+        assertEquals(reminderId(item), tick(at(16, 1).toInstant()))
+
+        // Double snooze keeps original card ID; Done on snoozed keeps snoozed=true; Later on done is ignored.
+        val original = feed.cards(phone.data(), zone).single() as ReminderCard
+        feed.acted(original, CardAction.Later(10))
+        val firstMove = feed.cards(phone.data(), zone).single() as ReminderCard
+        feed.acted(firstMove, CardAction.Later(15))
+        val secondMove = feed.cards(phone.data(), zone).single() as ReminderCard
+        assertEquals(original.id, secondMove.id)
+        assertEquals(at(16, 25), secondMove.at)
+        assertTrue(secondMove.snoozed)
+        feed.acted(secondMove, CardAction.Done)
+        val doneSnoozed = feed.cards(phone.data(), zone).single() as ReminderCard
+        assertTrue(doneSnoozed.done && doneSnoozed.snoozed)
+        feed.acted(doneSnoozed, CardAction.Later(30))
+        assertTrue(phone.store.isEmpty())
+
+        // Blank event title is ignored by comingDue; event at exact EVENT_AHEAD (10m) fires, exact start does not.
+        val events = listOf(AgendaItem("   ", at(10).toInstant(), false), AgendaItem("Sync", at(10).toInstant(), false))
+        assertNull(tick(at(9, 50).toInstant().minusMillis(1), events))
+        assertEquals(TODAY_CARD, tick(at(9, 50).toInstant(), events))
+        val secondEvent = listOf(AgendaItem("Standup", at(11).toInstant(), false))
+        assertNull(tick(at(11).toInstant(), secondEvent))
+    }
 }

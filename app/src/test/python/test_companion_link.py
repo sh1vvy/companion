@@ -18,6 +18,7 @@ sys.path[:0] = [str(ROOT / "app/src/main/python"), str(ROOT / "vendor/muse-gadge
 import card_components  # noqa: E402
 import companion_link  # noqa: E402
 import phone_journal  # noqa: E402
+import phone_reminders  # noqa: E402
 from musegadget import config, identity, link_client, muse_api, network, server_hosts, tls  # noqa: E402
 from musegadget.ble_framing import ChunkAssembler, encode_chunks  # noqa: E402
 from musegadget.streaming import HTTPStatusError  # noqa: E402
@@ -377,6 +378,111 @@ class LinkTest(unittest.TestCase):
         finally:
             root.handlers[:], level = saved
             root.setLevel(level)
+    def test_card_components_limits_clipping_and_safety_boundaries(self):
+        # _clip edge cases: exact fit, whitespace padding fit, word boundary, mid-word, trailing punctuation.
+        self.assertEqual(card_components._clip("exact", 5), "exact")
+        self.assertEqual(card_components._clip("  fits  ", 5), "fits")
+        self.assertEqual(card_components._clip("Hello world, more words", 15), "Hello world…")
+        self.assertEqual(card_components._clip("Hi supercalifragilistic", 10), "Hi superc…")
+        self.assertEqual(card_components._clip("---------------", 10), "---------…")
+
+        # Sensitive pattern backstop across credential shapes, while valid ISO date bypasses 4-digit check.
+        self.assertIsNotNone(card_components.normalize({"component": "alarm", "at": "06:30", "date": "2028-02-29"}))
+        for secret in (
+            "mgst_abc", "Bearer xyz", "sk-abcdefghijkl",
+            "-----BEGIN RSA PRIVATE KEY-----", "api_key=x", "api-key x",
+            "passcode 12", "my secret", "token here", "otp soon", "pin 1234",
+        ):
+            self.assertIsNone(card_components.normalize({"text": secret}), secret)
+        # Sensitive or oversized keys, excess nesting depth, excess keys, and excess raw list length are rejected.
+        self.assertIsNone(card_components.normalize({"text": "ok", "secret": "harmless"}))
+        self.assertIsNone(card_components.normalize({"text": "ok", "k" * 65: "v"}))
+        self.assertIsNone(card_components.normalize({f"k{i}": "v" for i in range(33)} | {"text": "ok"}))
+        nested = {"a": {"b": {"c": {"d": {"e": {"f": {"g": "deep"}}}}}}}
+        self.assertIsNone(card_components.normalize({"text": "ok", "extra": nested}))
+        self.assertIsNone(card_components.normalize({
+            "component": "today", "events": [{"title": f"E{i}"} for i in range(25)],
+        }))
+        # Up to MAX_RAW_ITEMS (24) trims to component limit, but an invalid item past the limit still rejects the list.
+        trimmed = card_components.normalize({
+            "component": "today", "events": [{"title": f"E{i}"} for i in range(24)],
+        })
+        self.assertEqual(len(trimmed["events"]), 3)
+        self.assertIsNone(card_components.normalize({
+            "component": "today",
+            "events": [{"title": f"E{i}"} for i in range(3)] + [{"title": ""}],
+        }))
+
+        # Numeric range and strict type boundaries.
+        self.assertIsNotNone(card_components.normalize({"component": "weather", "city": "Contai", "now_c": -100, "summary": "Cold"}))
+        self.assertIsNotNone(card_components.normalize({"component": "weather", "city": "Contai", "now_c": 70, "summary": "Hot"}))
+        for bad_c in (-101, 71, 23.5, False):
+            self.assertIsNone(card_components.normalize({"component": "weather", "city": "Contai", "now_c": bad_c, "summary": "X"}))
+        self.assertIsNotNone(card_components.normalize({
+            "component": "playback", "title": "T", "artist": "A", "length_s": 1, "position_s": 0, "playing": False,
+        }))
+        self.assertIsNotNone(card_components.normalize({
+            "component": "playback", "title": "T", "artist": "A", "length_s": 86400, "position_s": 86400, "playing": True,
+        }))
+        for bad_pb in (
+            {"length_s": 0, "position_s": 0, "playing": True},
+            {"length_s": 86401, "position_s": 0, "playing": True},
+            {"length_s": 60, "position_s": -1, "playing": True},
+            {"length_s": 60, "position_s": 0, "playing": 1},
+        ):
+            self.assertIsNone(card_components.normalize({"component": "playback", "title": "T", "artist": "A", **bad_pb}))
+
+        # Unknown component character whitelist and title==text deduplication.
+        self.assertIsNone(card_components.normalize({"component": "bad/name!", "text": "hello"}))
+        self.assertEqual(
+            card_components.normalize({"component": "note", "text": "Note"}),
+            {"component": "generic", "text": "Note"},
+        )
+        # Direct dispatch edge cases: unsupported command and clearCard failure.
+        events = mock.Mock(spec=["showCard", "clearCard"])
+        self.assertEqual(card_components.dispatch(events, "cards.other", {}), {"ok": False, "error": "unsupported command"})
+        events.clearCard.side_effect = RuntimeError("boom")
+        self.assertEqual(card_components.dispatch(events, "cards.clear", {}), {"ok": False, "error": "card unavailable"})
+
+    def test_reminders_and_journal_python_boundaries(self):
+        # Reminder boundaries: in_min 1..8640, title len 80, leap day vs non-leap, clock 00:00..23:59.
+        for ok in (
+            {"title": "a" * 80, "in_min": 1},
+            {"title": "Max", "in_min": phone_reminders.MAX_IN_MIN},
+            {"title": "Leap", "at": "00:00", "date": "2028-02-29"},
+            {"title": "Late", "at": "23:59"},
+        ):
+            self.assertTrue(phone_reminders.valid(ok), ok)
+        for bad in (
+            {"title": "Neg", "in_min": -1},
+            {"title": "Bad clock", "at": "24:00"},
+            {"title": "Bad leap", "at": "10:00", "date": "2026-02-29"},
+            {"title": "Date only", "date": "2026-12-28"},
+        ):
+            self.assertFalse(phone_reminders.valid(bad), bad)
+        self.assertEqual(
+            phone_reminders.dispatch(mock.Mock(), "reminders.list", {}),
+            {"ok": False, "error": "unsupported command"},
+        )
+
+        # Journal boundaries: exact lengths, multiline \n allowed, \r and \t rejected, strict `is True` check.
+        events = mock.Mock(spec=["journalAllowed", "addJournal"])
+        events.addJournal.return_value = True
+        for truthy in (1, "yes", [True]):
+            events.journalAllowed.return_value = truthy
+            self.assertFalse(phone_journal.allowed(events))
+        events.journalAllowed.return_value = True
+        self.assertTrue(phone_journal.dispatch(events, "journal.add", {"title": "a" * 80, "body": "b" * 1000})["ok"])
+        self.assertTrue(phone_journal.dispatch(events, "journal.add", {"title": "Ok", "body": "line1\nline2"})["ok"])
+        for bad_body in ("line1\r\nline2", "a\tb", "sk-abcdefghijkl", "Bearer abc"):
+            self.assertEqual(
+                phone_journal.dispatch(events, "journal.add", {"title": "Ok", "body": bad_body}),
+                {"ok": False, "error": "invalid journal parameters"},
+            )
+        self.assertEqual(
+            phone_journal.dispatch(events, "journal.other", {}),
+            {"ok": False, "error": "unsupported command"},
+        )
 
 
 class FakeAudio:

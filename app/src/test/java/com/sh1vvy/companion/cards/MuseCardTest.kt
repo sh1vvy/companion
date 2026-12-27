@@ -124,4 +124,113 @@ class MuseCardTest {
             Cards.clear()
         }
     }
+
+    @Test fun clipTextHandlesExactLimitWhitespacePunctuationAndMidWord() {
+        assertEquals("exact", clipText("exact", 5))
+        // Leading/trailing whitespace pushes length over limit, but trimmed fits without ellipsis.
+        assertEquals("fits", clipText("  fits  ", 5))
+        // Word boundary at or past 3/5 of limit trims cleanly on space and strips trailing punctuation.
+        assertEquals("Hello world…", clipText("Hello world, more words here", 15))
+        assertEquals("Alpha beta…", clipText("Alpha beta: gamma delta", 13))
+        // Space before 3/5 of limit falls back to cutting mid-word.
+        val mid = clipText("Hi supercalifragilistic", 10)
+        assertEquals("Hi superc…", mid)
+        assertEquals(10, mid.length)
+        // All-punctuation prefix falls back to the raw cut instead of empty string.
+        assertEquals("---------…", clipText("---------------", 10))
+    }
+
+    @Test fun weatherDecodingEnforcesRangesStrictTypesAndHourLimit() {
+        // Temperature bounds -100..70 inclusive.
+        val low = decode("""{"component":"WEATHER","city":"Contai","now_c":-100,"summary":"Frigid","high_c":70,"low_c":-100}""") as WeatherCard
+        assertEquals(-100, low.nowC)
+        assertEquals(70, low.highC)
+        assertEquals(-100, low.lowC)
+        // Out-of-range optional high/low become null without breaking the card.
+        val badOpt = decode("""{"component":"weather","city":"Contai","now_c":23,"summary":"Clear","high_c":71,"low_c":-101}""") as WeatherCard
+        assertNull(badOpt.highC)
+        assertNull(badOpt.lowC)
+        // Out-of-range or non-integer now_c falls back to generic Push using summary.
+        for (badTemp in listOf("-101", "71", "23.5", "true", "\"23\"")) {
+            val fallback = decode("""{"component":"weather","city":"Contai","now_c":$badTemp,"summary":"Humid"}""")
+            assertEquals(Push("Weather", "Humid"), fallback)
+        }
+        // Invalid hour entries are skipped while valid entries up to 5 are kept.
+        val hours = decode("""{"component":"weather","city":"Contai","now_c":24,"summary":"Clear","hours":[
+            "bad", {"at":"bad","c":20}, {"at":"01:00","c":20.5}, {"at":"01:00","c":71},
+            {"at":"02:00","c":21}, {"at":"03:00","c":22}, {"at":"04:00","c":23},
+            {"at":"05:00","c":24}, {"at":"06:00","c":25}, {"at":"07:00","c":26}]}""") as WeatherCard
+        assertEquals(5, hours.hours.size)
+        assertEquals(LocalTime.of(2, 0), hours.hours.first().at)
+        assertEquals(LocalTime.of(6, 0), hours.hours.last().at)
+    }
+
+    @Test fun todayAlarmReminderAndPlaybackEdgeCases() {
+        // Today: empty events is valid; invalid date falls back to today; bad rows skipped; bad time becomes null; max 3.
+        assertEquals(
+            TodayCard(MUSE_SLOT, now.toLocalDate(), emptyList()),
+            decode("""{"component":"today","date":"2026-02-29","events":[]}"""),
+        )
+        val today = decode("""{"component":"today","date":"2026-12-30","events":[
+            "skip", {"at":"09:00"}, {"at":"bad","title":"First"},
+            {"at":"10:00","title":"Second"}, {"at":"11:00","title":"Third"}, {"at":"12:00","title":"Fourth"}]}""") as TodayCard
+        assertEquals(LocalDate.of(2026, 12, 30), today.day)
+        assertEquals(
+            listOf(TodayCard.Event(null, "First"), TodayCard.Event(LocalTime.of(10, 0), "Second"), TodayCard.Event(LocalTime.of(11, 0), "Third")),
+            today.events,
+        )
+
+        // Alarm: future time stays today, exact-now rolls to tomorrow, explicit past date stays on that date.
+        val laterToday = decode("""{"component":"alarm","at":"23:45","repeats":"Weekdays"}""") as AlarmCard
+        assertEquals(now.withHour(23).withMinute(45), laterToday.at)
+        assertEquals("Weekdays", laterToday.repeats)
+        val exactNowRolls = decode("""{"component":"alarm","at":"23:30"}""") as AlarmCard
+        assertEquals(now.plusDays(1), exactNowRolls.at)
+        val explicitPast = decode("""{"component":"alarm","at":"06:00","date":"2026-12-27"}""") as AlarmCard
+        assertEquals(now.withHour(6).withMinute(0), explicitPast.at)
+
+        // Reminder: without date stays on today even if time is earlier today; invalid date falls back to today.
+        val rem = decode("""{"component":"reminder","title":"Call","at":"08:00","date":"bad"}""") as ReminderCard
+        assertEquals(now.withHour(8).withMinute(0), rem.at)
+        assertEquals(Push("Reminder", "Call"), decode("""{"component":"reminder","title":"Call","at":"bad"}"""))
+
+        // Playback: boundaries 1..86400, negative position clamps to 0, strict bool/int, default/custom service.
+        val pb = decode("""{"component":"playback","title":"Song","artist":"Artist","length_s":86400,"position_s":-10,"playing":false,"service":"   "}""") as PlaybackCard
+        assertEquals(0, pb.positionS)
+        assertEquals(86400, pb.lengthS)
+        assertFalse(pb.playing)
+        assertEquals("Playback", pb.service)
+        val customService = decode("""{"component":"playback","title":"Song","artist":"Artist","length_s":1,"position_s":1,"playing":true,"service":"TIDAL"}""") as PlaybackCard
+        assertEquals("TIDAL", customService.service)
+        for (bad in listOf(
+            """{"component":"playback","title":"Song","artist":"A","length_s":0,"position_s":0,"playing":true}""",
+            """{"component":"playback","title":"Song","artist":"A","length_s":86401,"position_s":0,"playing":true}""",
+            """{"component":"playback","title":"Song","artist":"A","length_s":180,"position_s":0,"playing":"true"}""",
+            """{"component":"playback","title":"Song","artist":"A","length_s":180.5,"position_s":0,"playing":true}""",
+        )) {
+            assertEquals(Push("Playback", "Song"), decode(bad))
+        }
+    }
+
+    @Test fun deliveryMovieAndFallbackPushEdgeCases() {
+        // Delivery: omitted steps -> empty, done defaults true including when non-boolean, incomplete steps skipped.
+        val del = decode("""{"component":"delivery","title":"Parcel","steps":[
+            {"when":"Now"}, {"when":"08:00","what":"Packed"}, {"when":"09:00","what":"Shipped","done":"no"}]}""") as DeliveryCard
+        assertEquals(
+            listOf(DeliveryCard.Step("08:00", "Packed", true), DeliveryCard.Step("09:00", "Shipped", true)),
+            del.steps,
+        )
+
+        // Movie: trimmed timings, non-string/null skipped, capped at 4.
+        val mov = decode("""{"component":"movie","title":"Past Lives","timings":[null,123," 14:15 ","bad","18:30"]}""") as MovieCard
+        assertEquals(listOf(LocalTime.of(14, 15), LocalTime.of(18, 30)), mov.timings)
+
+        // Fallback priority, non-string component -> generic, underscore/hyphen labels, title/body deduplication, control chars.
+        assertEquals(Push("", "Hello world"), decode("""{"component":123,"text":"Hello\r\n\tworld"}"""))
+        assertEquals(Push("", "Only title"), decode("""{"title":"Only title"}"""))
+        assertEquals(Push("Heading", "Detail line"), decode("""{"component":"flight_status","heading":"Heading","detail":"Detail line","message":"Ignored"}"""))
+        assertEquals(Push("Flight status", "Boarding"), decode("""{"component":"flight_status","name":"Boarding"}"""))
+        assertEquals(Push("", "Flight status"), decode("""{"component":"flight-status","name":"Flight status"}"""))
+        assertEquals(Push("Train", "Platform 2"), decode("""{"component":"train","subtitle":"Platform 2"}"""))
+    }
 }

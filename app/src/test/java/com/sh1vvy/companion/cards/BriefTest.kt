@@ -52,4 +52,70 @@ class BriefTest {
             "daily":{"time":["2026-12-27","2026-12-28"],"temperature_2m_max":[null,26.9]}}""")
         assertEquals(mapOf(day to 27), data.highs)
     }
+
+    @Test fun windowBoundariesLabelsAndIds() {
+        // Just before bedtime is daytime (null); at bedtime is Wind down for tomorrow.
+        assertNull(briefFor(night.minusSeconds(1), prefs, cards, morning, false))
+        val evening = briefFor(night, prefs, cards, morning, false)!!
+        assertTrue(evening.evening)
+        assertEquals("Wind down", evening.label)
+        assertEquals("brief-true-$day", evening.id)
+        assertEquals(CardKind.Generic, evening.kind)
+
+        // Midnight stays Wind down for the same upcoming morning.
+        val midnight = day.atTime(0, 0).atZone(night.zone)
+        assertEquals(evening.id, briefFor(midnight, prefs, cards, morning, false)!!.id)
+        // 04:59:59 is still Wind down; 05:00 is Morning brief; 05:59:59 is Morning brief; 06:00 is null.
+        assertTrue(briefFor(morning.minusSeconds(1), prefs, cards, morning, false)!!.evening)
+        val dawnBrief = briefFor(morning, prefs, cards, morning, false)!!
+        assertFalse(dawnBrief.evening)
+        assertEquals("Morning brief", dawnBrief.label)
+        assertEquals("brief-false-$day", dawnBrief.id)
+        assertNotNull(briefFor(morning.plusMinutes(59).plusSeconds(59), prefs, cards, null, false))
+        assertNull(briefFor(morning.plusHours(1), prefs, cards, null, false))
+
+        // Custom earliest/latest bedtimes.
+        val early = prefs.copy(bedtime = LocalTime.of(20, 0))
+        assertNull(briefFor(night.withHour(19).withMinute(59), early, cards, null, false))
+        assertNotNull(briefFor(night.withHour(20).withMinute(0), early, cards, null, false))
+    }
+
+    @Test fun alarmWeatherEventAndReminderFilteringRules() {
+        // Alarm hidden when showAlarm=false, when Alarm kind hidden, when alarm <= now, or in morning brief.
+        assertTrue(briefFor(night, prefs.copy(showAlarm = false), emptyList(), morning, true)!!.rows.isEmpty())
+        assertTrue(briefFor(night, prefs.copy(shown = prefs.shown - CardKind.Alarm), emptyList(), morning, true)!!.rows.isEmpty())
+        assertTrue(briefFor(night, prefs, emptyList(), night, true)!!.rows.isEmpty())
+        assertTrue(briefFor(morning, prefs, emptyList(), morning.plusHours(1), true)!!.rows.isEmpty())
+        // Alarm in UTC converts to now's zone for date & display.
+        val utcAlarm = morning.withZoneSameInstant(java.time.ZoneOffset.UTC)
+        assertEquals("Alarm at 05:00", briefFor(night, prefs, emptyList(), utcAlarm, true)!!.line)
+
+        // Weather ignores Muse-pushed weather card; morning omits blank summary cleanly.
+        val museWeather = WeatherCard(MUSE_SLOT, "Durgapur", 25, "Hot", dailyHighs = mapOf(day to 30))
+        assertTrue(briefFor(morning, prefs, listOf(museWeather), null, false)!!.rows.isEmpty())
+        assertEquals("Contai · 19°", briefFor(morning, prefs, listOf(weather.copy(summary = "")), null, false)!!.line)
+
+        // Events: past timed events skipped after midnight/morning; all-day kept with "All day · ...".
+        val mixedToday = TodayCard(TODAY_CARD, day, listOf(
+            TodayCard.Event(LocalTime.of(4, 30), "Too early"),
+            TodayCard.Event(null, "Holiday"),
+            TodayCard.Event(LocalTime.of(10, 0), "Walk"),
+        ))
+        assertEquals("All day · Holiday", briefFor(morning, prefs, listOf(mixedToday), null, false)!!.line)
+        val timedOnly = TodayCard(TODAY_CARD, day, listOf(
+            TodayCard.Event(LocalTime.of(4, 30), "Past"),
+            TodayCard.Event(LocalTime.of(5, 0), "At dawn"),
+        ))
+        assertEquals("5 am · At dawn", briefFor(morning, prefs, listOf(timedOnly), null, false)!!.line)
+
+        // Reminders: only in morning brief; overdue labelled "Overdue"; earliest pending wins; tomorrow excluded.
+        val overdue = ReminderCard("r0", "Pay bill", morning.minusHours(3))
+        val later = ReminderCard("r1", "Stretch", morning.plusHours(4))
+        val tomorrowRem = ReminderCard("r2", "Next day", morning.plusDays(1))
+        assertTrue(briefFor(night, prefs, listOf(overdue, later), null, false)!!.rows.isEmpty())
+        assertEquals("Overdue · Pay bill", briefFor(morning, prefs, listOf(later, overdue, tomorrowRem), null, false)!!.line)
+        assertEquals("9 am · Stretch", briefFor(morning, prefs, listOf(later, tomorrowRem), null, false)!!.line)
+        assertTrue(briefFor(morning, prefs, listOf(tomorrowRem), null, false)!!.rows.isEmpty())
+        assertTrue(briefFor(morning, prefs.copy(shown = prefs.shown - CardKind.Reminder), listOf(later), null, false)!!.rows.isEmpty())
+    }
 }

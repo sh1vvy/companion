@@ -1,9 +1,207 @@
 package com.sh1vvy.companion.cards
 
-import org.junit.Assert.*
+import android.content.SharedPreferences
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalTime
 
 class PrefsStoreTest {
+    private class MemoryPrefs : SharedPreferences {
+        val values = linkedMapOf<String, Any?>()
+
+        override fun getAll(): MutableMap<String, *> = LinkedHashMap(values)
+        override fun getString(key: String?, defValue: String?): String? =
+            if (values.containsKey(key)) values[key] as? String ?: defValue else defValue
+
+        @Suppress("UNCHECKED_CAST")
+        override fun getStringSet(key: String?, defValues: MutableSet<String>?): MutableSet<String>? =
+            if (values.containsKey(key)) (values[key] as? Set<String>)?.toMutableSet() ?: defValues else defValues
+
+        override fun getInt(key: String?, defValue: Int): Int =
+            if (values.containsKey(key)) values[key] as? Int ?: defValue else defValue
+
+        override fun getLong(key: String?, defValue: Long): Long =
+            if (values.containsKey(key)) values[key] as? Long ?: defValue else defValue
+
+        override fun getFloat(key: String?, defValue: Float): Float =
+            if (values.containsKey(key)) values[key] as? Float ?: defValue else defValue
+
+        override fun getBoolean(key: String?, defValue: Boolean): Boolean =
+            if (values.containsKey(key)) values[key] as? Boolean ?: defValue else defValue
+
+        override fun contains(key: String?): Boolean = values.containsKey(key)
+
+        override fun edit(): SharedPreferences.Editor = object : SharedPreferences.Editor {
+            private val staged = linkedMapOf<String, Any?>()
+            private val removed = linkedSetOf<String>()
+            private var cleared = false
+
+            override fun putString(key: String?, value: String?) = apply { if (key != null) staged[key] = value }
+            override fun putStringSet(key: String?, values: MutableSet<String>?) =
+                apply { if (key != null) staged[key] = values?.toSet() }
+            override fun putInt(key: String?, value: Int) = apply { if (key != null) staged[key] = value }
+            override fun putLong(key: String?, value: Long) = apply { if (key != null) staged[key] = value }
+            override fun putFloat(key: String?, value: Float) = apply { if (key != null) staged[key] = value }
+            override fun putBoolean(key: String?, value: Boolean) = apply { if (key != null) staged[key] = value }
+            override fun remove(key: String?) = apply { if (key != null) removed += key }
+            override fun clear() = apply { cleared = true }
+            override fun commit(): Boolean { apply(); return true }
+            override fun apply() {
+                if (cleared) values.clear()
+                removed.forEach(values::remove)
+                for ((k, v) in staged) {
+                    if (v == null) values.remove(k) else values[k] = v
+                }
+            }
+        }
+
+        override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) = Unit
+        override fun unregisterOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) = Unit
+    }
+
+    @Test fun freshInstallUsesSafeDefaultsAndContai() {
+        val store = PrefsStore(MemoryPrefs())
+        val prefs = store.prefs.value
+        assertEquals(CardPrefs(), prefs)
+        assertEquals(City.Contai, prefs.weatherCity)
+        assertEquals(CardKind.entries.toSet(), prefs.shown)
+        assertNull(prefs.clock24)
+        assertTrue(prefs.windDown)
+        assertEquals(LocalTime.of(22, 30), prefs.bedtime)
+        assertEquals(30, prefs.recedeAfterS)
+        assertEquals(RingAlert.Sound, prefs.ringAlert)
+        // Every privacy-widening or sensor opt-in starts off.
+        assertFalse(prefs.liveMusic)
+        assertFalse(prefs.privateBriefs)
+        assertFalse(prefs.ringAway)
+        assertFalse(prefs.eveningPrompt)
+        assertFalse(prefs.museJournal)
+        assertFalse(prefs.proximity)
+        assertFalse(prefs.motion)
+        assertEquals(
+            listOf(
+                LocalTime.of(20, 0), LocalTime.of(20, 30),
+                LocalTime.of(21, 0), LocalTime.of(21, 30),
+                LocalTime.of(22, 0), LocalTime.of(22, 30),
+                LocalTime.of(23, 0), LocalTime.of(23, 30),
+            ),
+            CardPrefs.Bedtimes,
+        )
+        assertEquals(listOf(10, 30, 60), CardPrefs.RecedeChoices)
+    }
+
+    @Test fun roundTripsEveryPreferenceField() {
+        val file = MemoryPrefs()
+        val store = PrefsStore(file)
+        val custom = CardPrefs(
+            shown = setOf(CardKind.Weather, CardKind.Journal),
+            clock24 = true,
+            windDown = false,
+            bedtime = LocalTime.of(21, 0),
+            privateBriefs = true,
+            showAlarm = false,
+            recedeAfterS = 60,
+            ringAlert = RingAlert.Vibrate,
+            weatherCity = City.Durgapur,
+            liveMusic = true,
+            ringAway = true,
+            eveningPrompt = true,
+            museJournal = true,
+            roomLight = false,
+            proximity = true,
+            motion = true,
+            shiftClock = false,
+            microDim = false,
+            idleDim = false,
+        )
+        store.update { custom }
+        assertEquals(custom, store.prefs.value)
+        assertEquals(custom, PrefsStore(file).prefs.value)
+
+        // Test 12-hour clock, Silent ring alert, minimum recede and latest bedtime as well.
+        val alternate = custom.copy(
+            shown = emptySet(),
+            clock24 = false,
+            bedtime = LocalTime.of(23, 30),
+            recedeAfterS = 10,
+            ringAlert = RingAlert.Silent,
+            weatherCity = City.Contai,
+        )
+        store.update { alternate }
+        assertEquals(alternate, PrefsStore(file).prefs.value)
+
+        // Resetting clock24 back to system default (null) persists cleanly.
+        store.update { it.copy(clock24 = null) }
+        assertNull(PrefsStore(file).prefs.value.clock24)
+    }
+
+    @Test fun migratesLegacyShownOnlyPrefsAndHonorsModernHidden() {
+        // Legacy install had only "shown" with a subset and an obsolete unknown name.
+        val legacyFile = MemoryPrefs().apply {
+            values["shown"] = setOf("Weather", "Today", "DeletedKind")
+        }
+        val migrated = PrefsStore(legacyFile)
+        assertEquals(
+            setOf(CardKind.Weather, CardKind.Today, CardKind.Movie, CardKind.Journal),
+            migrated.prefs.value.shown,
+        )
+
+        // Once saved, "hidden" is persisted so explicitly hiding Movie/Journal sticks.
+        migrated.update { it.copy(shown = it.shown - CardKind.Movie - CardKind.Journal) }
+        val reloaded = PrefsStore(legacyFile)
+        assertEquals(setOf(CardKind.Weather, CardKind.Today), reloaded.prefs.value.shown)
+
+        // Empty legacyShown still enables post-legacy kinds (Movie, Journal).
+        assertEquals(
+            setOf(CardKind.Movie, CardKind.Journal),
+            resolveShown(hidden = null, legacyShown = emptySet()),
+        )
+
+        // Modern empty hidden set overrides a stale legacyShown set and shows everything.
+        assertEquals(
+            CardKind.entries.toSet(),
+            resolveShown(hidden = emptySet(), legacyShown = setOf("Weather")),
+        )
+
+        // Unknown names in hidden are ignored; hiding every known kind yields empty set.
+        assertEquals(
+            CardKind.entries.toSet() - CardKind.Alarm,
+            resolveShown(hidden = setOf("Alarm", "NoSuchKind"), legacyShown = null),
+        )
+        assertEquals(
+            emptySet<CardKind>(),
+            resolveShown(hidden = CardKind.entries.mapTo(HashSet()) { it.name }, legacyShown = null),
+        )
+    }
+
+    @Test fun corruptOrOutOfRangeValuesFallBackToDefaults() {
+        val file = MemoryPrefs().apply {
+            values["clock"] = 99
+            values["weather_city"] = "Kolkata"
+            values["bedtime"] = LocalTime.of(22, 15).toSecondOfDay()
+            values["recede"] = 45
+            values["ring"] = "Loud"
+        }
+        val prefs = PrefsStore(file).prefs.value
+        assertNull(prefs.clock24)
+        assertEquals(City.Contai, prefs.weatherCity)
+        assertEquals(LocalTime.of(22, 30), prefs.bedtime)
+        assertEquals(30, prefs.recedeAfterS)
+        assertEquals(RingAlert.Sound, prefs.ringAlert)
+
+        // Negative values also fall back safely.
+        file.values["clock"] = -1
+        file.values["bedtime"] = -100
+        file.values["recede"] = 0
+        val negative = PrefsStore(file).prefs.value
+        assertNull(negative.clock24)
+        assertEquals(LocalTime.of(22, 30), negative.bedtime)
+        assertEquals(30, negative.recedeAfterS)
+    }
+
     @Test fun damagedEntriesFallBackIndividually() {
         val prefs = PrefsStore.decode(mapOf(
             "ring_away" to "true", "muse_journal" to 1, "live_music" to "yes",

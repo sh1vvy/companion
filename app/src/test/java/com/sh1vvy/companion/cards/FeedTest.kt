@@ -55,15 +55,14 @@ class FeedTest {
 
     @Test fun weatherWordsCoverOpenMeteoCodes() {
         assertEquals(R.string.sky_clear, weatherWords(0))
-        assertEquals(R.string.sky_partly, weatherWords(2))
+        for (c in listOf(1, 2)) assertEquals(R.string.sky_partly, weatherWords(c))
         assertEquals(R.string.sky_cloudy, weatherWords(3))
-        assertEquals(R.string.sky_fog, weatherWords(45))
-        assertEquals(R.string.sky_drizzle, weatherWords(53))
-        assertEquals(R.string.sky_rain, weatherWords(61))
-        assertEquals(R.string.sky_rain, weatherWords(81))
-        assertEquals(R.string.sky_snow, weatherWords(71))
-        assertEquals(R.string.sky_storm, weatherWords(95))
-        assertNull(weatherWords(4))
+        for (c in listOf(45, 48)) assertEquals(R.string.sky_fog, weatherWords(c))
+        for (c in listOf(51, 53, 55, 56, 57)) assertEquals(R.string.sky_drizzle, weatherWords(c))
+        for (c in listOf(61, 63, 65, 66, 67, 80, 81, 82)) assertEquals(R.string.sky_rain, weatherWords(c))
+        for (c in listOf(71, 73, 75, 77, 85, 86)) assertEquals(R.string.sky_snow, weatherWords(c))
+        for (c in listOf(95, 96, 99)) assertEquals(R.string.sky_storm, weatherWords(c))
+        for (c in listOf(-1, 4, 44, 100)) assertNull(weatherWords(c))
     }
 
     @Test fun todayPutsAllDayFirstThenByTime() {

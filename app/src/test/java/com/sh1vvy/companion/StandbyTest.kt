@@ -95,4 +95,42 @@ class StandbyTest {
         val busy = times.count(::eyesMoveSoon).toDouble() / times.size
         assertTrue("busy $busy of the time", busy < 0.2)
     }
+
+    @Test fun `glance, night, light, drift and brightness edge boundaries`() {
+        // Exact battery boundary: 15% is low, 16% is not, 0% is low, charging overrides.
+        assertEquals(Glance.LowBattery(15), glanceFor(Moment(now, batteryPercent = 15)))
+        assertEquals(Glance.Date, glanceFor(Moment(now, batteryPercent = 16)))
+        assertEquals(Glance.LowBattery(0), glanceFor(Moment(now, batteryPercent = 0)))
+        assertEquals(Glance.Date, glanceFor(Moment(now, batteryPercent = 5, charging = true)))
+        // Exact alarm boundaries: exact now excluded, exact 12h included, 12h+1s excluded.
+        assertEquals(Glance.Date, glanceFor(Moment(now, nextAlarm = now)))
+        val twelveHours = now.plusHours(12)
+        assertEquals(Glance.Alarm(twelveHours), glanceFor(Moment(now, nextAlarm = twelveHours)))
+        assertEquals(Glance.Date, glanceFor(Moment(now, nextAlarm = twelveHours.plusSeconds(1))))
+
+        // Custom bedtimes and second-level boundaries.
+        assertFalse(isNight(LocalTime.of(19, 59, 59), LocalTime.of(20, 0)))
+        assertTrue(isNight(LocalTime.of(20, 0, 0), LocalTime.of(20, 0)))
+        assertFalse(isNight(LocalTime.of(23, 29, 59), LocalTime.of(23, 30)))
+        assertTrue(isNight(LocalTime.of(23, 30, 0), LocalTime.of(23, 30)))
+        assertTrue(isNight(LocalTime.of(4, 59, 59)))
+        assertFalse(isNight(LocalTime.of(5, 0, 0)))
+
+        // Brightness clamps negative and extreme lux, and caps night awake gently.
+        assertEquals(brightnessFor(0f, night = false, awake = false), brightnessFor(-50f, night = false, awake = false), 1e-6f)
+        assertTrue(brightnessFor(100_000f, night = false, awake = true) <= 1f)
+        assertEquals(0.02f, brightnessFor(0f, night = true, awake = false), 1e-6f)
+        assertEquals(0.08f, brightnessFor(0f, night = true, awake = true), 1e-6f)
+        assertEquals(0.12f, brightnessFor(10_000f, night = true, awake = true), 1e-6f)
+
+        // Light angle swings left at 6am, overhead at noon/midnight, right at 6pm.
+        val overhead = (-Math.PI / 2).toFloat()
+        assertEquals(overhead, lightAngleAt(LocalTime.MIDNIGHT), 1e-4f)
+        assertEquals(overhead, lightAngleAt(LocalTime.NOON), 1e-4f)
+        assertTrue(lightAngleAt(LocalTime.of(6, 0)) < overhead)
+        assertTrue(lightAngleAt(LocalTime.of(18, 0)) > overhead)
+
+        // Drift repeats cleanly after 47 * 71 minutes.
+        assertEquals(driftAt(123L), driftAt(123L + 47L * 71L))
+    }
 }

@@ -127,7 +127,7 @@ class DeckState internal constructor(private val scope: CoroutineScope) {
         }
     }
 
-    internal fun released(swipe: Swipe) {
+    internal fun released(swipe: Swipe, customize: Boolean = false) {
         when (swipe) {
             Swipe.Forward, Swipe.Back -> {
                 val next = stepFrom(places, showing, swipe == Swipe.Forward)
@@ -136,8 +136,8 @@ class DeckState internal constructor(private val scope: CoroutineScope) {
             }
             Swipe.Down -> if (showing != null) close() else {
                 settle()
-                // Settings must remain reachable even when the shelf is empty.
-                customizing = true
+                // Settings must remain reachable even when the shelf is empty, when Customize is allowed.
+                if (customize) customizing = true
             }
             Swipe.None -> settle()
         }
@@ -214,8 +214,7 @@ fun Modifier.cardSwipes(deck: DeckState, customize: Boolean): Modifier = pointer
         onDragStart = { dx = 0f; dy = 0f; since = System.currentTimeMillis(); deck.touched() },
         onDragEnd = {
             val swipe = swipeMeans(dx / density, dy / density, System.currentTimeMillis() - since)
-            if (customize && swipe == Swipe.Down && deck.showing == null) deck.customizing = true
-            deck.released(swipe)
+            deck.released(swipe, customize)
         },
         onDragCancel = { deck.released(Swipe.None) },
     ) { change, amount ->

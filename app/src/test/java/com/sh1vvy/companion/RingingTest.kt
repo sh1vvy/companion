@@ -60,4 +60,32 @@ class RingingTest {
         assertTrue(ringBrightness(night = true) >= 0.2f)
         assertEquals(RingAlert.Sound, CardPrefs().ringAlert)
     }
+
+    @Test fun rippleNoteOffsetAnswerSwellNegativeAndChimeGainBounds() {
+        // At 2.5s: note 0 has ended (2.5 >= 2.4), note 1 is still active (2.5 - 0.24 = 2.26 < 2.4).
+        assertNull(rippleAt(2.4, 0))
+        assertNull(rippleAt(2.5, 0))
+        assertNotNull(rippleAt(2.5, 1))
+        // Both notes are silent during the stillness before the next chime (2.64..2.80).
+        assertNull(rippleAt(2.65, 0))
+        assertNull(rippleAt(2.65, 1))
+        assertEquals(0f, rippleAt(RING_PERIOD_S + CHIME_NOTES_S[1], 1)!!, 1e-4f)
+
+        // Negative elapsed time gives zero swell; swell decays monotonically across a period.
+        assertEquals(0f, answerSwell(-0.5), 0f)
+        assertTrue(answerSwell(0.2) > answerSwell(0.8))
+        assertTrue(answerSwell(0.8) > answerSwell(1.6))
+
+        // Zero gain is pure silence; excessive gain clamps cleanly without wrapping.
+        assertTrue(chimeSamples(24_000, 0f).all { it == 0.toShort() })
+        val loud = chimeSamples(24_000, 10f)
+        assertTrue(loud.all { it in (-32_767).toShort()..32_767.toShort() })
+        assertEquals(32_767, loud.maxOf { abs(it.toInt()) })
+
+        // Additional elapsedText boundaries.
+        assertEquals("0:59", elapsedText(59))
+        assertEquals("1:00", elapsedText(60))
+        assertEquals("1:00:00", elapsedText(3_600))
+        assertEquals("10:00:00", elapsedText(36_000))
+    }
 }
