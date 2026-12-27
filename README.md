@@ -27,8 +27,9 @@ During a call or a ring, the line under the face is read out when it changes, an
 keeps the microphone to itself and only cuts in after about a third of a second of real speech, so its own voice,
 room noise, a cough or a door never stop a reply. Tap **End** or the face to end the call. At night the first tap only wakes it.
 The call also ends by itself about ten seconds after Muse finishes if nobody speaks, and leaving the app ends it too.
-Hanging up never waits for a slow reply to finish, and leaving pairing cancels it at any point, even while it
-is still checking the network. Pairing again straight after a cancel starts cleanly: the earlier cancel can't stop it.
+Hanging up never waits for a slow reply to finish, and leaving pairing cancels it at any point from the
+moment you tap to start, even while it is still checking the network. Pairing again straight after a cancel starts cleanly:
+the earlier cancel can't stop it. If Android grants only some of the nearby-devices permissions, pairing doesn't start.
 
 **Camera sharing** is prepared but not available. Meta's SDK can play video from Muse but can't send it from the
 phone yet, so this build never shows the camera switch and never opens the camera, although Android lists the
@@ -73,7 +74,8 @@ Tap **Remind me** on a future reminder card to save it locally. When you ask Mus
 `reminders.add` can save one directly, up to six days ahead, by local time or minutes from now.
 It takes a 24-hour `HH:MM` time (with an optional `YYYY-MM-DD` date) or whole minutes, never both, and turns
 down anything else. Mark it done or snooze it on the phone; a snoozed reminder stays one card. Done then
-Undo in quick succession counts both taps, even before the screen redraws.
+Undo in quick succession counts both taps, even before the screen redraws, and two quick snoozes save the same
+later time the card shows. **Remind me** saves once: a tap after the card has expired, faded or been replaced saves nothing.
 An alarm card shows its time in the phone's current time zone. It appears in Companion’s deck, so use Clock for an alarm.
 Muse gets no calendar, alarm, playback or reminder data.
 
@@ -111,7 +113,8 @@ requires permission. Alarm actions open the phone’s Clock app.
 **What Muse can do here:** read the battery level and whether it's charging (`device.health`), ring
 (`call.ring`), show or clear a card (`cards.show`, `cards.clear`), save a reminder (`reminders.add`) and, only
 with **Muse can add entries** on, add a journal entry (`journal.add`). None of these return calendar, alarm,
-reminder, journal or playback data. Meta's SDK also offers a shell and file access; this app leaves both out.
+reminder, journal or playback data. Any other command, including near-miss spellings of these, is refused.
+Meta's SDK also offers a shell and file access; this app leaves both out.
 With Hey Muse off, the microphone is used only for calls you start or answer. The camera is never used.
 
 ## Updates
@@ -159,7 +162,7 @@ PYTHONDONTWRITEBYTECODE=1 uv run -q --no-project --python 3.11 --with 'cryptogra
   --with 'websockets==17.2' app/src/test/python/test_companion_link.py
 ```
 
-On `main` at 48a1886 that is 444 Gradle unit tests and 75 Python tests, all passing. Lint reports seven warnings:
+On `main` at bc31572 that is 458 Gradle unit tests and 80 Python tests, all passing. Lint reports seven warnings:
 a newer Gradle, four newer library versions, no x86_64 build for ChromeOS, and a newer coroutines BOM. The BOM
 is a test-only pin that keeps Paparazzi's coroutines at the app's 1.8.1, so recheck it whenever the app's
 coroutines version changes. All seven are left in place on purpose.
