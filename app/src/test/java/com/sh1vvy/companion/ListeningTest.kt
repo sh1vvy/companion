@@ -1,5 +1,6 @@
 package com.sh1vvy.companion
 
+import com.sh1vvy.companion.muse.WordFeed
 import com.sh1vvy.companion.standby.Listening
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -90,6 +91,81 @@ class ListeningTest {
         field.revise("i'm")
         field.run(0.2f)
         assertEquals(listOf("today", "i'm"), field.liveWords)
+    }
+
+    @Test fun `blank partials preserve the tail and a blank final starts the next utterance fresh`() {
+        val field = Listening().apply { on = true }
+        val feed = WordFeed(field::revise)
+        feed.partial("a b").forEach(field::hear)
+        feed.partial("  \t ").forEach(field::hear)
+        feed.partial("a bc").forEach(field::hear)
+        feed.final("").forEach(field::hear)
+        feed.final("d").forEach(field::hear)
+        field.run(0.4f)
+        assertTrue(field.liveWords == listOf("a", "bc", "d"))
+    }
+
+    @Test fun `long partial and final stay bounded in the queue and in flight`() {
+        val field = Listening().apply { on = true }
+        val feed = WordFeed(field::revise)
+        feed.partial("a").forEach(field::hear)
+        feed.partial("b".repeat(100_000)).forEach(field::hear)
+        field.run(step)
+        assertTrue(field.liveWords == listOf("b".repeat(12)))
+        feed.final("c".repeat(100_000)).forEach(field::hear)
+        assertTrue(field.liveWords == listOf("c".repeat(12)))
+        field.run(3f)
+        assertEquals(12, field.landed)
+        assertTrue(field.held.isEmpty())
+    }
+
+    @Test fun `corrections only store drawable glyphs in both slots and queue`() {
+        val field = Listening().apply { on = true }
+        field.hear("a")
+        field.revise("B!")
+        field.run(step)
+        assertTrue(field.liveWords == listOf("b"))
+        field.revise("C?")
+        assertTrue(field.liveWords == listOf("c"))
+    }
+
+    @Test fun `empty corrections cannot erase a gathered word or create a blank slot`() {
+        val field = Listening().apply { on = true }
+        field.hear("a")
+        field.run(step)
+        field.revise("")
+        field.hear("b")
+        field.revise("  ")
+        field.run(0.2f)
+        assertTrue(field.liveWords == listOf("a", "b"))
+    }
+
+    @Test fun `a word skipped while motion is off cannot redirect its final to an older word`() {
+        val field = Listening().apply { on = true }
+        val feed = WordFeed(field::revise)
+        feed.final("a").forEach(field::hear)
+        field.run(step)
+        field.moving = false
+        feed.partial("b").forEach(field::hear)
+        field.run(step)
+        field.moving = true
+        feed.final("bc").forEach(field::hear)
+        assertTrue(field.held == listOf("a"))
+    }
+
+    @Test fun `rapid replies drop queued tails and late corrections before listening resumes`() {
+        val field = Listening().apply { on = true }
+        val feed = WordFeed(field::revise)
+        feed.partial("a b").forEach(field::hear)
+        field.run(step)
+        field.on = false
+        field.replying = true
+        feed.final("a bc d").forEach(field::hear)
+        field.replying = false
+        field.on = true
+        feed.final("e").forEach(field::hear)
+        field.run(0.2f)
+        assertTrue(field.liveWords == listOf("a", "e"))
     }
 
     @Test fun `a response ends the queue and blocks late results`() {

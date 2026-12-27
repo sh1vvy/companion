@@ -35,6 +35,18 @@ class WordsTest {
         assertEquals(listOf("on"), feed.final("put the kettle on"))
     }
 
+    @Test fun `rapid recognizer stops discard the partial count before each restart`() {
+        var revisions = 0
+        val feed = WordFeed { revisions++ }
+        repeat(50) {
+            assertEquals(3, feed.partial("a b c").size)
+            feed.reset()
+            feed.reset()
+            assertEquals(1, feed.final("d").size)
+        }
+        assertEquals(0, revisions)
+    }
+
     @Test fun `24 kHz becomes 16 kHz`() {
         fun pcm(vararg s: Int) = ByteBuffer.allocate(s.size * 2).order(ByteOrder.LITTLE_ENDIAN)
             .apply { s.forEach { putShort(it.toShort()) } }.array()
