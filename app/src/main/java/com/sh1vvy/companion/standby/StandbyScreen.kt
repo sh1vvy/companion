@@ -534,7 +534,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
             val card = deck.last ?: return@CardStage
             CardDeckView(
                 places, card, moment.now, nowMs, h24, unit,
-                reveal = { deck.compact.value }, ink = cardInk,
+                reveal = { deck.compact.value }, ink = cardInk, active = deck.showing == card.id,
                 slide = { if (deck.showing != null) deck.slide.value else 0f }, drop = { deck.drop.value },
                 onAction = { action ->
                     if (deck.showing != card.id || deck.customizing || deck.writing) return@CardDeckView
@@ -638,7 +638,10 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
             },
         )
     }
-    AnimatedVisibility(deck.customizing, enter = fadeIn(tween(220)), exit = fadeOut(tween(320))) {
+    AnimatedVisibility(
+        deck.customizing, enter = fadeIn(tween(220)), exit = fadeOut(tween(320)),
+        modifier = if (deck.customizing) Modifier else Modifier.clearAndSetSemantics {},
+    ) {
         Customize(
             prefs, h24,
             onChange = { next ->
@@ -652,7 +655,10 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
             musicAccess = playback.granted, onMusicSettings = { if (deck.customizing) playback.settings() },
         )
     }
-    AnimatedVisibility(deck.writing, enter = fadeIn(tween(220)), exit = fadeOut(tween(320))) {
+    AnimatedVisibility(
+        deck.writing, enter = fadeIn(tween(220)), exit = fadeOut(tween(320)),
+        modifier = if (deck.writing) Modifier else Modifier.clearAndSetSemantics {},
+    ) {
         val full = shelved.any { it is JournalCard && it.fullOn(now.toLocalDate()) }
         JournalWrite(
             moment.now.toLocalDate(), deck.draftTitle, deck.draftBody, deck.writingEvening,

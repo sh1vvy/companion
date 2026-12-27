@@ -108,6 +108,7 @@
     <string name="reminder_snoozed">Snoozed</string>
     <string name="alarm_next">Next alarm</string>
     <string name="alarm_status_skipped">Skipped</string>
+    <string name="card_numbered">%1$s %2$d of %3$d</string>
     <string name="card_close">Back to standby</string>
     <string name="cards_customize">Customize cards</string>
     <string name="card_next">Next card</string>

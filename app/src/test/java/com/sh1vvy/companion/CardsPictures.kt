@@ -112,12 +112,14 @@ class CardsPictures {
     private fun card(
         name: String, card: Card, at: ZonedDateTime = morning, compact: Float = 1f, h24: Boolean = false,
         pose: FacePose = FacePose(), ink: Float = 0.82f, cardInk: Float = 0.92f, drift: Offset = Offset.Zero, places: List<Card> = all,
+        probe: SemanticsProbe? = null, active: Boolean = true,
     ) = paparazzi.snapshot(name) {
         StandbyLayout(
             time = clock(at, h24), line = "Sunday, 27 December", faceLabel = "", lightAngle = lightAngleAt(at.toLocalTime()),
             pose = { pose }, drift = { drift }, ink = { ink },
             cards = CardStage({ compact }) { unit ->
-                CardDeckView(places, card, at, 0L, h24, unit, reveal = { compact }, ink = { cardInk })
+                CardDeckView(places, card, at, 0L, h24, unit, reveal = { compact }, ink = { cardInk },
+                    modifier = Modifier.captureSemantics(probe), active = active)
             },
         )
     }
@@ -194,7 +196,16 @@ class CardsPictures {
     @Test fun reminderDone() = card("reminderDone", reminder.copy(done = true))
     // Muse's reminder card: kept with a tap, or already set because shivvy asked Muse aloud.
     private val museReminder = ReminderCard(MUSE_SLOT, "Water the plants", morning.withHour(16).withMinute(0))
-    @Test fun museReminder() = card("museReminder", museReminder, places = all + museReminder)
+    @Test fun museReminder() {
+        val probe = SemanticsProbe()
+        card("museReminder", museReminder, places = all + museReminder, probe = probe)
+        val rail = probe.nodes.filter { Props.Selected in it.config }
+        val reminders = rail.filter { it.config[Props.ContentDescription].single().startsWith("Reminder") }
+        assertEquals(listOf("Reminder 1 of 2", "Reminder 2 of 2"), reminders.map { it.config[Props.ContentDescription].single() })
+        assertEquals(reminders.last(), rail.single { it.config[Props.Selected] })
+        assertEquals("Reminder 2 of 2", probe.nodes.single { Props.PaneTitle in it.config }.config[Props.PaneTitle])
+        assertEquals(1f, probe.nodes.single { it.id == rail.first().parentId }.config[Props.TraversalIndex])
+    }
     @Test fun museReminderKept() = card("museReminderKept", museReminder.copy(kept = true), places = all + museReminder)
     @Test fun talkingReminderSet() = talking("talkingReminderSet", museReminder.copy(title = "Stretch", at = morning.plusMinutes(20), kept = true))
     @Test fun delivery() = card("delivery", delivery)
@@ -256,7 +267,14 @@ class CardsPictures {
     }
     @Test fun twentyFour() = card("twentyFour", weather, h24 = true)
 
-    // Halfway through flowing in: the face is stepping back and the first rows are rising.
+    // Same pixels as arriving, but the closed deck must already be absent from traversal.
+    @Test fun receding() {
+        val probe = SemanticsProbe()
+        card("receding", reminder, compact = 0.45f, probe = probe, active = false)
+        assertEquals(false, probe.nodes.any { Props.PaneTitle in it.config || Props.Selected in it.config ||
+            it.config.getOrNull(Props.ContentDescription) == listOf("Back to standby") })
+    }
+
     @Test fun arriving() = card("arriving", reminder, compact = 0.45f)
 
     @Test fun atNight() = card(
