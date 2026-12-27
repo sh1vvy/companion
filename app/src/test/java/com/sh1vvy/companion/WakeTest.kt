@@ -2,9 +2,12 @@ package com.sh1vvy.companion
 
 import com.sh1vvy.companion.muse.Call
 import com.sh1vvy.companion.muse.Link
-import com.sh1vvy.companion.muse.canListen
+import com.sh1vvy.companion.muse.Wake
+import com.sh1vvy.companion.muse.WakeController
 import com.sh1vvy.companion.muse.WakeGain
+import com.sh1vvy.companion.muse.WakeInput
 import com.sh1vvy.companion.muse.WakeRecovery
+import com.sh1vvy.companion.muse.canListen
 import com.sh1vvy.companion.muse.FRAME_BYTES
 import com.sh1vvy.companion.muse.rms
 import java.nio.ByteBuffer
@@ -87,7 +90,254 @@ class WakeTest {
             assertEquals(delay, recovery.retryDelay())
         }
         assertNull(recovery.retryDelay())
-        repeat(250) { recovery.frameRead() }
+        repeat(500) { recovery.frameRead() }
         assertEquals(250L, recovery.retryDelay())
+    }
+
+    private class FakeToken(val id: Int, val recovery: WakeRecovery) {
+        var cancelled = false
+    }
+
+    private class Harness(
+        enabled: Boolean = false,
+        initialLink: Link = Link.Connected,
+        var permission: Boolean = true,
+        var allowRetry: Boolean = true,
+    ) {
+        var nextId = 1
+        val persisted = mutableListOf<Boolean>()
+        val states = mutableListOf<Wake>()
+        val started = mutableListOf<FakeToken>()
+        val retries = mutableListOf<Pair<FakeToken, Long>>()
+        val cancelledTimers = mutableListOf<FakeToken>()
+
+        val controller = WakeController(
+            enabled = enabled,
+            initialLink = initialLink,
+            persistEnabled = { persisted += it },
+            hasPermission = { permission },
+            onState = { states += it },
+            create = { recovery -> FakeToken(nextId++, recovery) },
+            cancelToken = { token ->
+                token.cancelled = true
+                cancelledTimers += token
+            },
+            start = { started += it },
+            scheduleRetry = { token, delay ->
+                if (allowRetry) {
+                    retries += token to delay
+                    true
+                } else false
+            },
+        )
+    }
+
+    @Test fun startsListeningOnlyAfterFirstFrameAndNeverDoubleStarts() {
+        val h = Harness(enabled = true)
+        h.controller.setResumed(true)
+        assertEquals(listOf(Wake.Starting), h.states)
+        assertEquals(1, h.started.size)
+        val first = h.started.single()
+
+        // Repeated resume, enable, or link updates while active must never spawn a second detector.
+        h.controller.setResumed(true)
+        h.controller.setEnabled(true)
+        h.controller.setLink(Link.Connecting)
+        h.controller.setLink(Link.Connected)
+        assertEquals(1, h.started.size)
+        assertFalse(first.cancelled)
+
+        h.controller.onFirstFrame(first)
+        assertEquals(listOf(Wake.Starting, Wake.Listening), h.states)
+
+        h.controller.setResumed(false)
+        assertTrue(first.cancelled)
+        assertEquals(listOf(Wake.Starting, Wake.Listening, Wake.Off), h.states)
+    }
+
+    @Test fun recreateInvalidatesOldSessionAndBlocksStaleCallbacks() {
+        val h = Harness(enabled = true)
+        h.controller.setResumed(true)
+        val first = h.started[0]
+
+        // Pause and resume (e.g. Activity recreation): first is invalidated, second starts.
+        h.controller.setResumed(false)
+        h.controller.setResumed(true)
+        assertEquals(2, h.started.size)
+        val second = h.started[1]
+        assertTrue(first.cancelled)
+        assertFalse(second.cancelled)
+        assertEquals(Wake.Starting, h.controller.state)
+
+        // Late first-frame or late detection from the replaced session cannot flip the indicator or start a call.
+        h.controller.onFirstFrame(first)
+        assertEquals(Wake.Starting, h.controller.state)
+        assertFalse(h.controller.onFinished(first, detected = true, attemptedCapture = true, paired = true, wanted = true, canBeginCall = true))
+        assertEquals(Wake.Starting, h.controller.state)
+        assertFalse(second.cancelled)
+
+        h.controller.onFirstFrame(second)
+        assertEquals(Wake.Listening, h.controller.state)
+        assertTrue(h.controller.onFinished(second, detected = true, attemptedCapture = true, paired = true, wanted = true, canBeginCall = true))
+    }
+
+    @Test fun missingPermissionDisablesWithoutStartingDetector() {
+        val h = Harness(enabled = false, permission = false)
+        h.controller.setResumed(true)
+        h.controller.setEnabled(true)
+        assertTrue(h.started.isEmpty())
+        assertEquals(listOf(true, false), h.persisted)
+        assertEquals(Wake.Off, h.controller.state)
+    }
+
+    @Test fun missingNativeRunnerMarksUnavailableDirectlyWithoutRetryOrOffFlicker() {
+        val h = Harness(enabled = true)
+        h.controller.setResumed(true)
+        val first = h.started.single()
+
+        assertFalse(h.controller.onFinished(first, detected = false, attemptedCapture = false, paired = true, wanted = true, canBeginCall = true))
+        assertTrue(h.retries.isEmpty())
+        assertEquals(listOf(false), h.persisted)
+        // Transitions directly from Starting to Unavailable with no transient Off emission.
+        assertEquals(listOf(Wake.Starting, Wake.Unavailable), h.states)
+
+        // Background link flaps while paired leave Unavailable intact until toggled or unpaired.
+        h.controller.setLink(Link.Connecting)
+        h.controller.setLink(Link.Connected)
+        assertEquals(Wake.Unavailable, h.controller.state)
+
+        // Tapping the switch again clears Unavailable and starts a fresh detector.
+        h.controller.setEnabled(true)
+        assertEquals(2, h.started.size)
+        assertEquals(Wake.Starting, h.controller.state)
+    }
+
+    @Test fun transientFailureRetriesWithStartingIndicatorAndCancelsTimerOnStop() {
+        val h = Harness(enabled = true)
+        h.controller.setResumed(true)
+        val first = h.started[0]
+        h.controller.onFirstFrame(first)
+        assertEquals(Wake.Listening, h.controller.state)
+
+        // Capture stall drops indicator back to Starting and schedules first retry.
+        assertFalse(h.controller.onFinished(first, detected = false, attemptedCapture = true, paired = true, wanted = true, canBeginCall = true))
+        assertEquals(Wake.Starting, h.controller.state)
+        assertEquals(listOf(first to 250L), h.retries)
+        assertTrue(h.persisted.isEmpty())
+
+        // Retry fires and starts second token carrying the same recovery budget.
+        h.controller.onRetryTimer(first)
+        assertEquals(2, h.started.size)
+        val second = h.started[1]
+        assertTrue(second.recovery === first.recovery)
+
+        // Second failure backs off to 1000 ms; pausing standby cancels the pending timer.
+        assertFalse(h.controller.onFinished(second, detected = false, attemptedCapture = true, paired = true, wanted = true, canBeginCall = true))
+        assertEquals(1000L, h.retries.last().second)
+        h.controller.setResumed(false)
+        assertTrue(second.cancelled)
+        assertTrue(second in h.cancelledTimers)
+        assertEquals(Wake.Off, h.controller.state)
+
+        // Resuming starts a fresh session; a stale timer from second must not double-start.
+        h.controller.setResumed(true)
+        assertEquals(3, h.started.size)
+        h.controller.onRetryTimer(second)
+        assertEquals(3, h.started.size)
+    }
+
+    @Test fun exhaustedRetriesMarkUnavailableWithoutOffFlickerAndHealthyStreamRearms() {
+        val h = Harness(enabled = true)
+        h.controller.setResumed(true)
+        val delays = mutableListOf<Long>()
+        for (i in 0 until 3) {
+            val current = h.started.last()
+            assertFalse(h.controller.onFinished(current, detected = false, attemptedCapture = true, paired = true, wanted = true, canBeginCall = true))
+            delays += h.retries.last().second
+            h.controller.onRetryTimer(current)
+        }
+        assertEquals(listOf(250L, 1_000L, 4_000L), delays)
+
+        // 4th failure exhausts retries -> disables pref and transitions directly to Unavailable.
+        val fourth = h.started.last()
+        h.states.clear()
+        assertFalse(h.controller.onFinished(fourth, detected = false, attemptedCapture = true, paired = true, wanted = true, canBeginCall = true))
+        assertEquals(listOf(false), h.persisted)
+        assertEquals(listOf(Wake.Unavailable), h.states)
+
+        // Fresh session: 250 frames read rearms the retry budget back to 250 ms.
+        h.controller.setEnabled(true)
+        val fifth = h.started.last()
+        assertFalse(h.controller.onFinished(fifth, detected = false, attemptedCapture = true, paired = true, wanted = true, canBeginCall = true))
+        h.controller.onRetryTimer(fifth)
+        val sixth = h.started.last()
+        repeat(250) { sixth.recovery.frameRead() }
+        assertFalse(h.controller.onFinished(sixth, detected = false, attemptedCapture = true, paired = true, wanted = true, canBeginCall = true))
+        assertEquals(250L, h.retries.last().second)
+    }
+
+    @Test fun unpairedUnwantedOrBusyExitStopsCleanlyWithoutDisablingPreference() {
+        for ((detected, paired, wanted, canBegin) in listOf(
+            listOf(true, false, true, true),
+            listOf(true, true, false, true),
+            listOf(false, false, true, true),
+            listOf(true, true, true, false),
+        )) {
+            val h = Harness(enabled = true)
+            h.controller.setResumed(true)
+            val token = h.started.single()
+            h.controller.onFirstFrame(token)
+            assertFalse(h.controller.onFinished(token, detected, attemptedCapture = true, paired = paired, wanted = wanted, canBeginCall = canBegin))
+            assertTrue(token.cancelled)
+            assertEquals(Wake.Off, h.controller.state)
+            assertTrue(h.persisted.isEmpty())
+            assertTrue(h.retries.isEmpty())
+        }
+    }
+
+    @Test fun ringingCallsAndUnpairingStopAndResumeDetectorCleanly() {
+        val h = Harness(enabled = true)
+        h.controller.setResumed(true)
+        val t1 = h.started[0]
+        h.controller.onFirstFrame(t1)
+        assertEquals(Wake.Listening, h.controller.state)
+
+        // Incoming ring stops detector immediately; missing it resumes listening.
+        h.controller.setCall(Call.Ringing(10_000L))
+        assertTrue(t1.cancelled)
+        assertEquals(Wake.Off, h.controller.state)
+        h.controller.setCall(Call.Missed)
+        assertEquals(2, h.started.size)
+        assertEquals(Wake.Starting, h.controller.state)
+
+        // Starting and running a call keeps detector off until Call.None.
+        val t2 = h.started[1]
+        h.controller.setCall(Call.Starting)
+        assertTrue(t2.cancelled)
+        assertEquals(Wake.Off, h.controller.state)
+        for (active in Call.On.entries) {
+            h.controller.setCall(active)
+            assertEquals(2, h.started.size)
+            assertEquals(Wake.Off, h.controller.state)
+        }
+        h.controller.setCall(Call.None)
+        assertEquals(3, h.started.size)
+        assertEquals(Wake.Starting, h.controller.state)
+
+        // Unpairing stops detector; re-pairing resumes it.
+        val t3 = h.started[2]
+        h.controller.setLink(Link.Unpaired)
+        assertTrue(t3.cancelled)
+        assertEquals(Wake.Off, h.controller.state)
+        h.controller.setLink(Link.Connecting)
+        assertEquals(4, h.started.size)
+        assertEquals(Wake.Starting, h.controller.state)
+    }
+
+    @Test fun wakeInputTakeAndCloseAreSafeWithoutOpenRecorder() {
+        val input = WakeInput(WakeRecovery()) {}
+        assertNull(input.take())
+        input.close()
+        input.close()
     }
 }

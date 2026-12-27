@@ -127,7 +127,7 @@ fun StandbyLayout(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 if (home != null) {
                     DayClock(time, line, home, alarm, lineWidth, min(lineWidth * .395f, this@BoxWithConstraints.maxHeight * .39f), { ink() * displayInk() }, compact) {
-                        if (wakeWord != null) WakeSwitch(wakeWord, onWakeWord, ink, lineWidth)
+                        if (wakeWord != null) WakeSwitch(wakeWord, onWakeWord, { ink() * displayInk() }, lineWidth)
                     }
                 } else Words(time, line, clockSize, lineWidth, { ink() * displayInk() }, lineInk, wakeWord, onWakeWord, weather, alarm, compact, keepLine, digitOffset)
                 if (call != null) CallRow(call, lineInk, wide)

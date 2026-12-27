@@ -64,11 +64,20 @@ class CallAudio(private val context: Context, private val onSpeaking: (Boolean) 
         try {
             // A wake passes its running recorder directly to the call. Keep up to ten seconds
             // of post-detection speech while connecting, then go back to the usual small queue.
-            if (listening != null) synchronized(guard) {
-                // WakeInput has transferred ownership, even if hang-up won the race.
-                if (closed) { listening.release(); return true }
-                record = listening
-                captureLimit = RATE * 2 * 10 / FRAME_BYTES
+            if (listening != null) {
+                val alreadyClosed = synchronized(guard) {
+                    // WakeInput has transferred ownership, even if hang-up won the race.
+                    if (closed) true else {
+                        record = listening
+                        captureLimit = RATE * 2 * 10 / FRAME_BYTES
+                        false
+                    }
+                }
+                if (alreadyClosed) {
+                    runCatching { listening.stop() }
+                    runCatching { listening.release() }
+                    return true
+                }
             }
             // Before the microphone opens: the echo canceller only gets the speaker's signal as its
             // reference on the communication route, and some phones pick their input processing then.

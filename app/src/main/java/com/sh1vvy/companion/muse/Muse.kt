@@ -223,44 +223,36 @@ class Muse private constructor(private val context: Context) {
     private var respond: ((Reply) -> Unit)? = null
 
     private val preferences = context.getSharedPreferences("standby", Context.MODE_PRIVATE)
-    private var enabled = preferences.all["hey_muse"] == true
-    private var resumed = false
-    private var input: WakeInput? = null
     private val _wakeWord = MutableStateFlow(Wake.Off)
     val wakeWord: StateFlow<Wake> = _wakeWord
+    private val wake: WakeController<WakeInput> = WakeController(
+        enabled = preferences.all["hey_muse"] == true,
+        initialLink = _link.value,
+        persistEnabled = { on -> preferences.edit { putBoolean("hey_muse", on) } },
+        hasPermission = { context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED },
+        onState = { _wakeWord.value = it },
+        create = { recovery ->
+            lateinit var source: WakeInput
+            source = WakeInput(recovery) {
+                synchronized(callGuard) { wake.onFirstFrame(source) }
+            }
+            source
+        },
+        cancelToken = { source ->
+            source.cancelled = true
+            main.removeCallbacksAndMessages(source)
+        },
+        start = { source -> callWorker.execute { detect(source) } },
+        scheduleRetry = { source, delay ->
+            main.postAtTime({ synchronized(callGuard) { wake.onRetryTimer(source) } }, source, SystemClock.uptimeMillis() + delay)
+        },
+    )
 
-    fun enableWakeWord(on: Boolean) = synchronized(callGuard) {
-        enabled = on
-        preferences.edit { putBoolean("hey_muse", on) }
-        refreshWake()
-    }
+    fun enableWakeWord(on: Boolean) = synchronized(callGuard) { wake.setEnabled(on) }
 
     fun standbyResumed(now: Boolean) = synchronized(callGuard) {
         if (!now) talking?.camera?.off()
-        resumed = now
-        refreshWake()
-    }
-
-    // Under callGuard. Invalidate the session before queueing any other microphone user.
-    private fun refreshWake(recovery: WakeRecovery = WakeRecovery()) {
-        if (!canListen(enabled, resumed, _link.value, _call.value)) {
-            input?.cancelled = true
-            input = null
-            _wakeWord.value = Wake.Off
-            return
-        }
-        if (input != null) return
-        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            enableWakeWord(false)
-            return
-        }
-        _wakeWord.value = Wake.Starting
-        lateinit var source: WakeInput
-        source = WakeInput(recovery) {
-            synchronized(callGuard) { if (input === source) _wakeWord.value = Wake.Listening }
-        }
-        input = source
-        callWorker.execute { detect(source) }
+        wake.setResumed(now)
     }
 
     private fun detect(source: WakeInput) {
@@ -273,13 +265,7 @@ class Muse private constructor(private val context: Context) {
                 false
             }
             val talk = synchronized(callGuard) {
-                if (source !== input) return
-                if (!detected || !paired || !wanted) {
-                    if (!detected && paired && wanted && retryWake(source)) return
-                    enableWakeWord(false)
-                    _wakeWord.value = Wake.Unavailable
-                    return
-                }
+                if (!wake.onFinished(source, detected, source.attemptedCapture, paired, wanted, talking == null)) return
                 beginCall()
             }
             runCall(talk, source.take())
@@ -288,35 +274,17 @@ class Muse private constructor(private val context: Context) {
         }
     }
 
-    // Under callGuard. A missing model/library fails before the first read.
-    // Leave the serial worker free for calls during backoff. Losing standby or
-    // toggling off invalidates this exact source, even if listening resumes.
-    private fun retryWake(source: WakeInput): Boolean {
-        if (!source.attemptedCapture) return false
-        val delay = source.recovery.retryDelay() ?: return false
-        _wakeWord.value = Wake.Starting
-        return main.postDelayed({
-            synchronized(callGuard) {
-                if (input === source) {
-                    input = null
-                    refreshWake(source.recovery)
-                }
-            }
-        }, delay)
-    }
-
     private fun setCall(next: Call) {
         if (_call.value.active && !next.active) Cards.clear()
         if (next !== _answering.value) _answering.value = null
         _call.value = next
-        refreshWake()
+        wake.setCall(next)
     }
 
     private fun updateLink(state: Link) = synchronized(callGuard) {
-        val changedPairing = (_link.value == Link.Unpaired) != (state == Link.Unpaired)
         if (state == Link.Unpaired) Cards.clear()
         _link.value = state
-        if (changedPairing) refreshWake()
+        wake.setLink(state)
         // Only the invitation belongs to standby. An answered call has its own session.
         if (state != Link.Connected) (_call.value as? Call.Ringing)?.let { finishRing(it, Reply.Cancelled) }
     }
@@ -382,9 +350,18 @@ class Muse private constructor(private val context: Context) {
     private fun beginCall() = Talk().also { talking = it; setCall(Call.Starting) }
 
     private fun runCall(talk: Talk, listening: AudioRecord? = null) {
+        if (synchronized(callGuard) { talking !== talk }) {
+            listening?.let {
+                runCatching { it.stop() }
+                runCatching { it.release() }
+            }
+            talk.audio.close()
+            return
+        }
         talk.audio.tap = talk.hearing::feed
         val end = when {
             !talk.audio.open(listening) -> "audio"
+            !talk.audio.isOpen() -> "ended"
             else -> {
                 main.post(talk.hearing::start)
                 runCatching {
