@@ -36,9 +36,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 internal enum class ButtonTone(val fill: Color, val ink: Color) {
-    Filled(Palette.Glow, Color.Black),
-    Tonal(Palette.Shade.copy(alpha = 0.65f), Palette.Light),
-    Outlined(Color.Transparent, Palette.Light),
+    Filled(Scheme.primary, Scheme.onPrimary),
+    Tonal(Scheme.secondaryContainer, Scheme.onSecondaryContainer),
+    Outlined(Color.Transparent, Scheme.onSurface),
 }
 
 @Composable
@@ -47,15 +47,15 @@ internal fun ActionButton(
     tone: ButtonTone,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    style: TextStyle = TextStyle(fontFamily = InstrumentSans, fontSize = 16.sp, lineHeight = 22.sp),
+    style: TextStyle = TextStyle(fontFamily = GoogleSansFlex, fontSize = 16.sp, lineHeight = 22.sp),
     inset: Dp = 20.dp,
     onClick: () -> Unit,
 ) {
     Box(
         modifier.heightIn(min = 48.dp)
             .actionSurface(
-                fill = if (enabled) tone.fill else Palette.Light.copy(alpha = 0.12f),
-                outline = if (enabled && tone == ButtonTone.Outlined) Palette.Line else null,
+                fill = if (enabled) tone.fill else Scheme.onSurface.copy(alpha = Scheme.DISABLED_CONTAINER),
+                outline = if (enabled && tone == ButtonTone.Outlined) Scheme.outline else null,
                 enabled = enabled, onClick = onClick,
             ).padding(horizontal = inset, vertical = 10.dp),
         contentAlignment = Alignment.Center,
@@ -63,7 +63,7 @@ internal fun ActionButton(
         BasicText(
             text, maxLines = 1,
             style = style.copy(
-                color = if (enabled) tone.ink else Palette.Light.copy(alpha = 0.38f),
+                color = if (enabled) tone.ink else Scheme.onSurface.copy(alpha = Scheme.DISABLED_CONTENT),
                 fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
             ),
         )
@@ -92,7 +92,7 @@ internal fun Modifier.actionSurface(
         .graphicsLayer { scaleX = 1f - amount * 0.04f; scaleY = scaleX }
         .background(fill, shape)
         .then(if (outline != null) Modifier.border(1.dp, outline, shape) else Modifier)
-        .background(Color.White.copy(alpha = 0.12f * amount.coerceIn(0f, 1f)), shape)
+        .background(Scheme.onSurface.copy(alpha = Scheme.PRESSED * amount.coerceIn(0f, 1f)), shape)
 }
 
 /** The containing row owns the switch semantics and the full touch target. */
@@ -107,6 +107,6 @@ internal fun SwitchIndicator(on: Boolean, ink: Color) {
         val corners = CornerRadius(radius)
         if (on) drawRoundRect(ink, cornerRadius = corners)
         else drawRoundRect(ink, cornerRadius = corners, style = Stroke(1.5.dp.toPx()))
-        drawCircle(if (on) Color.Black else ink, (5.5f + 3 * fraction).dp.toPx(), thumb)
+        drawCircle(if (on) Scheme.surface else ink, (5.5f + 3 * fraction).dp.toPx(), thumb)
     }
 }

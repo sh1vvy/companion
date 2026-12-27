@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.semantics.SemanticsProperties as Props
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.semantics.SemanticsActions
 import org.junit.Assert.assertEquals
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -272,6 +273,42 @@ class CardsPictures {
         )
         card("movieLongest", longestMovie, h24 = true, drift = Offset(1f, 1f), places = listOf(weather, longestMovie))
     }
+    @Test fun dockedControls() {
+        paparazzi.unsafeUpdateConfig(docked)
+        val probe = SemanticsProbe()
+        val places = all + movieTicket
+        card("dockedAlarm", alarm, places = places, drift = Offset(-1f, -1f), probe = probe)
+        val rail = probe.nodes.filter { Props.Selected in it.config }
+        assertEquals(places.size + 1, rail.size)
+        val targetPx = 48 * 420 / 160
+        rail.forEach {
+            val bounds = it.bounds
+            check(bounds.width >= targetPx && bounds.height >= targetPx) { "Small rail target $bounds" }
+            check(bounds.left >= 0 && bounds.right <= docked.screenWidth && bounds.top >= 0 && bounds.bottom <= docked.screenHeight)
+        }
+        talking("dockedTalkingPlayback", song)
+        talking("dockedTalkingToday", today)
+    }
+
+    /** Sideways, at both drift extremes, every tappable thing on a card is a full finger wide and on screen. */
+    @Test fun dockedTargets() {
+        paparazzi.unsafeUpdateConfig(docked)
+        val targetPx = 48 * 420 / 160
+        listOf(alarm, song, reminder).forEachIndexed { i, shown ->
+            listOf(Offset(-1f, -1f), Offset(1f, 1f)).forEachIndexed { j, drift ->
+                val probe = SemanticsProbe()
+                card("dockedTargets$i$j", shown, drift = drift, probe = probe)
+                val taps = probe.nodes.filter { SemanticsActions.OnClick in it.config }
+                check(taps.size >= 2) { "Expected the close target and the rail on ${shown.kind}" }
+                taps.forEach {
+                    val b = it.bounds
+                    check(b.width >= targetPx - 1 && b.height >= targetPx - 1) { "Small target $b on ${shown.kind}" }
+                    check(b.left >= 0 && b.right <= docked.screenWidth && b.top >= 0 && b.bottom <= docked.screenHeight) { "Off screen $b" }
+                }
+            }
+        }
+    }
+
     @Test fun dockedMovie() {
         paparazzi.unsafeUpdateConfig(docked)
         card("dockedMovie", movieTicket, places = listOf(movieTicket))

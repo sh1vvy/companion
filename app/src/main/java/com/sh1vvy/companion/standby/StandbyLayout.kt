@@ -48,7 +48,9 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
-import com.sh1vvy.companion.InstrumentSans
+import com.sh1vvy.companion.GoogleSansFlex
+import com.sh1vvy.companion.GoogleSansFlexClock
+import com.sh1vvy.companion.Scheme
 import com.sh1vvy.companion.R
 import com.sh1vvy.companion.cards.CardStage
 import com.sh1vvy.companion.cards.Glyph
@@ -122,10 +124,17 @@ fun StandbyLayout(
         val compact = { cards?.compact?.invoke() ?: 0f }
         // Reserve the bottom throughout a call so changing turns never moves the controls.
         val talking = wide && (call != null || listening != null)
-        val lane = (maxWidth - DRIFT_X * 2) * 0.47f
+        val gutter = 24.dp
+        val lane = ((maxWidth - (DRIFT_X + 16.dp) * 2 - gutter) / 2).coerceAtLeast(120.dp)
         val room = if (talking) maxHeight * 0.82f else maxHeight
-        val faceSize = if (wide) min(room - DRIFT_Y_WIDE * 2, lane) else min(maxWidth * 0.72f, maxHeight * 0.42f)
-        val clockSize = if (wide) min(min(lane * 0.39f, room * 0.34f), 150.dp) else min(maxWidth * 0.21f, 150.dp)
+        val faceSize = if (wide) min(room - (DRIFT_Y_WIDE + 8.dp) * 2, lane) else min(maxWidth * 0.72f, maxHeight * 0.42f)
+        val clockSize = if (wide) {
+            when {
+                call?.camera != null -> min(min(lane * 0.32f, room * 0.25f), 104.dp)
+                call != null -> min(min(lane * 0.36f, room * 0.30f), 128.dp)
+                else -> min(min(lane * 0.39f, room * 0.34f), 150.dp)
+            }
+        } else min(maxWidth * 0.21f, 150.dp)
         val lineWidth = if (wide) lane else maxWidth - (DRIFT_X + 8.dp) * 2
         val face = @Composable {
             Face(
@@ -142,17 +151,25 @@ fun StandbyLayout(
         val words = @Composable {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 if (home != null) {
-                    DayClock(time, line, home, alarm, lineWidth, min(lineWidth * .395f, this@BoxWithConstraints.maxHeight * .39f), effectiveInk, compact, digitOffset) {
-                        if (wakeWord != null) WakeSwitch(wakeWord, onWakeWord, effectiveInk, lineWidth)
+                    val dayClockSize = if (wide) min(lineWidth * .38f, this@BoxWithConstraints.maxHeight * .36f)
+                    else min(lineWidth * .395f, this@BoxWithConstraints.maxHeight * .39f)
+                    DayClock(time, line, home, alarm, lineWidth, dayClockSize, effectiveInk, compact, digitOffset, wide) {
+                        if (wakeWord != null) WakeSwitch(wakeWord, onWakeWord, effectiveInk, lineWidth, wide)
                     }
                 } else if (call != null) {
                     CallWords(time, line, call, clockSize, lineWidth, effectiveInk, effectiveLineInk, compact, keepLine, digitOffset, wide)
                 } else {
-                    Words(time, line, clockSize, lineWidth, effectiveInk, effectiveLineInk, wakeWord, onWakeWord, weather, alarm, compact, keepLine, digitOffset)
+                    Words(time, line, clockSize, lineWidth, effectiveInk, effectiveLineInk, wakeWord, onWakeWord, weather, alarm, compact, keepLine, digitOffset, wide)
                 }
             }
         }
-        val unit = cardUnit(maxWidth, room)
+        // Sideways, the card has its own lane beside the face, so it isn't squeezed by the call row. It keeps
+        // clear of the drift and of the listening embers on the bottom edge, and its scale comes from the room it
+        // really has: the title row and rail are fixed-size touch targets, the rest grows with the unit.
+        val cardInset = DRIFT_Y_WIDE * CARD_DRIFT + 8.dp
+        val cardRoom = (if (talking) maxHeight * TALKING_CARD_ROOM else maxHeight) - cardInset * 2
+        val unit = if (wide) min(maxWidth * 0.4f, (cardRoom - CARD_CHROME) * (100f / CARD_UNITS)) / 100f
+        else cardUnit(maxWidth, room)
         if (wide) {
             // Measure each pane independently. The same clock and End target travel below
             // the face while the card takes their place, without squeezing the incoming card.
@@ -169,11 +186,15 @@ fun StandbyLayout(
                 val limits = bounds.copy(minWidth = 0, minHeight = 0, maxWidth = lane.roundToPx(), maxHeight = h)
                 val head = children[0].measure(limits)
                 val clock = children[1].measure(limits)
-                val card = children[2].measure(limits)
+                // Keep the rail and close target inside the screen at both drift extremes.
+                val card = children[2].measure(limits.copy(maxHeight = cardRoom.roundToPx().coerceAtLeast(1)))
                 val open = compact().coerceIn(0f, 1f)
-                val left = (w - lane.roundToPx()) / 2
+                val edge = (DRIFT_X + 16.dp).roundToPx()
+                val left = edge + lane.roundToPx() / 2
                 val right = w - left
-                val available = (h - clock.height - 24.dp.roundToPx()).coerceAtLeast(1)
+                val topPad = (DRIFT_Y_WIDE + 8.dp).roundToPx()
+                val stackGap = 12.dp.roundToPx()
+                val available = (h - topPad * 2 - clock.height - stackGap).coerceAtLeast(1)
                 // Lift the face before the digits cross into its lane.
                 val lift = (open * 2f).coerceAtMost(1f)
                 val cross = ((open - 0.2f) / 0.68f).coerceIn(0f, 1f)
@@ -181,15 +202,23 @@ fun StandbyLayout(
                 val scaledHeight = (head.height * scale).toInt()
                 layout(w, bounds.maxHeight) {
                     val center = h / 2
-                    head.placeWithLayer(left - head.width / 2, center - head.height / 2 - (lift * clock.height / 2).toInt()) {
+                    val totalStack = scaledHeight + stackGap + clock.height
+                    val stackTop = (center - totalStack / 2).coerceAtLeast(topPad)
+                    val headLiftY = stackTop + scaledHeight / 2 - head.height / 2
+                    val clockLiftY = stackTop + scaledHeight + stackGap
+                    head.placeWithLayer(
+                        left - head.width / 2,
+                        lerp(center - head.height / 2, headLiftY, lift),
+                    ) {
                         scaleX = scale
                         scaleY = scale
                     }
                     clock.place(
                         right - clock.width / 2 - ((right - left) * cross).toInt(),
-                        center - clock.height / 2 + (scaledHeight * lift / 2).toInt(),
+                        lerp(center - clock.height / 2, clockLiftY, lift),
                     )
-                    if (open > 0f) card.placeWithLayer(right - card.width / 2, center - card.height / 2) {
+                    val cardCenter = (cardInset + cardRoom / 2).roundToPx()
+                    if (open > 0f) card.placeWithLayer(right - card.width / 2, cardCenter - card.height / 2) {
                         alpha = ((open - 0.6f) / 0.4f).coerceIn(0f, 1f) * displayInk()
                     }
                 }
@@ -251,7 +280,7 @@ internal fun fitLine(low: Int, high: Int): TextAutoSize {
 private fun Words(
     time: String, line: String, clockSize: Dp, lineWidth: Dp, ink: () -> Float, lineInk: () -> Float,
     wakeWord: Wake?, onWakeWord: (Boolean) -> Unit,
-    weather: String?, alarm: String?, compact: () -> Float, keepLine: Boolean, digitOffset: Offset,
+    weather: String?, alarm: String?, compact: () -> Float, keepLine: Boolean, digitOffset: Offset, wide: Boolean,
 ) {
     // The clock fits the screen, not the font setting. The line under it does follow the setting.
     val clock = with(LocalDensity.current) { clockSize.toSp() }
@@ -264,7 +293,7 @@ private fun Words(
                 translationY = digitOffset.y
             },
             style = TextStyle(
-                color = HearthInk, fontFamily = InstrumentSans, fontSize = clock, lineHeight = clock,
+                color = HearthInk, fontFamily = GoogleSansFlexClock, fontSize = clock, lineHeight = clock,
                 textAlign = TextAlign.Center, letterSpacing = (-0.045).em, fontFeatureSettings = "tnum",
             ),
             maxLines = 1,
@@ -280,7 +309,7 @@ private fun Words(
                     if (keepLine) liveRegion = LiveRegionMode.Polite
                 },
                 style = TextStyle(
-                    color = HearthLine, fontFamily = InstrumentSans, fontSize = 17.sp, lineHeight = 24.sp,
+                    color = HearthLine, fontFamily = GoogleSansFlex, fontSize = 17.sp, lineHeight = 24.sp,
                     textAlign = TextAlign.Center,
                 ),
                 autoSize = fitLine(13, 17),
@@ -297,7 +326,7 @@ private fun Words(
                 BasicText(
                     "$weather  ·  ",
                     Modifier.graphicsLayer { alpha = lineInk() },
-                    style = TextStyle(color = HearthLine, fontFamily = InstrumentSans, fontSize = 17.sp, lineHeight = 24.sp),
+                    style = TextStyle(color = HearthLine, fontFamily = GoogleSansFlex, fontSize = 17.sp, lineHeight = 24.sp),
                     maxLines = 1,
                 )
                 caption(Modifier.weight(1f, fill = false))
@@ -305,7 +334,7 @@ private fun Words(
         } else {
             Row(Modifier.widthIn(max = lineWidth), verticalAlignment = Alignment.CenterVertically) {
                 caption(Modifier.weight(1f, fill = false))
-                WakeSwitch(wakeWord, onWakeWord, ink, lineWidth)
+                WakeSwitch(wakeWord, onWakeWord, ink, lineWidth, wide)
             }
         }
         if (alarm != null) {
@@ -315,7 +344,7 @@ private fun Words(
             ) {
                 GlyphIcon(Glyph.Alarm, 18.dp, AlarmInk)
                 Spacer(Modifier.width(7.dp))
-                BasicText(alarm, style = TextStyle(color = AlarmInk, fontFamily = InstrumentSans, fontSize = 17.sp, lineHeight = 24.sp), autoSize = fitLine(13, 17), maxLines = 1)
+                BasicText(alarm, style = TextStyle(color = AlarmInk, fontFamily = GoogleSansFlex, fontSize = 17.sp, lineHeight = 24.sp), autoSize = fitLine(13, 17), maxLines = 1)
             }
         }
         }
@@ -323,7 +352,7 @@ private fun Words(
 }
 
 @Composable
-private fun WakeSwitch(wakeWord: Wake, onWakeWord: (Boolean) -> Unit, ink: () -> Float, width: Dp) {
+private fun WakeSwitch(wakeWord: Wake, onWakeWord: (Boolean) -> Unit, ink: () -> Float, width: Dp, wide: Boolean) {
     val label = stringResource(when (wakeWord) {
         Wake.Unavailable -> R.string.wake_unavailable
         Wake.Starting -> R.string.wake_starting
@@ -336,11 +365,11 @@ private fun WakeSwitch(wakeWord: Wake, onWakeWord: (Boolean) -> Unit, ink: () ->
             .widthIn(max = width * 0.48f).heightIn(min = 48.dp)
             .semantics { contentDescription = label }
             .toggleable(on, remember { MutableInteractionSource() }, null, role = Role.Switch, onValueChange = onWakeWord)
-            .padding(start = 12.dp),
+            .padding(start = if (wide) 16.dp else 12.dp, end = if (wide) 4.dp else 0.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SwitchIndicator(on, if (on) HearthInk else HearthLine)
-        Spacer(Modifier.width(6.dp))
+        Spacer(Modifier.width(if (wide) 8.dp else 6.dp))
         BasicText(
             when (wakeWord) {
                 Wake.Off -> stringResource(R.string.wake_off)
@@ -348,24 +377,32 @@ private fun WakeSwitch(wakeWord: Wake, onWakeWord: (Boolean) -> Unit, ink: () ->
                 else -> label
             },
             Modifier.clearAndSetSemantics {},
-            style = TextStyle(color = if (on) HearthInk else HearthLine, fontFamily = InstrumentSans,
+            style = TextStyle(color = if (on) HearthInk else HearthLine, fontFamily = GoogleSansFlex,
                 fontSize = 14.sp, lineHeight = 24.sp),
             autoSize = fitLine(12, 14), maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
     }
 }
 
-internal val HearthInk = Color(0xFFF4E4CC)
+/** Cream: the clock's ink. */
+internal val HearthInk = Scheme.onSurface
 // At daytime brightness the clock and supporting line land at 82% and 62% of the same ink.
 internal val HearthLine = HearthInk.copy(alpha = 0.62f / 0.82f)
-/** The next alarm, warmer than the date so the eye finds it, and no brighter. */
-private val AlarmInk = Color(0xFFB89367)
+/** Ember, for the colon and the next alarm: warmer than the date so the eye finds it, and no brighter. */
+internal val HearthEmber = Scheme.primary
+private val AlarmInk = HearthEmber.copy(alpha = 0.85f)
 
 /** How small the face and clock become beside a card. */
 private const val FACE_COMPACT = 0.6f
 private const val CLOCK_COMPACT = 0.5f
 /** How far a stack with a card drifts up and down, as a share of the usual. */
 private const val CARD_DRIFT = 0.4f
+/** Sideways during a call, the card keeps above the listening embers on the bottom edge. */
+private const val TALKING_CARD_ROOM = 0.9f
+/** A card's fixed-size parts sideways: the title row's close target and the rail's dots, 48dp each. */
+private val CARD_CHROME = 96.dp
+/** A card's height in units, besides [CARD_CHROME]: its body and the gap above the rail. */
+private const val CARD_UNITS = 92f
 
 // As far as the widest clock can go without leaving the screen: the further it travels, the less any one
 // pixel is lit.

@@ -53,7 +53,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
-import com.sh1vvy.companion.InstrumentSans
+import com.sh1vvy.companion.GoogleSansFlex
+import com.sh1vvy.companion.Scheme
 import com.sh1vvy.companion.Palette
 import com.sh1vvy.companion.R
 import com.sh1vvy.companion.cards.fold
@@ -65,31 +66,32 @@ import com.sh1vvy.companion.muse.CallCamera.State
  * lamplight on true-black AMOLED so standby burn-in discipline stays intact.
  */
 internal object RingCallColors {
-    val SurfaceContainerLow = Color(0xFF15110E)
-    val SurfaceContainer = Color(0xFF201A15)
-    val SurfaceContainerHigh = Color(0xFF2D241D)
-    val OutlineVariant = Color(0xFF4A3D32)
+    val SurfaceContainerLow = Scheme.surfaceContainerLow
+    val SurfaceContainer = Scheme.surfaceContainer
+    val SurfaceContainerHigh = Scheme.surfaceContainerHigh
+    val OutlineVariant = Scheme.outlineVariant
 
-    val OnSurface = Color(0xFFF4E4CC)
-    val OnSurfaceVariant = Color(0xFFC5B5A4)
+    val OnSurface = Scheme.onSurface
+    val OnSurfaceVariant = Scheme.onSurfaceVariant
 
-    val Primary = Color(0xFFF2B97B)
-    val OnPrimary = Color(0xFF241405)
-    val PrimaryContainer = Color(0xFF422912)
-    val OnPrimaryContainer = Color(0xFFFFE0BC)
+    val Primary = Scheme.primary
+    val OnPrimary = Scheme.onPrimary
+    val PrimaryContainer = Scheme.primaryContainer
+    val OnPrimaryContainer = Scheme.onPrimaryContainer
 
-    val SecondaryContainer = Color(0xFF2A211A)
-    val OnSecondaryContainer = Color(0xFFECDEC9)
+    val SecondaryContainer = Scheme.secondaryContainer
+    val OnSecondaryContainer = Scheme.onSecondaryContainer
 
-    val TertiaryContainer = Color(0xFF173D30)
-    val OnTertiaryContainer = Color(0xFF8AE8BE)
-    val TertiaryOutline = Color(0xFF347A61)
+    /** Answer: the ember action, filled, so it reads as "yes" against the dark decline. */
+    val TertiaryContainer = Scheme.primary
+    val OnTertiaryContainer = Scheme.onPrimary
+    val TertiaryOutline = Scheme.primary
 
-    val Error = Color(0xFFD24F47)
-    val OnError = Color(0xFFFFF4F2)
-    val ErrorContainer = Color(0xFF5C221C)
-    val OnErrorContainer = Color(0xFFFFB9AD)
-    val ErrorOutline = Color(0xFFA0483F)
+    val Error = Color(0xFFC24436)
+    val OnError = Color(0xFFFFF3EF)
+    val ErrorContainer = Scheme.errorContainer
+    val OnErrorContainer = Scheme.onErrorContainer
+    val ErrorOutline = Color(0xFF9C4335)
 }
 
 /** M3 Expressive spring physics: quick tactile response with gentle overshoot and clean settle. */
@@ -112,7 +114,7 @@ internal object RingCallShapes {
  * Wired through a single [Family] reference so the theme slice can swap in Google Sans Flex cleanly.
  */
 internal object RingCallType {
-    val Family: FontFamily = InstrumentSans
+    val Family: FontFamily = GoogleSansFlex
 
     fun displayCaller(size: TextUnit) = TextStyle(
         color = RingCallColors.OnSurface,
@@ -259,8 +261,8 @@ internal fun CallWords(
             Modifier.fold { if (keepLine) 1f else 1f - compact() },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Spacer(Modifier.height(if (wide) 8.dp else 10.dp))
-            CallStatusPill(line, call.elapsed != null, lineWidth, lineInk, keepLine)
+            Spacer(Modifier.height(10.dp))
+            CallStatusPill(line, call.elapsed != null, lineWidth, lineInk, keepLine, wide)
         }
         CallRow(call, lineInk, lineWidth, wide)
     }
@@ -273,8 +275,9 @@ private fun CallStatusPill(
     lineWidth: Dp,
     lineInk: () -> Float,
     keepLine: Boolean,
+    wide: Boolean,
 ) {
-    val dotColor = if (connected) Palette.Glow else RingCallColors.OnSurfaceVariant
+    val dotColor = if (connected) Scheme.primary else RingCallColors.OnSurfaceVariant
     Row(
         Modifier
             .widthIn(max = lineWidth)
@@ -282,7 +285,7 @@ private fun CallStatusPill(
             .clip(RingCallShapes.Pill)
             .background(RingCallColors.SurfaceContainer)
             .border(1.dp, RingCallColors.OutlineVariant.copy(alpha = 0.55f), RingCallShapes.Pill)
-            .padding(horizontal = 16.dp, vertical = 7.dp),
+            .padding(horizontal = if (wide) 18.dp else 16.dp, vertical = if (wide) 8.dp else 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Canvas(Modifier.size(8.dp)) { drawCircle(dotColor) }
@@ -336,7 +339,7 @@ private fun CallRow(call: CallStrip, lineInk: () -> Float, lineWidth: Dp, wide: 
             ExpressiveEndButton(call.onEnd)
         }
         if (camera != null && call.elapsed != null) {
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(if (wide) 12.dp else 10.dp))
             ExpressiveCameraChip(camera)
         }
     }

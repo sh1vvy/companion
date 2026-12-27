@@ -51,36 +51,34 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import com.sh1vvy.companion.InstrumentSans
+import com.sh1vvy.companion.GoogleSansFlex
+import com.sh1vvy.companion.Scheme
 
 /*
  * Material 3 Expressive pieces for Customize and the journal page: tonal colour roles over true black, the expressive
  * shape scale, an emphasised type scale, springy contained motion. Built on foundation only, like the rest of the app.
  */
 
-/**
- * The one place these screens take their typeface from. Meant to be the theme's Google Sans Flex; until the theme
- * bundles it this is the app's current family, so swapping it here (or in the theme alias) changes nothing else.
- */
-internal val ExpressiveFamily: FontFamily = InstrumentSans
+/** The one place these screens take their typeface from: the theme's Google Sans Flex. */
+internal val ExpressiveFamily: FontFamily = GoogleSansFlex
 
-/** Dark tonal roles from the lamplight seed. Surface stays unlit black; containers are low, warm and small. */
+/** The Hearth [Scheme] roles these screens use. Surface stays unlit black; containers are low, warm and small. */
 internal object Roles {
-    val Primary = Color(0xFFEDBF88)
-    val OnPrimary = Color(0xFF2A1B08)
-    val SecondaryContainer = Color(0xFF3A3027)
-    val OnSecondaryContainer = Color(0xFFF2DFCB)
-    val Surface = Color.Black
-    val SurfaceContainer = Color(0xFF15110D)
-    val SurfaceContainerHigh = Color(0xFF211B16)
-    val SurfaceContainerHighest = Color(0xFF2C251F)
-    val OnSurface = Color(0xFFF4E4CC)
-    val OnSurfaceVariant = Color(0xFFB3A492)
-    val Outline = Color(0xFF8A7D6F)
-    val OutlineVariant = Color(0xFF4A4037)
-    val Disabled = Color(0x1FF4E4CC)
-    val OnDisabled = Color(0x61F4E4CC)
-    val Cursor = Color(0xFFFFB35C)
+    val Primary = Scheme.primary
+    val OnPrimary = Scheme.onPrimary
+    val SecondaryContainer = Scheme.secondaryContainer
+    val OnSecondaryContainer = Scheme.onSecondaryContainer
+    val Surface = Scheme.surface
+    val SurfaceContainer = Scheme.surfaceContainer
+    val SurfaceContainerHigh = Scheme.surfaceContainerHigh
+    val SurfaceContainerHighest = Scheme.surfaceContainerHighest
+    val OnSurface = Scheme.onSurface
+    val OnSurfaceVariant = Scheme.onSurfaceVariant
+    val Outline = Scheme.outline
+    val OutlineVariant = Scheme.outlineVariant
+    val Disabled = Scheme.onSurface.copy(alpha = Scheme.DISABLED_CONTAINER)
+    val OnDisabled = Scheme.onSurface.copy(alpha = Scheme.DISABLED_CONTENT)
+    val Cursor = Scheme.primary
 }
 
 /** The expressive shape scale: large and extra-large corners, full for buttons and chosen things. */

@@ -102,6 +102,7 @@ fun CardView(
     modifier: Modifier = Modifier,
 ) {
     val type = rememberType(unit)
+    val wide = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     Column(
         modifier.graphicsLayer { alpha = ink() }.defaultMinSize(minHeight = unit * 97),
         verticalArrangement = Arrangement.Center,
@@ -121,7 +122,7 @@ fun CardView(
                     is MovieCard -> card.cinema ?: stringResource(card.kind.label)
                     else -> stringResource(card.kind.label)
                 },
-                Modifier.weight(1f).semantics { heading() }, style = type.label, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                Modifier.weight(1f).padding(end = if (wide) 8.dp else 0.dp).semantics { heading() }, style = type.label, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             Box(
                 Modifier.size(48.dp).pressable(stringResource(R.string.card_close), onClick = onClose)
@@ -321,7 +322,7 @@ private fun PlaybackBody(card: PlaybackCard, nowMs: Long, type: Type, unit: Dp, 
                     Modifier.size(maxOf(48.dp, unit * 13))
                         .actionSurface(fill = Play, selected = card.playing, label = stringResource(if (card.playing) R.string.music_pause else R.string.music_play)) { onAction(CardAction.PlayPause) },
                     contentAlignment = Alignment.Center,
-                ) { Transport(if (card.playing) Transport.Pause else Transport.Play, unit * 4.8f, Color.Black) }
+                ) { Transport(if (card.playing) Transport.Pause else Transport.Play, unit * 4.8f, Scheme.onPrimary) }
                 if (card.controls.next) Box(
                     Modifier.size(maxOf(48.dp, unit * 13)).actionSurface(stringResource(R.string.music_next), fill = ButtonTone.Tonal.fill) { onAction(CardAction.Next) },
                     contentAlignment = Alignment.Center,
@@ -715,7 +716,7 @@ private fun JournalBody(card: JournalCard, h24: Boolean, type: Type, unit: Dp, r
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val limit = if (landscape && card.evening) JOURNAL_SHOWN - 1 else JOURNAL_SHOWN
     val shown = card.entries.takeLast(limit)
-    val compact = landscape && shown.size == limit && (card.evening || shown.any { it.body != null })
+    val compact = landscape && shown.size == limit
     // Include both digits of the hour and the am/pm suffix.
     val margin = unit * if (h24) 15 else 21
     if (shown.isEmpty() && !card.evening) {
@@ -743,7 +744,8 @@ private fun JournalBody(card: JournalCard, h24: Boolean, type: Type, unit: Dp, r
                 )
                 Column(Modifier.padding(start = unit * 4)) {
                     BasicText(line.title, style = type.event, maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
-                    line.body?.let { BasicText(it, Modifier.padding(top = unit * 0.6f), style = type.small, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    // A full page sideways keeps to titles, so Write is never pushed off the card.
+                    if (!compact) line.body?.let { BasicText(it, Modifier.padding(top = unit * 0.6f), style = type.small, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 }
             }
         }
@@ -910,5 +912,5 @@ private const val JOURNAL_SHOWN = 3
 internal val Light = Scheme.onSurface
 internal val Low = Scheme.onSurfaceVariant
 internal val Gold = Scheme.primary
-internal val Ash = Color(0xFF504337)
-private val Play = Color(0xFFEDBF88)
+internal val Ash = Scheme.outlineVariant
+private val Play = Scheme.primary
