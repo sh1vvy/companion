@@ -14,11 +14,13 @@ a line that rotates each minute among available events, music and deliveries. Ni
 Swipe down on standby or hold a card to open **Customize**. Room brightness follows the light sensor
 by default. You can also wake the face briefly with a nearby hand or by moving the phone. Both options
 start off and need the corresponding sensor. Readings stay on the phone and are never saved or logged.
-A sensor wake leaves the two-tap night gesture intact. The daytime clock shifts a few extra pixels
+A proximity reading outside the sensor's own range is ignored. A sensor wake leaves the two-tap night gesture intact. The daytime clock shifts a few extra pixels
 each minute. The face, clock, line, cards, call row, Hey Muse switch and listening glow dim briefly every
 five quiet minutes and further after half an hour. These three burn-in options are on by default and can be
 switched off in Customize. Customize also chooses a 24-hour clock (follows the phone by default) and whether the next alarm shows (on).
 If a saved setting is damaged, it falls back to its default, and card kinds you hid stay hidden.
+While Customize or the journal page is open, taps, holds and swipes don't reach standby underneath. A ring or a call
+closes both; during a call, a Muse card already showing stays up.
 
 With TalkBack, the face is read first. Opening Customize or a card announces its name, not the card's contents.
 During a call or a ring, the line under the face is read out when it changes, and so are update messages in Customize.
@@ -30,13 +32,14 @@ The call also ends by itself about ten seconds after Muse finishes if nobody spe
 Hanging up never waits for a slow reply to finish, and leaving pairing cancels it at any point from the
 moment you tap to start, even while it is still checking the network. Pairing again straight after a cancel starts cleanly:
 the earlier cancel can't stop it. If Android grants only some of the nearby-devices permissions, pairing doesn't start.
+A late tap on **End**, landing after the call has already ended, can't dismiss a ring that has arrived since.
 
 **Camera sharing** is prepared but not available. Meta's SDK can play video from Muse but can't send it from the
 phone yet, so this build never shows the camera switch and never opens the camera, although Android lists the
 camera permission. Muse is told it can't turn the camera on.
 
 **Incoming calls** use `call.ring` while connected. Tap Answer or the face to talk, or Decline
-to dismiss. Ringing stops after 30 seconds. **When Muse calls** in Customize picks Sound (chime and buzz,
+to dismiss. Ringing stops after 30 seconds, and Answer or Decline does nothing once it has. **When Muse calls** in Customize picks Sound (chime and buzz,
 the default), Vibrate or Silent; the phone's own silent and vibrate switch still wins, and it's quieter at night. A foreground service tries to keep the paired link
 connected even with the screen off. It tries again as soon as a network becomes usable, including
 after a per-app network switch or Data Saver unblocks it, but not on signal changes. **Ring when I’m
@@ -63,7 +66,8 @@ The device guide lists each component and its fields. A new card replaces the la
 It fades on dismissal, `cards.clear`, call end or expiry after 30 seconds. Customize can hide a
 kind, and **Back to standby after** sets how long an untouched card stays (10, 30 or 60 seconds; 30 by default).
 A Muse weather card whose high is below its low shows neither the high nor the low. Ringing takes priority.
-If a ring or removal closes a card mid-swipe, letting go does nothing to whatever shows next.
+If a ring or removal closes a card mid-swipe, letting go does nothing to whatever shows next. Likewise a button or
+rail tap that lands after its card has changed does nothing.
 
 Card text has line breaks and text-direction controls removed, and long text is shortened with an ellipsis.
 This applies to Muse cards, calendar titles, reminders, journal previews and music titles. Calendar events
@@ -112,7 +116,8 @@ requires permission. Alarm actions open the phone’s Clock app.
 
 **What Muse can do here:** read the battery level and whether it's charging (`device.health`), ring
 (`call.ring`), show or clear a card (`cards.show`, `cards.clear`), save a reminder (`reminders.add`) and, only
-with **Muse can add entries** on, add a journal entry (`journal.add`). None of these return calendar, alarm,
+with **Muse can add entries** on, add a journal entry (`journal.add`). If Android reports no usable battery level,
+the percentage is left out; a malformed reading is reported to Muse as unavailable. None of these return calendar, alarm,
 reminder, journal or playback data. Any other command, including near-miss spellings of these, is refused.
 Meta's SDK also offers a shell and file access; this app leaves both out.
 With Hey Muse off, the microphone is used only for calls you start or answer. The camera is never used.
@@ -162,7 +167,7 @@ PYTHONDONTWRITEBYTECODE=1 uv run -q --no-project --python 3.11 --with 'cryptogra
   --with 'websockets==17.2' app/src/test/python/test_companion_link.py
 ```
 
-On `main` at bc31572 that is 458 Gradle unit tests and 80 Python tests, all passing. Lint reports seven warnings:
+On `main` at 87b2538 that is 477 Gradle unit tests and 88 Python tests, all passing. Lint reports seven warnings:
 a newer Gradle, four newer library versions, no x86_64 build for ChromeOS, and a newer coroutines BOM. The BOM
 is a test-only pin that keeps Paparazzi's coroutines at the app's 1.8.1, so recheck it whenever the app's
 coroutines version changes. All seven are left in place on purpose.
