@@ -1,6 +1,7 @@
 package com.sh1vvy.companion
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.res.stringResource
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
 import com.android.resources.Density
@@ -8,6 +9,7 @@ import com.android.resources.ScreenOrientation
 import com.sh1vvy.companion.face.FacePose
 import com.sh1vvy.companion.face.poseAt
 import com.sh1vvy.companion.face.talking
+import com.sh1vvy.companion.muse.Wake
 import com.sh1vvy.companion.standby.CallStrip
 import com.sh1vvy.companion.standby.CameraSwitch
 import com.sh1vvy.companion.muse.CallCamera.State
@@ -98,5 +100,20 @@ class CallPictures {
             "9:14", "Muse called · Tap my face to call back", "", lightAngleAt(LocalTime.of(9, 14)),
             { FacePose() }, { Offset(-1f, -1f) }, { 0.82f },
         )
+    }
+
+    @Test fun ringingLargeText() {
+        paparazzi.unsafeUpdateConfig(onePlus7.copy(fontScale = 2f))
+        ring("ringingLargeText", LocalTime.of(16, 40), 0.6)
+    }
+
+    @Test fun missedDocked() {
+        paparazzi.unsafeUpdateConfig(docked)
+        paparazzi.snapshot("missedDocked") {
+            StandbyLayout(
+                "20:08", stringResource(R.string.call_missed), "", lightAngleAt(LocalTime.of(20, 8)),
+                { FacePose() }, { Offset(1f, -1f) }, { 0.82f }, wakeWord = Wake.Off,
+            )
+        }
     }
 }

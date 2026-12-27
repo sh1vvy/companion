@@ -53,4 +53,11 @@ class ConnectPictures {
         )
         draw("waitingDocked", Pairing.Waiting("MuseGadget7A3F2C"))
     }
+
+    @Test fun offlineDocked() {
+        paparazzi.unsafeUpdateConfig(
+            onePlus7.copy(screenWidth = 2340, screenHeight = 1080, orientation = ScreenOrientation.LANDSCAPE),
+        )
+        draw("offlineDocked", Pairing.Failed(Pairing.Why.Offline))
+    }
 }
