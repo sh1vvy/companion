@@ -1683,6 +1683,28 @@ class ShutdownTest(unittest.TestCase):
             gate.set()
         self.assertIsNone(companion_link._connection)
 
+    def test_relink_reconnects_with_what_the_phone_now_offers(self):
+        # Muse.relink(): disconnect(), then Kotlin's loop connects again. A disconnect between the two links is
+        # dropped, and the next link reads the journal switch afresh.
+        from musegadget.service import Service
+
+        seen, allowed = [], [False]
+
+        async def run(service):
+            seen.append((service.guide, "journal.add" in service.executor.specs()))
+            companion_link.disconnect()
+            await asyncio.wait_for(service._stop.wait(), 5)
+
+        events = mock.Mock(wanted=lambda: True, journalAllowed=lambda: allowed[0])
+        with tempfile.TemporaryDirectory() as home, mock.patch.object(Service, "run", run), \
+                mock.patch.object(identity, "load_or_create"), mock.patch.object(config, "sdk_token", return_value=None):
+            self.assertEqual(companion_link.connect(home, "Companion", events), "stopped")
+            companion_link.disconnect()   # late: the link is already gone
+            allowed[0] = True
+            self.assertEqual(companion_link.connect(home, "Companion", events), "stopped")
+        self.assertEqual(seen, [(companion_link.GUIDE, False), (companion_link.GUIDE + phone_journal.GUIDE, True)])
+        self.assertIsNone(companion_link._connection)
+
     def talk(self, muse, events, fetch=lambda *_: ([{"vm_id": "vm", "vm_auth_token": "a", "is_default": True}], 200)):
         pairing, result = {"access_token": "t", "node_id": "node"}, []
         with tempfile.TemporaryDirectory() as home, \
@@ -1750,6 +1772,171 @@ class ShutdownTest(unittest.TestCase):
         while "reminder:Walk" not in events.seen and time.monotonic() < deadline:
             time.sleep(0.01)
         self.assertIn("reminder:Walk", events.seen)
+
+
+class PairRaceTest(unittest.TestCase):
+    """Cancel, timeout and retry around pair(): each ends promptly, closes the radio and leaves the next one alone."""
+
+    def setUp(self):
+        network.is_online = lambda *a, **k: True
+        tls.client_context = lambda: None
+
+    def tearDown(self):
+        companion_link.cancel_pairing()
+        companion_link._pairing = None
+
+    def pair(self, radio, events, home, **patches):
+        from musegadget import pair as sdk
+        result = []
+        with mock.patch.dict(sdk.pair.__kwdefaults__, patches):
+            thread = threading.Thread(target=lambda: result.append(companion_link.pair(home, radio, events)), daemon=True)
+            thread.start()
+            thread.join(10)
+        self.assertFalse(thread.is_alive())
+        self.assertIsNone(companion_link._pairing)
+        self.assertIsNone(companion_link._BleServer.stopped)
+        return result
+
+    def test_a_cancel_as_setup_opens_closes_it(self):
+        # Kotlin's onOpen cancels again when the owner cancelled while setup was opening.
+        class Cancels(Events):
+            def onOpen(self, name):
+                super().onOpen(name)
+                companion_link.cancel_pairing()
+
+        radio, events = FakeRadio(), Cancels()
+        with tempfile.TemporaryDirectory() as home:
+            self.assertEqual(self.pair(radio, events, home), ["window_closed"])
+        self.assertTrue(events.opened.is_set())
+        self.assertEqual(radio.closed, 1)
+
+    def test_the_setup_window_ending_closes_setup_and_a_retry_opens_again(self):
+        radio, events = FakeRadio(), Events()
+        with tempfile.TemporaryDirectory() as home:
+            started = time.monotonic()
+            self.assertEqual(self.pair(radio, events, home, timeout_s=0.3), ["window_closed"])
+            self.assertLess(time.monotonic() - started, 5)
+            self.assertEqual(radio.closed, 1)
+
+            # A cancel that arrives just after it timed out isn't kept for the retry.
+            companion_link.cancel_pairing()
+
+            class Cancels(Events):
+                def onOpen(self, name):
+                    super().onOpen(name)
+                    threading.Timer(0.2, companion_link.cancel_pairing).start()
+
+            again = Cancels()
+            self.assertEqual(self.pair(radio, again, home), ["window_closed"])
+            self.assertTrue(again.opened.is_set())
+            self.assertEqual(radio.closed, 2)
+
+    def test_a_radio_that_fails_to_open_is_closed_and_a_retry_still_opens(self):
+        class Breaks(FakeRadio):
+            def open(self, *args):
+                raise RuntimeError("radio")
+
+        broken, events = Breaks(), Events()
+        with tempfile.TemporaryDirectory() as home:
+            with self.assertRaises(RuntimeError):
+                companion_link.pair(home, broken, events)   # Kotlin hears an error, by class name only
+            self.assertEqual(broken.closed, 1)
+            self.assertFalse(events.opened.is_set())
+            self.assertIsNone(companion_link._pairing)
+            self.assertIsNone(companion_link._BleServer.stopped)
+
+            radio = FakeRadio()
+            self.assertEqual(self.pair(radio, events, home, timeout_s=0.2), ["window_closed"])
+            self.assertTrue(events.opened.is_set())
+            self.assertEqual(radio.closed, 1)
+
+    def test_bluetooth_off_then_on_retries_cleanly(self):
+        radio = FakeRadio("off")
+        with tempfile.TemporaryDirectory() as home:
+            self.assertEqual(self.pair(radio, Events(), home), ["bluetooth:off"])
+            radio.problem = None
+            events = Events()
+            self.assertEqual(self.pair(radio, events, home, timeout_s=0.2), ["window_closed"])
+        self.assertTrue(events.opened.is_set())
+        self.assertEqual(radio.closed, 2)
+
+    def test_a_cancel_racing_completion_still_reports_paired(self):
+        from musegadget import pair as sdk
+
+        class Completes:   # the Muse app finished setup just as the owner cancelled
+            def __init__(self, *, on_complete, **_):
+                self.on_complete = on_complete
+
+            def start(self):
+                self.on_complete()
+                companion_link.cancel_pairing()
+
+            def stop(self):
+                pass
+
+            def on_write(self, packet):
+                pass
+
+            def on_disconnect(self):
+                pass
+
+        radio = FakeRadio()
+        with tempfile.TemporaryDirectory() as home, mock.patch.object(sdk, "SetupController", Completes):
+            self.assertEqual(self.pair(radio, Events(), home), ["paired"])
+        self.assertEqual(radio.closed, 1)
+
+    def test_late_radio_callbacks_after_setup_ended_never_raise(self):
+        class Keeps(FakeRadio):
+            def open(self, name, on_write, on_disconnect):
+                self.gone = on_disconnect
+                return super().open(name, on_write, on_disconnect)
+
+        radio, events = Keeps(), Events()
+        with tempfile.TemporaryDirectory() as home:
+            self.assertEqual(self.pair(radio, events, home, timeout_s=0.2), ["window_closed"])
+            sent = len(radio.sent)
+            # Kotlin's GATT thread can still deliver a write or a disconnect after close.
+            for packet in encode_chunks(b'{"action":"get_device_info"}', 163):
+                radio.on_write(bytearray(packet))
+            radio.gone()
+            time.sleep(0.2)
+        self.assertEqual(len(radio.sent), sent)   # nobody answers once setup has ended
+        self.assertIsNone(companion_link._pairing)
+
+    def test_a_trust_store_error_leaves_the_next_setup_alone(self):
+        def untrusted():
+            raise tls.TrustStoreError("store")
+
+        radio = FakeRadio()
+        with tempfile.TemporaryDirectory() as home:
+            tls.client_context = untrusted
+            with self.assertRaises(tls.TrustStoreError):
+                companion_link.pair(home, radio, Events())
+            self.assertFalse(hasattr(radio, "name"))
+            self.assertIsNone(companion_link._pairing)
+            self.assertIsNone(companion_link._BleServer.stopped)
+            tls.client_context = lambda: None
+            events = Events()
+            self.assertEqual(self.pair(radio, events, home, timeout_s=0.2), ["window_closed"])
+        self.assertTrue(events.opened.is_set())
+
+    def test_cancel_with_nothing_open_is_harmless(self):
+        for _ in range(3):
+            companion_link.cancel_pairing()
+        self.assertIsNone(companion_link._pairing)
+
+    def test_many_quick_cancels_and_retries_never_hang(self):
+        radio = FakeRadio()
+        with tempfile.TemporaryDirectory() as home:
+            for attempt in range(5):
+                class Cancels(Events):
+                    def onOpen(self, name):
+                        super().onOpen(name)
+                        for _ in range(attempt + 1):
+                            companion_link.cancel_pairing()
+
+                self.assertEqual(self.pair(radio, Cancels(), home), ["window_closed"])
+        self.assertEqual(radio.closed, 5)
 
 
 if __name__ == "__main__":
