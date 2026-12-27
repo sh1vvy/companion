@@ -2754,6 +2754,110 @@ class GuideBudgetTest(unittest.TestCase):
                 self.assertEqual(json.loads(sent[4:])["payload"]["guide"], guide)
                 self.assertNotIn("\\ud8", sent[4:].decode("ascii").lower())
 
+    def test_guide_toggle_surface_and_fragment_inventory(self):
+        import ast
+        # Any new GUIDE constant in app/src/main/python must be added to the toggle combination budget check.
+        python_dir = ROOT / "app/src/main/python"
+        guide_modules = set()
+        for path in sorted(python_dir.glob("*.py")):
+            tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+            for node in tree.body:
+                targets = node.targets if isinstance(node, ast.Assign) else ([node.target] if isinstance(node, ast.AnnAssign) else [])
+                if any(isinstance(t, ast.Name) and t.id == "GUIDE" for t in targets):
+                    guide_modules.add(path.stem)
+        self.assertEqual(guide_modules, {"companion_link", "phone_reminders", "phone_journal"})
+
+        # Only journalAllowed is queried across the Kotlin/Python bridge when building the guide.
+        for allowed in (False, True):
+            with self.subTest(allowed=allowed):
+                events = self.events(allowed)
+                companion_link.guide(events)
+                self.assertEqual([call[0] for call in events.mock_calls], ["journalAllowed"])
+        # Missing attribute also falls back cleanly to the base guide.
+        self.assertEqual(companion_link.guide(object()), companion_link.GUIDE)
+
+        # Every known fragment is accounted for, and toggling journal adds exactly phone_journal.GUIDE bytes.
+        off = companion_link.guide(self.events(False))
+        on = companion_link.guide(self.events(True))
+        self.assertIn(card_components.EXAMPLES, off)
+        self.assertIn(phone_reminders.GUIDE, off)
+        self.assertNotIn(phone_journal.GUIDE, off)
+        self.assertIn(phone_journal.GUIDE, on)
+        self.assertEqual(len(on.encode("utf-8")) - len(off.encode("utf-8")),
+                         len(phone_journal.GUIDE.encode("utf-8")))
+
+    def test_guide_headroom_wire_budget_and_utf8_ceiling(self):
+        from musegadget import device_guide, service
+
+        for allowed in (False, True):
+            with self.subTest(journal_allowed=allowed):
+                events = self.events(allowed)
+                guide = companion_link.guide(events)
+                utf8_bytes = len(guide.encode("utf-8"))
+                self.assertGreater(utf8_bytes, 0)
+                self.assertLess(utf8_bytes, device_guide.MAX_BYTES)
+
+                # Full Service.describe() -> LinkSession device.guide path matches connect().
+                svc = service.Service(
+                    identity=mock.Mock(node_id="0" * 36),
+                    executor=companion_link.PhoneStatus(events),
+                    display_name="Companion",
+                    model_id="sh1vvy-companion",
+                    model_name="Companion",
+                    guide=guide,
+                )
+                desc = svc.describe()
+                reg_params = desc.register_params()
+                self.assertIn(device_guide.COMMAND, reg_params["commands_v2"])
+                self.assertEqual("journal.add" in reg_params["commands_v2"], allowed)
+                reg_frame = link_client.encode_message(desc.register_message("0" * 36))
+                self.assertLessEqual(len(reg_frame), link_client.MAX_CONTROL_MESSAGE_BYTES)
+
+                sent = []
+                session = link_client.LinkSession(
+                    noise_host="host", vm_id="vm", vm_auth_token="a",
+                    run_command=companion_link.PhoneStatus(events).run, device=desc,
+                )
+
+                async def send(message):
+                    frame = link_client.encode_message(message)
+                    self.assertLessEqual(len(frame), link_client.MAX_CONTROL_MESSAGE_BYTES)
+                    sent.append(message)
+
+                session.send = send
+
+                async def ask_guide():
+                    session._handle({"method": "link.invoke", "id": "g1", "command": "device.guide", "params": {}})
+                    if session._tasks:
+                        await asyncio.gather(*session._tasks)
+
+                asyncio.run(asyncio.wait_for(ask_guide(), 5))
+                self.assertEqual(sent, [{"method": "link.result", "id": "g1", "ok": True,
+                                         "payload": device_guide.payload(guide)}])
+
+        # Pin the exact UTF-8 byte ceiling (not character count) on the widest combination.
+        widest = companion_link.guide(self.events(True))
+        headroom = device_guide.MAX_BYTES - len(widest.encode("utf-8"))
+        self.assertGreater(headroom, 0)
+        at_limit = widest + ("a" * headroom)
+        self.assertEqual(len(at_limit.encode("utf-8")), device_guide.MAX_BYTES)
+        self.assertEqual(device_guide.check(at_limit), at_limit)
+        link_client.DeviceDescription("node", "Companion", "1", companion_link.PhoneStatus(self.events(True)).specs(),
+                                      model_id="sh1vvy-companion", model_name="Companion", guide=at_limit)
+
+        over_ascii = at_limit + "a"
+        # Replace two trailing ASCII bytes with a 3-byte UTF-8 char: len(chars) <= MAX_BYTES, bytes == MAX_BYTES + 1.
+        over_utf8 = at_limit[:-2] + "’"
+        self.assertLessEqual(len(over_utf8), device_guide.MAX_BYTES)
+        self.assertEqual(len(over_utf8.encode("utf-8")), device_guide.MAX_BYTES + 1)
+        for too_big in (over_ascii, over_utf8):
+            with self.assertRaises(ValueError):
+                device_guide.check(too_big)
+            with self.assertRaises(ValueError):
+                link_client.DeviceDescription("node", "Companion", "1",
+                                              companion_link.PhoneStatus(self.events(True)).specs(),
+                                              model_id="sh1vvy-companion", model_name="Companion", guide=too_big)
+
     def test_guide_pieces_join_cleanly_and_have_no_hidden_width(self):
         import unicodedata
         for guide in (companion_link.GUIDE, companion_link.GUIDE + phone_journal.GUIDE):
