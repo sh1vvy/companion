@@ -35,8 +35,11 @@
 
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- No backup or transfer to a new phone. allowBackup covers Android 11 and older; Android 12 and newer ignore it for
+         device-to-device transfer, so the rules exclude everything there too. -->
     <application
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"

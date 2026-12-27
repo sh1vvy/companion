@@ -82,7 +82,30 @@ def _configure(files_dir):
     bundle = os.path.join(files_dir, "chaquopy", "cacert.pem")
     if os.path.isfile(bundle):
         os.environ["SSL_CERT_FILE"] = bundle
-    logging.basicConfig(level=logging.INFO, format="%(name)s: %(message)s")
+    _quiet_logs()
+
+
+class _ClassNamesOnly(logging.Formatter):
+    """Tracebacks become their exception's class name. The SDK logs a few with `log.exception` (pairing setup), and
+    exception text can carry tokens or what was said."""
+
+    def formatException(self, ei):
+        return f"({ei[0].__name__})" if ei and ei[0] else ""
+
+    def formatStack(self, stack_info):
+        return ""
+
+
+def _quiet_logs():
+    root = logging.getLogger()
+    if not root.handlers:
+        root.addHandler(logging.StreamHandler())
+        root.setLevel(logging.INFO)
+    for handler in root.handlers:
+        if not isinstance(handler.formatter, _ClassNamesOnly):
+            handler.setFormatter(_ClassNamesOnly("%(name)s: %(message)s"))
+    # The library's debug log includes the Authorization header. Standby's link too, not just a call's.
+    logging.getLogger("websockets").setLevel(logging.WARNING)
 
 
 class _BleServer:
@@ -362,8 +385,6 @@ async def _talk(audio, events, wake=False):
         if not audio.isOpen():
             raise asyncio.CancelledError
 
-    # The library's debug log includes the Authorization header.
-    logging.getLogger("websockets").setLevel(logging.WARNING)
     state, pairing = config.pairing_state()
     if state not in (config.VALID, config.INVALID):   # as the SDK's own voice-call decides it
         raise _NotPaired

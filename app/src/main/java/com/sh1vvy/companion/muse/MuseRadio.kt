@@ -203,7 +203,8 @@ class MuseRadio(private val context: Context) {
         }
 
         private fun tell(what: String, call: () -> Unit) {
-            runCatching(call).onFailure { Log.w(TAG, "setup couldn't handle a $what", it) }
+            // Class names only: what pairing carries can hold tokens.
+            runCatching(call).onFailure { Log.w(TAG, "setup couldn't handle a $what (${it.javaClass.simpleName})") }
         }
     }
 
