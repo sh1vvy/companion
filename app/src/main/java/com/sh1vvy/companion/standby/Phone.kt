@@ -104,24 +104,40 @@ internal fun reuseOnce(
 
 internal const val FIRST_FRAME_FRESH_MS = 1_000L
 
+internal fun lightLux(values: FloatArray, range: Float): Float? =
+    values.firstOrNull()?.takeIf { range.isFinite() && range > 0f && it in 0f..range }
+
 /** How bright the room is. Emits nothing on a phone without a light sensor. */
-fun Context.roomLight(): Flow<Float> = callbackFlow {
-    val manager = getSystemService(SensorManager::class.java)
+fun Context.roomLight(): Flow<Float> = getSystemService(SensorManager::class.java).lightEvents()
+
+internal fun SensorManager?.lightEvents(): Flow<Float> = callbackFlow {
+    val manager = this@lightEvents
     val sensor = manager?.getDefaultSensor(Sensor.TYPE_LIGHT)
+    if (sensor == null) {
+        close()
+        return@callbackFlow
+    }
     val listener = object : SensorEventListener {
         override fun onSensorChanged(event: SensorEvent) {
-            event.values.firstOrNull()?.takeIf { it.isFinite() && it >= 0 }?.let { trySend(it) }
+            lightLux(event.values, event.sensor.maximumRange)?.let { trySend(it) }
         }
 
         override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) = Unit
     }
-    if (sensor != null) manager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_NORMAL)
-    awaitClose { manager?.unregisterListener(listener) }
+    manager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_NORMAL)
+    awaitClose { manager.unregisterListener(listener) }
 }.conflate()
 
 /** Only wake edges reach Compose. No history survives listener disposal. */
-internal fun Context.approaches(proximity: Boolean, motion: Boolean): Flow<Unit> = callbackFlow {
-    val manager = getSystemService(SensorManager::class.java) ?: return@callbackFlow
+internal fun Context.approaches(proximity: Boolean, motion: Boolean): Flow<Unit> =
+    getSystemService(SensorManager::class.java).wakeEvents(proximity, motion)
+
+internal fun SensorManager?.wakeEvents(proximity: Boolean, motion: Boolean): Flow<Unit> = callbackFlow {
+    val manager = this@wakeEvents
+    if (manager == null) {
+        close()
+        return@callbackFlow
+    }
     val gate = Approach()
     val listener = object : SensorEventListener {
         override fun onSensorChanged(event: SensorEvent) {
