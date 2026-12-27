@@ -220,4 +220,47 @@ class JournalTest {
         assertTrue(book.day(day).last() == last)
         assertFalse(book.add(entry, zone))
     }
+
+    @Test fun trailingJunkCannotFillThePageOrBlockTheLastSave() {
+        val day = now.toLocalDate()
+        val entry = JournalEntry(now.toInstant(), "A")
+        val row = entry.line()
+        folder.root.resolve("$day.jsonl").bufferedWriter().use { out ->
+            repeat(JOURNAL_PER_DAY - 1) { out.append("$row \t\r\n") }
+            out.appendLine(row + row)
+            out.appendLine(row + "\u0000")
+            out.appendLine(row + "{")
+            out.append("x".repeat(100_000))
+        }
+        val book = JournalBook(folder.root)
+        val page = journalCard(day, book.day(day), zone)
+        assertEquals(JOURNAL_PER_DAY - 1, page.entries.size)
+        assertFalse(page.fullOn(day))
+        assertTrue(book.add(entry, zone))
+        val full = journalCard(day, book.day(day), zone)
+        assertEquals(JOURNAL_PER_DAY, full.entries.size)
+        assertTrue(full.fullOn(day))
+        assertFalse(full.fullOn(day.plusDays(1)))
+    }
+
+    @Test fun shortLocalDayKeepsBothEdgesAndOrdersTheFullPage() {
+        val local = ZoneId.of("America/New_York")
+        val day = LocalDate.of(2026, 3, 8)
+        val start = day.atStartOfDay(local).toInstant()
+        val end = day.plusDays(1).atStartOfDay(local).toInstant()
+        val book = JournalBook(folder.root)
+        val first = JournalEntry(start, "A")
+        val last = first.copy(at = end.minusMillis(1))
+        assertTrue(book.add(last, local))
+        repeat(JOURNAL_PER_DAY - 1) { assertTrue(book.add(first, local)) }
+        assertTrue(book.add(first.copy(at = start.minusMillis(1)), local))
+        assertTrue(book.add(first.copy(at = end), local))
+        val page = journalCard(day, book.day(day), local)
+        assertTrue(page.fullOn(day))
+        assertEquals(JOURNAL_PER_DAY, page.entries.size)
+        assertEquals(LocalTime.MIDNIGHT, page.entries.first().at)
+        assertEquals(LocalTime.of(23, 59, 59, 999_000_000), page.entries.last().at)
+        assertEquals(1, book.day(day.minusDays(1)).size)
+        assertEquals(1, book.day(day.plusDays(1)).size)
+    }
 }
