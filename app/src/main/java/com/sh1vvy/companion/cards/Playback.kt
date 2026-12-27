@@ -78,9 +78,16 @@ internal fun playbackRate(state: Int, speed: Float): Float? = when (state) {
 }
 
 internal fun playbackLabels(read: (String) -> CharSequence?): Pair<String, String>? {
-    // Ignore format-only placeholders, but preserve joiners inside readable labels.
-    fun text(key: String) = read(key)?.toString()?.let { cardText(it) }?.takeIf { label ->
-        label.any { !it.isWhitespace() && it.category != CharCategory.FORMAT }
+    fun text(key: String): String? {
+        val raw = try {
+            read(key)?.toString() ?: return null
+        } catch (_: ClassCastException) {
+            return null
+        }
+        // Invisible padding must not consume the whole label and leave just a clipping ellipsis.
+        // Keep joiners inside readable text.
+        val label = raw.trimStart { it.isWhitespace() || it.isISOControl() || it.category == CharCategory.FORMAT }
+        return cardText(label).ifEmpty { null }
     }
     val title = text(MediaMetadata.METADATA_KEY_TITLE) ?: text(MediaMetadata.METADATA_KEY_DISPLAY_TITLE) ?: return null
     val artist = text(MediaMetadata.METADATA_KEY_ARTIST) ?: text(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)
@@ -90,7 +97,18 @@ internal fun playbackLabels(read: (String) -> CharSequence?): Pair<String, Strin
 
 internal fun playbackSeconds(ms: Long) = (ms / 1000).coerceIn(0, Int.MAX_VALUE.toLong()).toInt()
 
-private fun MediaController.readCard(fallbackService: String): PlaybackCard? {
+internal data class PlayerCard<T>(val player: T, val card: PlaybackCard, val tidal: Boolean)
+
+// Callbacks are invalidations only. Re-read the current sessions even for a delayed report.
+internal fun <T> List<T>.currentPlayback(packageOf: (T) -> String, read: (T, Boolean) -> PlaybackCard?) =
+    mapNotNull { player ->
+        runCatching {
+            val tidal = packageOf(player) == TIDAL
+            read(player, tidal)?.let { PlayerCard(player, it, tidal) }
+        }.getOrNull()
+    }.preferredPlayer({ it.card.playing }, { it.tidal })
+
+private fun MediaController.readCard(service: String): PlaybackCard? {
     val state = playbackState ?: return null
     val rate = playbackRate(state.state, state.playbackSpeed) ?: return null
     val playing = state.state != PlaybackState.STATE_PAUSED
@@ -100,7 +118,7 @@ private fun MediaController.readCard(fallbackService: String): PlaybackCard? {
     return PlaybackCard(
         LOCAL_PLAYBACK, title, artist, length, playbackSeconds(state.position),
         state.lastPositionUpdateTime.takeIf { it > 0 } ?: SystemClock.elapsedRealtime(), playing,
-        if (packageName == TIDAL) "TIDAL" else fallbackService,
+        service,
         controls(state.actions, playing, length), rate,
     )
 }
@@ -160,12 +178,12 @@ internal class Playback(private val context: Context) {
             return
         }
         val fallbackService = context.getString(R.string.card_music)
-        val best = players.mapNotNull { player ->
-            runCatching { player.readCard(fallbackService)?.let { player to it } }.getOrNull()
-        }.preferredPlayer({ it.second.playing }, { it.first.packageName == TIDAL })
-        if (selected?.sessionToken != best?.first?.sessionToken) generation++
-        selected = best?.first
-        card = best?.second?.copy(sessionGeneration = generation)
+        val best = players.currentPlayback({ it.packageName }) { player, tidal ->
+            player.readCard(if (tidal) "TIDAL" else fallbackService)
+        }
+        if (selected?.sessionToken != best?.player?.sessionToken) generation++
+        selected = best?.player
+        card = best?.card?.copy(sessionGeneration = generation)
     }
 
     fun act(displayed: PlaybackCard, action: CardAction) {

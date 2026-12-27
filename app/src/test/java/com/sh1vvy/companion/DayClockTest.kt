@@ -50,8 +50,8 @@ class DayClockTest {
         val paused = PlaybackCard("local-playback", "Song", "Artist", 120, 10, now.toInstant().toEpochMilli(), false)
         assertNull(homeLine(listOf(paused), now, true, false, ""))
         assertEquals(HomeLine(Glyph.Music, "Playing"), homeLine(listOf(paused), now, true, true, "Playing"))
-        val solo = PlaybackCard("local-playback", "Instrumental", "  ", 120, 10, now.toInstant().toEpochMilli(), true)
-        assertEquals(HomeLine(Glyph.Music, "Instrumental"), homeLine(listOf(solo), now, true, false, ""))
+        val solo = PlaybackCard("local-playback", "Instrumental", "  ", 120, 10, 1000, true)
+        assertEquals(HomeLine(Glyph.Music, "Instrumental"), homeLine(listOf(solo), now, true, false, "") { 2000 })
 
         // Delivery without detail uses last done step, or title alone if none are done.
         val stepped = DeliveryCard("d1", "Parcel", detail = "   ", steps = listOf(
@@ -67,5 +67,11 @@ class DayClockTest {
         val museTrack = PlaybackCard(MUSE_SLOT, "Song", "Artist", 90, 0, now.toInstant().toEpochMilli(), true)
         val museParcel = DeliveryCard(MUSE_SLOT, "Books", "By noon")
         assertEquals(Glyph.Music, homeLine(listOf(museTrack, museParcel), now, true, false, "")?.icon)
+    }
+
+    @Test fun localSongUsesTimeSinceBootEvenAfterWallClockChanges() {
+        val track = PlaybackCard(LOCAL_PLAYBACK, "Winter", "June", 90, 10, 5000, true)
+        assertEquals("Winter · June", homeLine(listOf(track), now.plusDays(1), true, true, "Audio") { 84000 }?.text)
+        assertEquals("Audio", homeLine(listOf(track), now.minusDays(1), true, true, "Audio") { 85000 }?.text)
     }
 }
