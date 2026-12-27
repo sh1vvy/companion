@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import contextlib
+import io
 import json
 import os
 import pathlib
@@ -698,6 +699,57 @@ class LinkTest(unittest.TestCase):
         self.assertFalse(phone.run("call.ring", {"loud": True})["ok"])
         for name in ("showCard", "clearCard", "addReminder", "addJournal", "ring"):
             getattr(events, name).assert_not_called()
+
+    def test_journal_and_reminder_payload_fuzz_never_crashes_or_passes_over_limit(self):
+        # Malformed, unicode, oversized and nested values in every field of both strict commands. Each call
+        # returns a plain refusal or a save; whatever reaches Kotlin is valid JSON within the documented limits.
+        # (Emoji at the limit are left out on purpose: Python/Kotlin length counting is still to be decided.)
+        deep_list, deep_dict = [], {}
+        node, nest = deep_list, deep_dict
+        for _ in range(5000):
+            node.append([])
+            node = node[0]
+            nest["a"] = {}
+            nest = nest["a"]
+        weird = (None, True, False, 0, -1, 2 ** 4000, 1.5, float("nan"), float("inf"), "", " ", "\n", "x" * 81,
+                 "x" * 1001, "x" * 100_000, "\ud800", "a\udfffb", "a‮b", "a\x00b", "a b", "​",
+                 "﻿", "é" * 41, "\U0001F600" * 81, "٠٩:٣٠", "٢٠٢٦-١٢-٢٧", "09:00\n", "Walk\n",
+                 "-----BEGIN " + "a" * 990, "token", "1234", b"Walk", bytearray(b"Walk"), [], {}, ["Walk"],
+                 {"title": "Walk"}, deep_list, deep_dict, object())
+        events = mock.Mock(spec=["journalAllowed", "addJournal", "addReminder"])
+        events.journalAllowed.return_value = True
+        events.addJournal.return_value = True
+        events.addReminder.return_value = True
+        bases = ({}, {"title": "Walk"}, {"title": "Walk", "at": "09:00"}, {"title": "Walk", "in_min": 5})
+        refusals = ({"ok": False, "error": "invalid journal parameters"},
+                    {"ok": False, "error": "invalid reminder parameters"})
+        with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err, \
+                self.assertNoLogs(level="DEBUG"):
+            for command in ("journal.add", "reminders.add"):
+                for base in bases:
+                    for key in ("title", "body", "at", "date", "in_min", "note"):
+                        for index, value in enumerate(weird):
+                            params = dict(base, **{key: value})
+                            result = companion_link._run(events, command, params)
+                            self.assertIn(result, (*refusals, {"ok": True, "payload": {"saved": True}}),
+                                          (command, key, index))
+                            json.dumps(result, allow_nan=False)
+                # Whole payloads that aren't a flat object of fields.
+                for params in (deep_list, deep_dict, {str(i): "x" for i in range(10_000)}, {"title": deep_dict}):
+                    self.assertIn(companion_link._run(events, command, params), refusals)
+        self.assertEqual((out.getvalue(), err.getvalue()), ("", ""))
+        for call in events.addJournal.call_args_list:
+            entry = json.loads(call.args[0])
+            self.assertLessEqual(entry.keys(), {"title", "body"})
+            self.assertTrue(0 < len(entry["title"]) <= phone_journal.TITLE_CHARS and entry["title"].isprintable())
+            self.assertLessEqual(len(entry.get("body", "")), phone_journal.BODY_CHARS)
+            self.assertFalse(any(card_components.SENSITIVE.search(v) for v in entry.values()))
+        for call in events.addReminder.call_args_list:
+            reminder = json.loads(call.args[0])
+            self.assertTrue(phone_reminders.valid(reminder), reminder)
+            self.assertTrue(0 < len(reminder["title"]) <= 80)
+        # The clean cases did get through, so the refusals above aren't just everything being refused.
+        self.assertTrue(events.addJournal.called and events.addReminder.called)
 
     def test_wrong_types_in_every_card_field_are_refused_or_dropped(self):
         weird = (None, True, 0, -1, 2 ** 70, 1.5, float("nan"), float("inf"), "", " ", "x" * 1001,
