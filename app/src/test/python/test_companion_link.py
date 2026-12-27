@@ -646,6 +646,42 @@ class WakeTest(unittest.TestCase):
         microphone.read.return_value = None
         self.assertFalse(companion_link.listen_for_wake("/native", microphone))
         factory.return_value.__enter__.return_value.feed.assert_not_called()
+        factory.return_value.__enter__.return_value.resampler.return_value.close.assert_called_once()
+        factory.return_value.__exit__.assert_called_once()
+
+    @mock.patch.dict("os.environ")
+    @mock.patch("musegadget.wakeword.WakeWordDetector")
+    def test_wake_errors_always_release_native_handles_and_quiet_logs(self, factory):
+        import logging
+        detector = factory.return_value.__enter__.return_value
+        resampler = detector.resampler.return_value
+
+        logging.getLogger("musegadget").setLevel(logging.INFO)
+        microphone = mock.Mock()
+        microphone.read.side_effect = RuntimeError("stalled")
+        with self.assertRaises(RuntimeError):
+            companion_link.listen_for_wake("/native", microphone)
+        self.assertGreater(logging.getLogger("musegadget").getEffectiveLevel(), logging.CRITICAL)
+        resampler.close.assert_called_once()
+        factory.return_value.__exit__.assert_called_once()
+
+        factory.reset_mock()
+        detector = factory.return_value.__enter__.return_value
+        resampler = detector.resampler.return_value
+        detector.feed.side_effect = RuntimeError("inference")
+        microphone = mock.Mock()
+        microphone.read.return_value = bytearray(1920)
+        with self.assertRaises(RuntimeError):
+            companion_link.listen_for_wake("/native", microphone)
+        resampler.close.assert_called_once()
+        factory.return_value.__exit__.assert_called_once()
+
+        factory.reset_mock()
+        detector = factory.return_value.__enter__.return_value
+        detector.resampler.side_effect = MemoryError("no memory")
+        with self.assertRaises(MemoryError):
+            companion_link.listen_for_wake("/native", mock.Mock())
+        factory.return_value.__exit__.assert_called_once()
 
 
 class TalkTest(unittest.TestCase):

@@ -51,7 +51,7 @@ internal class WakeRecovery {
     private var frames = 0
 
     fun frameRead() {
-        if (++frames == 250) failures = 0 // ten uninterrupted seconds
+        if (frames < 250 && ++frames == 250) failures = 0 // ten uninterrupted seconds
     }
 
     fun retryDelay(): Long? {
@@ -62,6 +62,133 @@ internal class WakeRecovery {
             2 -> 4_000L
             else -> null
         }
+    }
+}
+
+/**
+ * Coordinates the standby wakeword lifecycle: start/stop/recreate, double-start prevention,
+ * retry backoff cancellation, and indicator truth. Callers synchronize all calls under one lock.
+ */
+internal class WakeController<T : Any>(
+    private var enabled: Boolean,
+    initialLink: Link,
+    private val persistEnabled: (Boolean) -> Unit,
+    private val hasPermission: () -> Boolean,
+    private val onState: (Wake) -> Unit,
+    private val create: (WakeRecovery) -> T,
+    private val cancelToken: (T) -> Unit,
+    private val start: (T) -> Unit,
+    private val scheduleRetry: (T, Long) -> Boolean,
+) {
+    private var resumed = false
+    private var link = initialLink
+    private var call: Call = Call.None
+    private var active: T? = null
+    private var activeRecovery: WakeRecovery? = null
+    var state: Wake = Wake.Off
+        private set
+
+    fun setEnabled(on: Boolean) {
+        enabled = on
+        persistEnabled(on)
+        refresh()
+    }
+
+    fun setResumed(now: Boolean) {
+        resumed = now
+        refresh()
+    }
+
+    fun setLink(next: Link) {
+        val changed = (link == Link.Unpaired) != (next == Link.Unpaired)
+        link = next
+        if (changed) refresh()
+    }
+
+    fun setCall(next: Call) {
+        call = next
+        refresh()
+    }
+
+    /** True only when the active detector has just read its first frame. */
+    fun onFirstFrame(token: T) {
+        if (active === token) update(Wake.Listening)
+    }
+
+    /**
+     * Called when [token]'s detector run exits. Returns true iff this run should hand off into a call.
+     * Stale/cancelled runs are ignored; missing pairing or holder stops cleanly without erasing the
+     * user's opt-in preference or falsely reporting [Wake.Unavailable].
+     */
+    fun onFinished(
+        token: T,
+        detected: Boolean,
+        attemptedCapture: Boolean,
+        paired: Boolean,
+        wanted: Boolean,
+        canBeginCall: Boolean,
+    ): Boolean {
+        if (active !== token) return false
+        if (!paired || !wanted || (detected && !canBeginCall)) {
+            clearActive()
+            update(Wake.Off)
+            return false
+        }
+        if (detected) return true
+        val recovery = activeRecovery
+        if (attemptedCapture && recovery != null) {
+            val delay = recovery.retryDelay()
+            if (delay != null) {
+                update(Wake.Starting)
+                if (scheduleRetry(token, delay)) return false
+            }
+        }
+        enabled = false
+        persistEnabled(false)
+        clearActive()
+        update(Wake.Unavailable)
+        return false
+    }
+
+    fun onRetryTimer(token: T) {
+        if (active !== token) return
+        val recovery = activeRecovery ?: WakeRecovery()
+        active = null
+        activeRecovery = null
+        refresh(recovery)
+    }
+
+    private fun refresh(recovery: WakeRecovery = WakeRecovery()) {
+        if (!canListen(enabled, resumed, link, call)) {
+            clearActive()
+            update(Wake.Off)
+            return
+        }
+        if (active != null) return
+        if (!hasPermission()) {
+            enabled = false
+            persistEnabled(false)
+            clearActive()
+            update(Wake.Off)
+            return
+        }
+        update(Wake.Starting)
+        val token = create(recovery)
+        active = token
+        activeRecovery = recovery
+        start(token)
+    }
+
+    private fun clearActive() {
+        active?.let(cancelToken)
+        active = null
+        activeRecovery = null
+    }
+
+    private fun update(next: Wake) {
+        if (state == next) return
+        state = next
+        onState(next)
     }
 }
 
@@ -104,12 +231,13 @@ internal class WakeInput(val recovery: WakeRecovery, private val started: () -> 
         return frame
     }
 
-    fun take(): AudioRecord = checkNotNull(mic).also { mic = null }
+    fun take(): AudioRecord? = mic.also { mic = null }
 
     fun close() {
         mic?.let {
+            mic = null
             runCatching { it.stop() }
-            it.release()
+            runCatching { it.release() }
         }
     }
 }
