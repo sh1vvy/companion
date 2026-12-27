@@ -78,7 +78,12 @@
     <string name="card_music">Music</string>
     <string name="card_reminder">Reminder</string>
     <string name="card_delivery">Delivery</string>
+    <string name="card_movie">Movie</string>
     <string name="card_generic">Message</string>
+    <string name="movie_show">Show</string>
+    <string name="movie_showtimes">Showtimes</string>
+    <string name="movie_screen">Screen</string>
+    <string name="movie_seats">Seats</string>
     <string name="card_close">Back to standby</string>
     <string name="cards_customize">Customize cards</string>
     <string name="card_next">Next card</string>

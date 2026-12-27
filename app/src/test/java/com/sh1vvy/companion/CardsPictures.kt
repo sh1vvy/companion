@@ -21,6 +21,7 @@ import com.sh1vvy.companion.cards.CardPrefs
 import com.sh1vvy.companion.cards.CardStage
 import com.sh1vvy.companion.cards.Customize
 import com.sh1vvy.companion.cards.DeliveryCard
+import com.sh1vvy.companion.cards.MovieCard
 import com.sh1vvy.companion.cards.PlaybackCard
 import com.sh1vvy.companion.cards.Push
 import com.sh1vvy.companion.cards.ReminderCard
@@ -71,6 +72,18 @@ class CardsPictures {
         "d", "Out for delivery", "USB-C cable · Arriving by noon",
         listOf(DeliveryCard.Step("8:42 am", "Left the local hub"), DeliveryCard.Step("Next stop", "Front desk", done = false)),
     )
+    private val movieTicket = MovieCard(
+        "m", "Past Lives", "INOX Junction", LocalDate.of(2026, 12, 27),
+        listOf(LocalTime.of(19, 30)), "IMAX", "G12, G13", "Audi 2",
+    )
+    private val movieShowtimes = MovieCard(
+        "ms", "In the Mood for Love", "PVR City Centre", LocalDate.of(2026, 12, 28),
+        listOf(LocalTime.of(14, 15), LocalTime.of(17, 30), LocalTime.of(20, 15), LocalTime.of(22, 45)),
+        "2D · Hindi",
+    )
+    private val movieMinimal = MovieCard(
+        "mm", "Pather Panchali", "Nandan I", LocalDate.of(2026, 12, 29), format = "35mm",
+    )
     private val all = listOf<Card>(weather, today, alarm, song, reminder, delivery)
 
     private fun card(
@@ -101,6 +114,7 @@ class CardsPictures {
     }
 
     @Test fun talkingWeather() = talking("talkingWeather", weather)
+    @Test fun talkingMovie() = talking("talkingMovie", movieTicket)
     @Test fun talkingMessage() {
         paparazzi.unsafeUpdateConfig(docked)
         talking("talkingMessage", Push("Garden", "The rain should ease by four."))
@@ -116,6 +130,26 @@ class CardsPictures {
     @Test fun reminder() = card("reminder", reminder)
     @Test fun reminderDone() = card("reminderDone", reminder.copy(done = true))
     @Test fun delivery() = card("delivery", delivery)
+    @Test fun movieTicket() = card("movieTicket", movieTicket, places = all + movieTicket)
+    @Test fun movieShowtimes() = card("movieShowtimes", movieShowtimes, places = listOf(movieShowtimes))
+    @Test fun movieMinimal() = card("movieMinimal", movieMinimal, places = listOf(movieMinimal))
+    @Test fun movieAtNight() = card(
+        "movieAtNight", movieTicket, at = night, pose = poseAt(5.2, wake = 1f, sleep = 1f),
+        ink = 0.64f, cardInk = 0.6f, places = listOf(movieTicket),
+    )
+    @Test fun movieLongest() {
+        val longestMovie = MovieCard(
+            "ml", "Everything Everywhere All at Once", "INOX Junction Mall City Centre Durgapur",
+            LocalDate.of(2026, 12, 30),
+            listOf(LocalTime.of(10, 15), LocalTime.of(14, 30), LocalTime.of(18, 45), LocalTime.of(22, 30)),
+            "Dolby Atmos · English",
+        )
+        card("movieLongest", longestMovie, h24 = true, drift = Offset(1f, 1f), places = listOf(weather, longestMovie))
+    }
+    @Test fun dockedMovie() {
+        paparazzi.unsafeUpdateConfig(docked)
+        card("dockedMovie", movieTicket, places = listOf(movieTicket))
+    }
     @Test fun twentyFour() = card("twentyFour", weather, h24 = true)
 
     // Halfway through flowing in: the face is stepping back and the first rows are rising.

@@ -41,6 +41,17 @@ internal fun museCard(json: String, now: ZonedDateTime = ZonedDateTime.now()): C
         "delivery" -> DeliveryCard(MUSE_SLOT, getString("title"), opt("detail") as? String, rows("steps") {
             DeliveryCard.Step(getString("when"), getString("what"), optBoolean("done", true))
         })
+        "movie" -> MovieCard(
+            MUSE_SLOT,
+            getString("title"),
+            opt("cinema") as? String,
+            (opt("date") as? String)?.let(LocalDate::parse),
+            optJSONArray("timings")?.let { items -> List(items.length()) { LocalTime.parse(items.getString(it)) } }
+                ?: emptyList(),
+            opt("format") as? String,
+            opt("seats") as? String,
+            opt("screen") as? String,
+        )
         "generic" -> Push(optString("title"), getString("text"))
         else -> error("Unknown card component")
     }

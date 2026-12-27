@@ -2,6 +2,7 @@ package com.sh1vvy.companion.cards
 
 import org.junit.Assert.*
 import org.junit.Test
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZonedDateTime
 
@@ -22,7 +23,37 @@ class MuseCardTest {
         assertEquals(15, playback.positionAt(now.toInstant().toEpochMilli() + 3000))
         val delivery = decode("""{"component":"delivery","title":"Parcel","steps":[{"when":"Soon","what":"Arrival","done":false}]}""")
         assertEquals(DeliveryCard(MUSE_SLOT, "Parcel", steps = listOf(DeliveryCard.Step("Soon", "Arrival", false))), delivery)
+        val movieTicket = decode("""{"component":"movie","title":"Past Lives","cinema":"INOX Junction","date":"2026-12-28","timings":["19:30"],"format":"IMAX","seats":"G12, G13","screen":"Audi 2"}""")
+        assertEquals(
+            MovieCard(
+                MUSE_SLOT, "Past Lives", "INOX Junction", LocalDate.of(2026, 12, 28),
+                listOf(LocalTime.of(19, 30)), "IMAX", "G12, G13", "Audi 2",
+            ),
+            movieTicket,
+        )
+        val movieShowtimes = decode("""{"component":"movie","title":"In the Mood for Love","timings":["14:15","18:30","21:45"]}""")
+        assertEquals(
+            MovieCard(
+                MUSE_SLOT, "In the Mood for Love",
+                timings = listOf(LocalTime.of(14, 15), LocalTime.of(18, 30), LocalTime.of(21, 45)),
+            ),
+            movieShowtimes,
+        )
+        assertEquals(MovieCard(MUSE_SLOT, "Pather Panchali"), decode("""{"component":"movie","title":"Pather Panchali"}"""))
         assertEquals(Push("", "Stretch"), decode("""{"component":"generic","text":"Stretch"}"""))
+    }
+
+    @Test fun moviePrefsUpgradeAndVisibility() {
+        val movie = MovieCard(MUSE_SLOT, "Past Lives", timings = listOf(LocalTime.of(19, 30)))
+        assertTrue(arrivalShows(movie, CardPrefs(), engaged = true))
+        assertFalse(arrivalShows(movie, CardPrefs(shown = CardKind.entries.toSet() - CardKind.Movie), engaged = true))
+        // Saved prefs from before Movie existed should still show Movie while keeping previous choices.
+        val migrated = resolveShown(hidden = null, legacyShown = setOf("Weather", "Today"))
+        assertEquals(setOf(CardKind.Weather, CardKind.Today, CardKind.Movie), migrated)
+        val explicitlyHidden = resolveShown(hidden = setOf("Movie", "Delivery"), legacyShown = setOf("Weather"))
+        assertFalse(CardKind.Movie in explicitlyHidden)
+        assertFalse(CardKind.Delivery in explicitlyHidden)
+        assertTrue(CardKind.Weather in explicitlyHidden)
     }
 
     @Test fun sameCardCanReturnDuringConversationButNeverOverridesRingingOrHiddenKinds() {

@@ -2,6 +2,7 @@ package com.sh1vvy.companion.cards
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -97,6 +98,7 @@ fun CardView(
                     is Push -> card.title.ifEmpty { stringResource(card.kind.label) }
                     is WeatherCard -> card.place
                     is PlaybackCard -> card.service
+                    is MovieCard -> card.cinema ?: stringResource(card.kind.label)
                     else -> stringResource(card.kind.label)
                 },
                 Modifier.weight(1f), style = type.label, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -118,6 +120,7 @@ fun CardView(
             is PlaybackCard -> PlaybackBody(card, nowMs, type, unit, reveal, onAction)
             is ReminderCard -> ReminderBody(card, now, h24, type, unit, reveal, onAction)
             is DeliveryCard -> DeliveryBody(card, type, unit, reveal)
+            is MovieCard -> MovieBody(card, now, h24, type, unit, reveal)
         }
     }
 }
@@ -130,6 +133,7 @@ val CardKind.label: Int
         CardKind.Playback -> R.string.card_music
         CardKind.Reminder -> R.string.card_reminder
         CardKind.Delivery -> R.string.card_delivery
+        CardKind.Movie -> R.string.card_movie
         CardKind.Generic -> R.string.card_generic
     }
 
@@ -254,6 +258,197 @@ private fun DeliveryBody(card: DeliveryCard, type: Type, unit: Dp, reveal: () ->
     card.detail?.let { BasicText(it, Modifier.rise(reveal, 1), style = type.small, maxLines = 2, overflow = TextOverflow.Ellipsis) }
     card.steps.take(3).forEachIndexed { i, step ->
         Marked(step.`when`, step.what, if (step.done) Ember else Ash, type, unit, Modifier.rise(reveal, 2 + i))
+    }
+}
+
+@Composable
+private fun MovieBody(card: MovieCard, now: ZonedDateTime, h24: Boolean, type: Type, unit: Dp, reveal: () -> Float) {
+    val locale = LocalConfiguration.current.locales[0]
+    val timings = card.timings.take(4)
+    val hasStub = timings.isNotEmpty() || card.seats != null || card.screen != null
+    val density = LocalDensity.current
+    val micro = remember(unit, density) {
+        with(density) {
+            TextStyle(
+                color = Low, fontFamily = InstrumentSans,
+                fontSize = (unit * 3.1f).toSp(), lineHeight = (unit * 4.2f).toSp(),
+                letterSpacing = 0.09.em,
+            )
+        }
+    }
+    val titleStyle = remember(unit, density, card.title.length) {
+        if (card.title.length <= 24) type.headline
+        else with(density) { type.headline.copy(fontSize = (unit * 7.1f).toSp(), lineHeight = (unit * 8.4f).toSp()) }
+    }
+
+    Column(Modifier.fillMaxWidth().padding(top = unit * 3).rise(reveal, 1)) {
+        Column(
+            Modifier.fillMaxWidth().ticketPosterFrame(unit, hasStub)
+                .padding(horizontal = unit * 5.5f, vertical = unit * 5f),
+        ) {
+            if (card.format != null || card.date != null) {
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = unit * 3f),
+                    horizontalArrangement = if (card.format != null) Arrangement.SpaceBetween else Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    card.format?.let { fmt ->
+                        Box(
+                            Modifier.weight(1f, fill = false)
+                                .then(if (card.date != null) Modifier.padding(end = unit * 2.5f) else Modifier)
+                                .border(1.dp, Ember.copy(alpha = 0.72f), RoundedCornerShape(unit * 1.4f))
+                                .padding(horizontal = unit * 2.2f, vertical = unit * 0.7f),
+                        ) {
+                            BasicText(
+                                fmt,
+                                style = micro.copy(color = Gold, letterSpacing = 0.06.em),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    card.date?.let { day ->
+                        BasicText(
+                            shortDate(day, now.toLocalDate(), stringResource(R.string.today), stringResource(R.string.tomorrow), locale),
+                            style = type.small, maxLines = 1,
+                        )
+                    }
+                }
+            }
+            BasicText(card.title, style = titleStyle, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+
+        if (hasStub) {
+            Column(
+                Modifier.fillMaxWidth().ticketStubFrame(unit)
+                    .padding(horizontal = unit * 5.5f, vertical = unit * 4.4f),
+            ) {
+                Column(Modifier.fillMaxWidth().rise(reveal, 2)) {
+                    if (timings.size > 1) {
+                        BasicText(stringResource(R.string.movie_showtimes).uppercase(locale), style = micro)
+                        val tight = timings.size >= 4
+                        val chipText = remember(unit, density, tight) {
+                            with(density) {
+                                type.small.copy(
+                                    color = Light,
+                                    fontSize = (unit * if (tight) 3.45f else 4.3f).toSp(),
+                                    lineHeight = (unit * 4.8f).toSp(),
+                                    fontFeatureSettings = "tnum",
+                                )
+                            }
+                        }
+                        Row(
+                            Modifier.fillMaxWidth().padding(top = unit * 2.2f),
+                            horizontalArrangement = Arrangement.spacedBy(unit * if (tight) 1.4f else 1.8f),
+                        ) {
+                            timings.forEach { t ->
+                                Box(
+                                    Modifier.weight(1f)
+                                        .border(1.dp, Ash, RoundedCornerShape(unit * 1.8f))
+                                        .padding(horizontal = unit * 0.8f, vertical = unit * 1.9f),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    BasicText(spokenTime(t, h24, tight = tight), style = chipText, maxLines = 1)
+                                }
+                            }
+                        }
+                        if (card.screen != null || card.seats != null) {
+                            MovieStubRow(null, card.screen, card.seats, h24, micro, type, unit, locale, Modifier.padding(top = unit * 3.4f))
+                        }
+                    } else {
+                        MovieStubRow(timings.firstOrNull(), card.screen, card.seats, h24, micro, type, unit, locale)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MovieStubRow(
+    show: java.time.LocalTime?,
+    screen: String?,
+    seats: String?,
+    h24: Boolean,
+    micro: TextStyle,
+    type: Type,
+    unit: Dp,
+    locale: java.util.Locale,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(unit * 3f),
+        verticalAlignment = Alignment.Top,
+    ) {
+        val count = listOfNotNull(show, screen, seats).size
+        show?.let { at ->
+            StubCell(
+                label = stringResource(R.string.movie_show).uppercase(locale),
+                value = spokenTime(at, h24),
+                color = Light,
+                micro = micro,
+                valueStyle = type.event.copy(fontFeatureSettings = "tnum"),
+                align = Alignment.Start,
+                unit = unit,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        screen?.let { hall ->
+            val align = when {
+                count == 2 && show != null -> Alignment.End
+                count == 3 -> Alignment.CenterHorizontally
+                else -> Alignment.Start
+            }
+            StubCell(
+                label = stringResource(R.string.movie_screen).uppercase(locale),
+                value = hall,
+                color = Light,
+                micro = micro,
+                valueStyle = type.event,
+                align = align,
+                unit = unit,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        seats?.let { seat ->
+            StubCell(
+                label = stringResource(R.string.movie_seats).uppercase(locale),
+                value = seat,
+                color = Gold,
+                micro = micro,
+                valueStyle = type.event,
+                align = if (count > 1) Alignment.End else Alignment.Start,
+                unit = unit,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun StubCell(
+    label: String,
+    value: String,
+    color: Color,
+    micro: TextStyle,
+    valueStyle: TextStyle,
+    align: Alignment.Horizontal,
+    unit: Dp,
+    modifier: Modifier = Modifier,
+) {
+    val textAlign = when (align) {
+        Alignment.End -> TextAlign.End
+        Alignment.CenterHorizontally -> TextAlign.Center
+        else -> TextAlign.Start
+    }
+    Column(modifier, horizontalAlignment = align) {
+        BasicText(label, style = micro.copy(textAlign = textAlign), maxLines = 1)
+        BasicText(
+            value,
+            Modifier.padding(top = unit * 1.1f),
+            style = valueStyle.copy(color = color, textAlign = textAlign),
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

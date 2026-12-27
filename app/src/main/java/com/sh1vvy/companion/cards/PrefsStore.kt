@@ -16,6 +16,7 @@ class PrefsStore(context: Context) {
         _prefs.value = next
         file.edit()
             .putStringSet(SHOWN, next.shown.mapTo(HashSet()) { it.name })
+            .putStringSet(HIDDEN, (CardKind.entries.toSet() - next.shown).mapTo(HashSet()) { it.name })
             .putInt(CLOCK, when (next.clock24) { null -> 0; true -> 24; false -> 12 })
             .putBoolean(ALARM, next.showAlarm)
             .putInt(RECEDE, next.recedeAfterS)
@@ -25,10 +26,12 @@ class PrefsStore(context: Context) {
 
     private fun read(): CardPrefs {
         val defaults = CardPrefs()
-        val shown = file.getStringSet(SHOWN, null)
-            ?.mapNotNullTo(HashSet()) { name -> CardKind.entries.firstOrNull { it.name == name } }
+        val shown = resolveShown(
+            hidden = if (file.contains(HIDDEN)) file.getStringSet(HIDDEN, emptySet()).orEmpty() else null,
+            legacyShown = file.getStringSet(SHOWN, null),
+        )
         return CardPrefs(
-            shown = shown ?: defaults.shown,
+            shown = shown,
             clock24 = when (file.getInt(CLOCK, 0)) { 24 -> true; 12 -> false; else -> null },
             showAlarm = file.getBoolean(ALARM, defaults.showAlarm),
             recedeAfterS = file.getInt(RECEDE, defaults.recedeAfterS).takeIf { it in CardPrefs.RecedeChoices }
@@ -40,9 +43,26 @@ class PrefsStore(context: Context) {
 
     private companion object {
         const val SHOWN = "shown"
+        const val HIDDEN = "hidden"
         const val CLOCK = "clock"
         const val ALARM = "alarm"
         const val RECEDE = "recede"
         const val RING = "ring"
     }
 }
+
+/**
+ * Resolves visible card kinds so newly added kinds default to enabled even if preferences were saved on an
+ * older version that only stored [legacyShown].
+ */
+internal fun resolveShown(hidden: Set<String>?, legacyShown: Set<String>?): Set<CardKind> = when {
+    hidden != null -> CardKind.entries.filterTo(HashSet()) { it.name !in hidden }
+    legacyShown != null -> legacyShown.mapNotNullTo(HashSet()) { name -> CardKind.entries.firstOrNull { it.name == name } } +
+        (CardKind.entries.toSet() - LEGACY_KINDS)
+    else -> CardKind.entries.toSet()
+}
+
+private val LEGACY_KINDS = setOf(
+    CardKind.Weather, CardKind.Today, CardKind.Alarm, CardKind.Playback,
+    CardKind.Reminder, CardKind.Delivery, CardKind.Generic,
+)

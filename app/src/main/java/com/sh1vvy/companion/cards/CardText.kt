@@ -30,3 +30,10 @@ fun dayWord(day: LocalDate, today: LocalDate, todayWord: String, tomorrowWord: S
 
 /** "Sunday, 27 Dec" */
 fun cardDate(day: LocalDate, locale: Locale): String = day.format(DateTimeFormatter.ofPattern("EEEE, d MMM", locale))
+
+/** "Today", "Tomorrow", or "Tue, 29 Dec" for compact ticket headers. */
+fun shortDate(day: LocalDate, today: LocalDate, todayWord: String, tomorrowWord: String, locale: Locale): String = when (day) {
+    today -> todayWord
+    today.plusDays(1) -> tomorrowWord
+    else -> day.format(DateTimeFormatter.ofPattern("EEE, d MMM", locale))
+}
