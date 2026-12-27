@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import contextlib
 import json
 import pathlib
 import struct
@@ -9,6 +10,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 from unittest import mock
 
@@ -827,6 +829,379 @@ class TalkTest(unittest.TestCase):
         audio.open = False
         self.assertEqual(self.talk(muse, audio)[0], "ended")
         self.assertEqual(muse.ended, 0)
+
+
+class ResilienceTest(unittest.TestCase):
+    """The link under bad input and bad conditions: malformed frames, retries, repeats, oversize, a wrong clock."""
+
+    def setUp(self):
+        network.is_online = lambda *a, **k: True
+        tls.client_context = lambda: None
+
+    # Malformed frames
+
+    def test_setup_survives_malformed_bluetooth_writes(self):
+        radio, events = FakeRadio(), Events()
+        valid = encode_chunks(b'{"action":"get_device_info"}', 20)
+        self.assertGreater(len(valid), 1)
+        garbage = [
+            b"", b"\x00", b"\xff\xfe\xfd\xfc", b"[1, 2]", b'"text"', b"{", b'{"action": 5}', b'{"action": "nope"}',
+            bytes([0xFE, 1, 2]) + b"x",                     # starts mid-message
+            bytes([0xFE, 0, 0]) + b"x",                     # a total of zero
+            bytes([0xFE, 3, 2]) + b"x",                     # an index past the total
+            *encode_chunks(b'{"action":"get_device_info"}' + b" " * 9000, 163),   # over the 8 KiB limit
+            valid[0], valid[0], valid[1],                   # a repeated first chunk starts again
+            valid[0], valid[1], valid[1],                   # a repeated middle chunk drops the message
+        ]
+        with tempfile.TemporaryDirectory() as home:
+            thread = threading.Thread(target=lambda: companion_link.pair(home, radio, events))
+            thread.start()
+            try:
+                self.assertTrue(events.opened.wait(10))
+                for packet in garbage:
+                    radio.on_write(bytearray(packet))   # as Kotlin hands it over; nothing may escape
+                for packet in valid:
+                    radio.on_write(bytearray(packet))
+                infos, assembler, deadline = 0, ChunkAssembler(), time.time() + 5
+                while infos < 1 and time.time() < deadline:
+                    while radio.sent:
+                        reply = assembler.feed(radio.sent.pop(0))
+                        if reply is not None and reply.startswith(b"{"):
+                            infos += json.loads(reply).get("type") == "device_info"
+                    time.sleep(0.02)
+                self.assertGreaterEqual(infos, 1)
+            finally:
+                companion_link.cancel_pairing()
+                thread.join(5)
+        self.assertFalse(thread.is_alive())
+        self.assertIsNone(companion_link._pairing)
+
+    def test_setup_stops_sending_after_an_undelivered_packet(self):
+        class Lossy(FakeRadio):
+            def send(self, packet):
+                self.sent.append(packet)
+                return False
+
+        radio, saved = Lossy(), companion_link._BleServer.radio
+        companion_link._BleServer.radio = radio
+        try:
+            server = companion_link._BleServer("MuseGadget000000", lambda _: None, lambda: None)
+            server.send_packets([b"a", b"b", b"c"])
+            self.assertEqual(radio.sent, [b"a"])
+
+            radio.open = mock.Mock(side_effect=RuntimeError("radio"))
+            with self.assertRaises(RuntimeError):
+                server.open()
+            self.assertEqual(radio.closed, 1)
+        finally:
+            companion_link._BleServer.radio = saved
+            companion_link._pairing = None
+
+    def test_odd_microphone_frames(self):
+        class Odd(FakeAudio):
+            frames = [None, bytearray(3), None, b"", bytearray(1920), memoryview(bytes(2)), b""]
+
+            def read(self):
+                if not self.frames:
+                    self.open = False
+                    return None
+                return self.frames.pop(0)
+
+        interrupts = []
+
+        async def interrupt():
+            interrupts.append(1)
+
+        async def collect(phone):
+            out = []
+            with self.assertRaises(companion_link._AudioStopped):
+                async for frame in phone:
+                    out.append(frame)
+            return out
+
+        audio = Odd()
+        frames = asyncio.run(collect(companion_link.PhoneAudio(audio, interrupt=interrupt)))
+        self.assertEqual(frames, [bytes(3), bytes(1920), bytes(2)])
+        self.assertTrue(all(type(f) is bytes for f in frames))
+        self.assertEqual(len(interrupts), 2)
+        # A speaker that has gone away ends the call, whatever it was handed.
+        with self.assertRaises(companion_link._AudioStopped):
+            companion_link.PhoneAudio(audio).write(b"")
+
+    # Reconnect backoff
+
+    def run_link(self, outcomes, during=None, **constants):
+        """connect() over the SDK's real retry loop: each session ends with the next outcome, then stops.
+        Returns how it ended and every retry delay the loop chose."""
+        from musegadget import service as sdk_service
+        pairing = {"access_token": "t", "api_url_v2": ""}
+        vm = {"vm_id": "vm", "vm_auth_token": "a", "is_default": True}
+        outcomes, delays, sessions, result = list(outcomes), [], [], []
+        next_delay = sdk_service.Backoff.next_delay
+
+        def record(backoff):
+            delays.append(next_delay(backoff))
+            return delays[-1]
+
+        async def session(service, *_):
+            sessions.append(time.monotonic())
+            if not outcomes:
+                await service._stop.wait()
+                return sdk_service.Outcome.STOPPED, 0.0
+            return outcomes.pop(0)
+
+        async def refreshed(_service, pairing, force=False):
+            return pairing
+
+        events = mock.Mock()
+        events.wanted.return_value = True
+        events.journalAllowed.return_value = False
+        patches = [
+            mock.patch.object(sdk_service.Service, "_session", session),
+            mock.patch.object(sdk_service.Service, "_maybe_refresh", refreshed),
+            mock.patch.object(sdk_service.Service, "_warn_if_sdk_token_changed", lambda *_: None),
+            mock.patch.object(sdk_service.Service, "_start_wake", lambda *_: None),
+            mock.patch.object(sdk_service.Backoff, "next_delay", record),
+            mock.patch.object(config, "pairing_state", lambda: (config.VALID, pairing)),
+            mock.patch.object(config, "pairing_problem", lambda _: None),
+            mock.patch.object(config, "pairing_is", lambda _: True),
+            mock.patch.object(config, "pairing_owner", lambda _: "me"),
+            mock.patch.object(config, "sdk_token", return_value=None),
+            mock.patch.object(identity, "load_or_create"),
+            mock.patch.object(muse_api, "fetch_vms_with_status", lambda *_: ([vm], 200)),
+        ] + [mock.patch.object(sdk_service, name, value) for name, value in constants.items()]
+        with tempfile.TemporaryDirectory() as home, contextlib.ExitStack() as stack:
+            for patch in patches:
+                stack.enter_context(patch)
+            thread = threading.Thread(target=lambda: result.append(companion_link.connect(home, "Companion", events)),
+                                      daemon=True)
+            thread.start()
+            if during:
+                during(sessions)
+            thread.join(10)
+            self.assertFalse(thread.is_alive())
+        self.assertIsNone(companion_link._connection)
+        return result[0], delays, sessions
+
+    @staticmethod
+    def wait_until(condition, timeout=5):
+        deadline = time.monotonic() + timeout
+        while not condition():
+            if time.monotonic() > deadline:
+                raise AssertionError("timed out")
+            time.sleep(0.01)
+
+    @staticmethod
+    def retrying():
+        link = companion_link._connection
+        return link is not None and link[1].waiting is not None
+
+    def test_retries_back_off_and_cap(self):
+        from musegadget.link_client import Outcome
+        closed = (Outcome.CLOSED, 0.0)
+        end, delays, sessions = self.run_link([closed] * 6, during=lambda s: (
+            self.wait_until(lambda: len(s) == 7), companion_link.disconnect()),
+            BACKOFF_BASE_S=0.01, BACKOFF_MAX_S=0.08)
+        self.assertEqual(end, "stopped")
+        self.assertEqual(delays, [0.01, 0.02, 0.04, 0.08, 0.08, 0.08])
+        gaps = [b - a for a, b in zip(sessions, sessions[1:])]
+        for gap, delay in zip(gaps, delays):
+            self.assertGreaterEqual(gap, delay * 0.9)   # each wait is really waited, never skipped
+
+    def test_a_healthy_session_resets_the_backoff(self):
+        from musegadget.link_client import Outcome
+        closed, healthy, refused = (Outcome.CLOSED, 0.0), (Outcome.CLOSED, 31.0), (Outcome.FORBIDDEN, 0.0)
+        end, delays, _ = self.run_link([closed, closed, healthy, closed, refused], during=lambda s: (
+            self.wait_until(lambda: len(s) == 6), companion_link.disconnect()),
+            BACKOFF_BASE_S=0.01, BACKOFF_MAX_S=0.08, HEALTHY_RECONNECT_S=0.01, AUTH_BACKOFF_MIN_S=0.05)
+        self.assertEqual(end, "stopped")
+        # The healthy one reconnects at once without counting; a refusal raises the floor.
+        self.assertEqual(delays, [0.01, 0.02, 0.01, 0.05])
+
+    def test_network_return_wakes_one_wait_and_keeps_the_backoff(self):
+        from musegadget.link_client import Outcome
+        closed = (Outcome.CLOSED, 0.0)
+
+        def during(sessions):
+            # A burst of callbacks before any wait arms nothing.
+            for _ in range(5):
+                companion_link.network_available()
+            self.wait_until(self.retrying)
+            started = time.monotonic()
+            for _ in range(5):   # a burst during one wait ends that wait only
+                companion_link.network_available()
+            self.wait_until(lambda: len(sessions) == 2)
+            self.assertLess(time.monotonic() - started, 2)
+            self.wait_until(self.retrying)
+            time.sleep(0.3)
+            self.assertEqual(len(sessions), 2)   # the next wait is still waited
+            companion_link.disconnect()
+
+        start = time.monotonic()
+        end, delays, sessions = self.run_link([closed, closed], during=during, BACKOFF_BASE_S=30.0, BACKOFF_MAX_S=60.0)
+        self.assertEqual(end, "stopped")
+        self.assertEqual(delays, [30.0, 60.0])   # waking early never resets or skips a delay
+        self.assertEqual(len(sessions), 2)
+        self.assertLess(time.monotonic() - start, 5)
+
+    def test_stop_during_a_wait_and_repeated_stops(self):
+        from musegadget.link_client import Outcome
+
+        def during(_):
+            self.wait_until(self.retrying)
+            for _ in range(3):
+                companion_link.disconnect()
+                companion_link.network_available()
+
+        start = time.monotonic()
+        end, delays, sessions = self.run_link([(Outcome.CLOSED, 0.0)], during=during, BACKOFF_BASE_S=30.0)
+        self.assertEqual((end, delays, len(sessions)), ("stopped", [30.0], 1))
+        self.assertLess(time.monotonic() - start, 5)
+        # Signals once the link is gone are ignored.
+        companion_link.disconnect()
+        companion_link.network_available()
+
+    def test_unpairing_while_waiting_ends_the_link(self):
+        from musegadget.service import Service
+        gone = threading.Event()
+
+        async def run(service):
+            await service._sleep(30)
+
+        with tempfile.TemporaryDirectory() as home, \
+                mock.patch.object(Service, "run", run), \
+                mock.patch.object(config, "pairing_state", lambda: (config.GONE if gone.is_set() else config.VALID, None)), \
+                mock.patch.object(identity, "load_or_create"), mock.patch.object(config, "sdk_token", return_value=None):
+            threading.Timer(0.2, gone.set).start()
+            start = time.monotonic()
+            self.assertEqual(companion_link.connect(home, "Companion", mock.Mock()), "unpaired")
+            self.assertLess(time.monotonic() - start, 5)
+
+    def test_wall_clock_jumps_never_shorten_or_stretch_a_wait(self):
+        from musegadget.service import Service
+        waited = []
+        skew = iter(t for _ in range(1000) for t in (0.0, 86400.0 * 365, -86400.0 * 365))
+        real = time.time
+
+        async def run(service):
+            for seconds in (0.15, 0.15):
+                start = time.monotonic()
+                await service._sleep(seconds)
+                waited.append(time.monotonic() - start)
+
+        with tempfile.TemporaryDirectory() as home, mock.patch.object(Service, "run", run), \
+                mock.patch("time.time", lambda: real() + next(skew, 0.0)), \
+                mock.patch.object(identity, "load_or_create"), mock.patch.object(config, "sdk_token", return_value=None):
+            self.assertEqual(companion_link.connect(home, "Companion", mock.Mock()), "stopped")
+        self.assertEqual(len(waited), 2)
+        for seconds in waited:
+            self.assertGreaterEqual(seconds, 0.14)
+            self.assertLess(seconds, 2)
+
+    # Duplicate and oversized payloads
+
+    def test_repeated_commands_are_answered_alike(self):
+        events = mock.Mock(spec=["showCard", "clearCard", "addReminder", "ring", "health", "journalAllowed"])
+        events.addReminder.return_value = True
+        events.ring.side_effect = [True, False, False]
+        events.health.return_value = '{"battery_percent": 46, "charging": true}'
+        events.journalAllowed.return_value = False
+        phone = companion_link.PhoneStatus(events)
+        card = {"component": "weather", "city": "Contai", "now_c": 23, "summary": "Clear"}
+        for _ in range(3):
+            self.assertTrue(phone.run("cards.show", dict(card))["ok"])
+            self.assertTrue(phone.run("cards.clear", {})["ok"])
+            self.assertTrue(phone.run("reminders.add", {"title": "Walk", "in_min": 20})["ok"])
+            self.assertTrue(phone.run("device.health", {})["ok"])
+        self.assertEqual(len({c.args[0] for c in events.showCard.call_args_list}), 1)
+        self.assertEqual(events.showCard.call_count, 3)
+        self.assertEqual(events.clearCard.call_count, 3)
+        # Python keeps nothing between commands; each one is handed to Kotlin as it came.
+        self.assertEqual(len({c.args[0] for c in events.addReminder.call_args_list}), 1)
+        self.assertEqual(events.addReminder.call_count, 3)
+        self.assertEqual([phone.run("call.ring", {})["payload"]["status"] for _ in range(3)],
+                         ["ringing", "busy", "busy"])
+        # The input is never changed in place, so a retried command sees what was first sent.
+        params = {"component": "playback", "title": "T", "artist": "A", "length_s": 10, "position_s": 99, "playing": True}
+        before = json.dumps(params)
+        self.assertTrue(phone.run("cards.show", params)["ok"])
+        self.assertEqual(json.dumps(params), before)
+        self.assertEqual(json.loads(events.showCard.call_args.args[0])["position_s"], 10)
+
+    def test_oversized_and_hostile_payloads_are_refused_quickly(self):
+        events = mock.Mock(spec=["showCard", "clearCard", "addReminder", "ring", "journalAllowed", "addJournal"])
+        events.journalAllowed.return_value = True
+        phone = companion_link.PhoneStatus(events)
+        huge = "a" * 1_000_000
+        deep = "x"
+        for _ in range(5000):
+            deep = [deep]
+        wide = {f"k{i}": "v" for i in range(100_000)}
+        cases = [
+            ("cards.show", {"text": huge}),
+            ("cards.show", {"component": huge, "text": "ok"}),
+            ("cards.show", {"text": "ok", "extra": deep}),
+            ("cards.show", {"text": "ok", **wide}),
+            ("cards.show", {"component": "today", "events": [{"title": "E"}] * 100_000}),
+            ("cards.show", {"component": "weather", "city": "Contai", "now_c": 10 ** 400, "summary": "X"}),
+            ("cards.show", {"component": "weather", "city": "Contai", "now_c": float("inf"), "summary": "X"}),
+            ("cards.show", {"text": "ok", 7: "int key"}),
+            ("cards.clear", {"x": huge}),
+            ("call.ring", {"x": huge}),
+            ("reminders.add", {"title": huge, "in_min": 5}),
+            ("reminders.add", {"title": deep, "in_min": 5}),
+            ("reminders.add", {"title": "Walk", "in_min": 10 ** 400}),
+            ("journal.add", {"title": "Ok", "body": huge}),
+            ("journal.add", {"title": deep}),
+        ]
+        for case, (command, params) in enumerate(cases):
+            with self.subTest(case=case, command=command):
+                start = time.monotonic()
+                result = phone.run(command, params)
+                self.assertFalse(result["ok"])
+                self.assertLess(time.monotonic() - start, 1)
+                self.assertLess(len(json.dumps(result)), 100)   # an error never echoes the payload
+        for method in ("showCard", "clearCard", "addReminder", "ring", "addJournal"):
+            getattr(events, method).assert_not_called()
+
+    def test_non_finite_numbers_never_reach_the_card(self):
+        events = mock.Mock(spec=["showCard", "clearCard"])
+        phone = companion_link.PhoneStatus(events)
+        self.assertTrue(phone.run("cards.show", {"text": "Stretch", "x": float("nan"), "y": float("-inf")})["ok"])
+        shown = events.showCard.call_args.args[0]
+        self.assertEqual(json.loads(shown), {"component": "generic", "text": "Stretch"})
+        for token in ("NaN", "Infinity"):
+            self.assertNotIn(token, shown)
+
+    # Clock skew
+
+    def test_validation_never_reads_the_clock(self):
+        import datetime
+
+        class NoClock(datetime.date):
+            @classmethod
+            def today(cls):
+                raise AssertionError("read the clock")
+
+        def no_time(*_):
+            raise AssertionError("read the clock")
+
+        events = mock.Mock(spec=["showCard", "addReminder", "journalAllowed", "addJournal"])
+        events.addReminder.return_value = events.addJournal.return_value = True
+        events.journalAllowed.return_value = True
+        phone = companion_link.PhoneStatus(events)
+        with mock.patch.object(card_components, "datetime", types.SimpleNamespace(date=NoClock)), \
+                mock.patch("time.time", no_time):
+            # Whatever the phone's clock says, Kotlin decides what is past or too far ahead, in its own zone.
+            for date in ("1970-01-01", "2026-12-27", "2099-12-31"):
+                self.assertTrue(phone.run("reminders.add", {"title": "Walk", "at": "10:00", "date": date})["ok"])
+                self.assertTrue(phone.run("cards.show", {"component": "alarm", "at": "05:00", "date": date})["ok"])
+                self.assertTrue(phone.run("cards.show", {"component": "today", "date": date, "events": []})["ok"])
+            self.assertTrue(phone.run("journal.add", {"title": "Bus was late"})["ok"])
+            for date in ("2026-02-29", "2026-13-01", "20261227", "2026-W52-7", "2026-12-27T10:00"):
+                self.assertFalse(phone.run("reminders.add", {"title": "Walk", "at": "10:00", "date": date})["ok"])
+        sent = [json.loads(c.args[0])["date"] for c in events.addReminder.call_args_list]
+        self.assertEqual(sent, ["1970-01-01", "2026-12-27", "2099-12-31"])
 
 
 if __name__ == "__main__":
