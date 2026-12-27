@@ -1,5 +1,6 @@
 package com.sh1vvy.companion.cards
 
+import android.content.res.Configuration
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
@@ -759,32 +760,39 @@ private fun JournalBody(card: JournalCard, h24: Boolean, type: Type, unit: Dp, r
         Modifier.padding(top = unit * 4, bottom = unit).rise(reveal, 1), style = type.headline, maxLines = 3,
     )
     if (card.evening) BasicText(stringResource(R.string.journal_evening_about), Modifier.rise(reveal, 1), style = type.small)
-    val shown = card.entries.takeLast(JOURNAL_SHOWN)
+    // Leave room for Write and the rail below wrapped previews. Sideways, the evening
+    // question and its second line take the space of one entry.
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val limit = if (landscape && card.evening) JOURNAL_SHOWN - 1 else JOURNAL_SHOWN
+    val shown = card.entries.takeLast(limit)
+    val compact = landscape && shown.size == limit && (card.evening || shown.any { it.body != null })
+    // Include both digits of the hour and the am/pm suffix.
+    val margin = unit * if (h24) 15 else 21
     if (shown.isEmpty() && !card.evening) {
         BasicText(stringResource(R.string.journal_empty), Modifier.padding(top = unit * 3).rise(reveal, 2), style = type.small)
     }
     if (shown.isNotEmpty()) Column(
-        Modifier.fillMaxWidth().padding(top = unit * 4).rise(reveal, 2)
+        Modifier.fillMaxWidth().padding(top = if (compact) unit else unit * 4).rise(reveal, 2)
             // The margin, as ruled in an exercise book.
-            .drawBehind { drawRect(Margin, Offset(unit.toPx() * 15, 0f), Size(1.dp.toPx(), size.height)) },
+            .drawBehind { drawRect(Margin, Offset(margin.toPx(), 0f), Size(1.dp.toPx(), size.height)) },
     ) {
         val earlier = card.entries.size - shown.size
         if (earlier > 0) BasicText(
             pluralStringResource(R.plurals.journal_earlier, earlier, earlier),
-            Modifier.padding(start = unit * 19, bottom = unit * 2), style = type.small,
+            Modifier.padding(start = margin + unit * 4, bottom = unit * 2), style = type.small,
         )
         shown.forEachIndexed { i, line ->
             Row(
                 Modifier.fillMaxWidth()
                     .drawBehind { if (i < shown.lastIndex) drawRect(Ruled, Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx())) }
-                    .padding(vertical = unit * 2.6f),
+                    .padding(vertical = if (compact) unit else unit * 2.6f),
             ) {
                 BasicText(
-                    spokenTime(line.at, h24, tight = true), Modifier.width(unit * 15).padding(end = unit * 2, top = unit * 0.6f),
+                    spokenTime(line.at, h24, tight = true), Modifier.width(margin).padding(end = unit * 2, top = unit * 0.6f),
                     style = type.small.copy(fontFeatureSettings = "tnum", textAlign = TextAlign.End), maxLines = 1,
                 )
                 Column(Modifier.padding(start = unit * 4)) {
-                    BasicText(line.title, style = type.event, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    BasicText(line.title, style = type.event, maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
                     line.body?.let { BasicText(it, Modifier.padding(top = unit * 0.6f), style = type.small, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 }
             }
@@ -796,7 +804,7 @@ private fun JournalBody(card: JournalCard, h24: Boolean, type: Type, unit: Dp, r
         }
         return
     }
-    Row(Modifier.padding(top = unit * 6).rise(reveal, 3)) {
+    Row(Modifier.padding(top = if (compact) unit * 2 else unit * 6).rise(reveal, 3)) {
         Pill(stringResource(if (card.evening) R.string.journal_write_it else R.string.journal_write), type, unit) { onAction(CardAction.Write) }
     }
 }
