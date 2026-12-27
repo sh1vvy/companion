@@ -3,13 +3,16 @@ package com.sh1vvy.companion.cards
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -240,5 +243,98 @@ internal fun Modifier.ticketStubFrame(unit: Dp): Modifier = drawBehind {
     drawPath(outline, TicketEdge, style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
 }
 
-private val TicketEdge = Color(0xFFCD8947).copy(alpha = 0.72f)
-private val TicketPerf = Color(0xFFCD8947).copy(alpha = 0.46f)
+/** Subtle linework motifs etched onto true black inside [retroCardFrame]; lit pixels stay minimal. */
+internal enum class RetroMotif { Plain, Vinyl, Planner, Dispatch, Note }
+
+/**
+ * Shared retro desk-card frame on true black: warm lamplight hairline border, soft top-right lamp glow,
+ * delicate inset hairline, and an optional domain-specific geometric motif.
+ */
+internal fun Modifier.retroCardFrame(unit: Dp, motif: RetroMotif = RetroMotif.Plain): Modifier = drawBehind {
+    val w = size.width
+    val h = size.height
+    val r = (unit * 3.2f).toPx().coerceAtMost(minOf(w, h) * 0.22f)
+    val stroke = 1.15.dp.toPx()
+    val outline = Path().apply {
+        addRoundRect(RoundRect(0f, 0f, w, h, CornerRadius(r, r)))
+    }
+    clipPath(outline) {
+        val beam = Offset(w * 0.86f, h * 0.12f)
+        val halo = w * 0.52f
+        drawCircle(
+            Brush.radialGradient(listOf(SunGlow.copy(alpha = 0.13f), SunHalo.copy(alpha = 0f)), beam, halo),
+            halo, beam,
+        )
+        val inset = (unit * 1.8f).toPx()
+        val ir = (r - inset * 0.6f).coerceAtLeast(2f)
+        val inner = Path().apply {
+            addRoundRect(RoundRect(inset, inset, w - inset, h - inset, CornerRadius(ir, ir)))
+        }
+        drawPath(inner, HillLine.copy(alpha = 0.18f), style = Stroke(0.75.dp.toPx()))
+
+        when (motif) {
+            RetroMotif.Plain -> Unit
+            RetroMotif.Vinyl -> {
+                val center = Offset(w * 0.88f, h * 0.18f)
+                for (i in 0..2) {
+                    drawCircle(
+                        HillLine.copy(alpha = 0.21f - i * 0.05f),
+                        radius = w * (0.14f + i * 0.09f),
+                        center = center,
+                        style = Stroke(0.75.dp.toPx()),
+                    )
+                }
+            }
+            RetroMotif.Planner -> {
+                val tickH = (unit * 1.6f).toPx()
+                for (f in floatArrayOf(0.22f, 0.40f, 0.60f, 0.78f)) {
+                    val x = w * f
+                    drawLine(
+                        HillLine.copy(alpha = 0.36f),
+                        Offset(x, inset - tickH * 0.35f),
+                        Offset(x, inset + tickH * 0.65f),
+                        strokeWidth = 0.9.dp.toPx(),
+                        cap = StrokeCap.Round,
+                    )
+                }
+            }
+            RetroMotif.Dispatch -> {
+                val right = w - inset - (unit * 2.2f).toPx()
+                val top = inset + (unit * 2.4f).toPx()
+                val len = (unit * 5.4f).toPx()
+                val gap = (unit * 1.6f).toPx()
+                drawLine(HillLine.copy(alpha = 0.32f), Offset(right - len, top), Offset(right, top), 0.85.dp.toPx(), StrokeCap.Round)
+                drawLine(HillLine.copy(alpha = 0.20f), Offset(right - len * 0.65f, top + gap), Offset(right, top + gap), 0.85.dp.toPx(), StrokeCap.Round)
+            }
+            RetroMotif.Note -> {
+                val corner = (unit * 3.2f).toPx()
+                val x = w - inset - (unit * 2.0f).toPx()
+                val y = inset + (unit * 2.0f).toPx()
+                drawLine(HillLine.copy(alpha = 0.28f), Offset(x - corner, y), Offset(x, y), 0.85.dp.toPx(), StrokeCap.Round)
+                drawLine(HillLine.copy(alpha = 0.28f), Offset(x, y), Offset(x, y + corner), 0.85.dp.toPx(), StrokeCap.Round)
+            }
+        }
+    }
+    drawPath(outline, CardEdge, style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+}
+
+/** Fine horizontal divider inside a retro card, solid or ticket-perforation dashed. */
+@Composable
+internal fun RetroDivider(dashed: Boolean = false, modifier: Modifier = Modifier) {
+    Canvas(modifier.fillMaxWidth().height(1.dp)) {
+        val dash = 4.dp.toPx()
+        drawLine(
+            color = if (dashed) CardPerf else HillLine.copy(alpha = 0.26f),
+            start = Offset(0f, size.height / 2f),
+            end = Offset(size.width, size.height / 2f),
+            strokeWidth = 0.9.dp.toPx(),
+            cap = StrokeCap.Round,
+            pathEffect = if (dashed) PathEffect.dashPathEffect(floatArrayOf(dash, dash)) else null,
+        )
+    }
+}
+
+private val CardEdge = Color(0xFFCD8947).copy(alpha = 0.72f)
+private val CardPerf = Color(0xFFCD8947).copy(alpha = 0.46f)
+private val TicketEdge = CardEdge
+private val TicketPerf = CardPerf

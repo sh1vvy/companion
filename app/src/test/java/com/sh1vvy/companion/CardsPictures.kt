@@ -71,18 +71,25 @@ class CardsPictures {
     private val today = TodayCard(
         "t", LocalDate.of(2026, 12, 27),
         listOf(
+            TodayCard.Event(null, "Winter break"),
             TodayCard.Event(LocalTime.of(10, 0), "Portfolio review"),
-            TodayCard.Event(LocalTime.of(13, 0), "Lunch with Anya"),
             TodayCard.Event(LocalTime.of(17, 30), "Weekly planning"),
         ),
     )
     private val alarm = AlarmCard("a", morning.plusDays(1).withHour(5).withMinute(0), "Weekdays", canSkip = true)
     private val song = PlaybackCard("p", "Wildest Dreams", "Taylor Swift", 220, 74, 0L, playing = true)
+    private val museSong = PlaybackCard(MUSE_SLOT, "Daybreak", "June", 180, 58, 0L, playing = true, service = "TIDAL")
     private val reminder = ReminderCard("r", "Send the portfolio", morning)
     private val delivery = DeliveryCard(
         "d", "Out for delivery", "USB-C cable · Arriving by noon",
-        listOf(DeliveryCard.Step("8:42 am", "Left the local hub"), DeliveryCard.Step("Next stop", "Front desk", done = false)),
+        listOf(
+            DeliveryCard.Step("8:42 am", "Left the local hub"),
+            DeliveryCard.Step("10:15 am", "With courier nearby"),
+            DeliveryCard.Step("Next stop", "Front desk", done = false),
+        ),
     )
+    private val genericNote = Push("Garden", "The rain should ease by four, so the evening walk is clear.")
+    private val fallbackNote = Push("IndiGo 6E", "On time · Boarding at Gate 4 from 6:15 pm")
     private val movieTicket = MovieCard(
         "m", "Past Lives", "INOX Junction", LocalDate.of(2026, 12, 27),
         listOf(LocalTime.of(19, 30)), "IMAX", "G12, G13", "Audi 2",
@@ -115,7 +122,7 @@ class CardsPictures {
 
     private fun talking(name: String, card: Card) = paparazzi.snapshot(name) {
         StandbyLayout(
-            call = if (card is PlaybackCard) CallStrip("1:25") {} else null,
+            call = CallStrip("1:25") {},
             time = "9:10", line = "Speaking", keepLine = true, faceLabel = "", lightAngle = lightAngleAt(morning.toLocalTime()),
             pose = { FacePose().talking(0.4, 0f, 0f, 1f, 0.6f) },
             drift = { Offset(1f, 1f) }, ink = { 0.6f }, lineInk = { 0.85f },
@@ -127,10 +134,25 @@ class CardsPictures {
 
     @Test fun talkingPlayback() = talking("talkingPlayback", song)
     @Test fun talkingWeather() = talking("talkingWeather", weather)
+    @Test fun talkingToday() = talking("talkingToday", today)
+    @Test fun talkingDelivery() = talking("talkingDelivery", delivery)
     @Test fun talkingMovie() = talking("talkingMovie", movieTicket)
+    @Test fun talkingGeneric() = talking("talkingGeneric", genericNote)
     @Test fun talkingMessage() {
         paparazzi.unsafeUpdateConfig(docked)
         talking("talkingMessage", Push("Garden", "The rain should ease by four."))
+    }
+    @Test fun dockedTalkingMovie() {
+        paparazzi.unsafeUpdateConfig(docked)
+        talking("dockedTalkingMovie", movieTicket)
+    }
+    @Test fun dockedTalkingDelivery() {
+        paparazzi.unsafeUpdateConfig(docked)
+        talking("dockedTalkingDelivery", delivery)
+    }
+    @Test fun dockedTalkingWeather() {
+        paparazzi.unsafeUpdateConfig(docked)
+        talking("dockedTalkingWeather", weather)
     }
 
     @Test fun briefs() {
@@ -158,6 +180,7 @@ class CardsPictures {
     @Test fun alarmSkipped() = card("alarmSkipped", alarm.copy(skipped = true), h24 = true)
     @Test fun phoneAlarm() = card("phoneAlarm", AlarmCard("phone-alarm", alarm.at))
     @Test fun playback() = card("playback", song)
+    @Test fun musePlayback() = card("musePlayback", museSong, places = listOf(museSong))
     @Test fun paused() = card("paused", song.copy(playing = false))
     @Test fun reminder() = card("reminder", reminder)
     @Test fun reminderDone() = card("reminderDone", reminder.copy(done = true))
@@ -167,6 +190,16 @@ class CardsPictures {
     @Test fun museReminderKept() = card("museReminderKept", museReminder.copy(kept = true), places = all + museReminder)
     @Test fun talkingReminderSet() = talking("talkingReminderSet", museReminder.copy(title = "Stretch", at = morning.plusMinutes(20), kept = true))
     @Test fun delivery() = card("delivery", delivery)
+    @Test fun generic() = card("generic", genericNote, places = listOf(genericNote))
+    @Test fun fallbackUnknown() = card("fallbackUnknown", fallbackNote, places = listOf(fallbackNote))
+    @Test fun genericLong() = card(
+        "genericLong",
+        Push(
+            "Evening check-in",
+            "Contai stays clear through tonight with a gentle coastal breeze. Your morning walk at five should be cool and quiet, with sunrise just after six.",
+        ),
+        places = listOf(genericNote),
+    )
     @Test fun movieTicket() = card("movieTicket", movieTicket, places = all + movieTicket)
     @Test fun movieShowtimes() = card("movieShowtimes", movieShowtimes, places = listOf(movieShowtimes))
     @Test fun movieMinimal() = card("movieMinimal", movieMinimal, places = listOf(movieMinimal))
@@ -176,7 +209,7 @@ class CardsPictures {
     )
     @Test fun movieLongest() {
         val longestMovie = MovieCard(
-            "ml", "Everything Everywhere All at Once", "INOX Junction Mall City Centre Durgapur",
+            "ml", "Everything Everywhere All at Once", "INOX Junction Mall City Centre",
             LocalDate.of(2026, 12, 30),
             listOf(LocalTime.of(10, 15), LocalTime.of(14, 30), LocalTime.of(18, 45), LocalTime.of(22, 30)),
             "Dolby Atmos · English",
@@ -186,6 +219,22 @@ class CardsPictures {
     @Test fun dockedMovie() {
         paparazzi.unsafeUpdateConfig(docked)
         card("dockedMovie", movieTicket, places = listOf(movieTicket))
+    }
+    @Test fun dockedDelivery() {
+        paparazzi.unsafeUpdateConfig(docked)
+        card("dockedDelivery", delivery, places = all)
+    }
+    @Test fun dockedToday() {
+        paparazzi.unsafeUpdateConfig(docked)
+        card("dockedToday", today, places = all)
+    }
+    @Test fun dockedReminder() {
+        paparazzi.unsafeUpdateConfig(docked)
+        card("dockedReminder", museReminder, places = all + museReminder)
+    }
+    @Test fun dockedGeneric() {
+        paparazzi.unsafeUpdateConfig(docked)
+        card("dockedGeneric", genericNote, places = listOf(genericNote))
     }
     @Test fun twentyFour() = card("twentyFour", weather, h24 = true)
 

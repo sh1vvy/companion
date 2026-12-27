@@ -43,6 +43,47 @@ class MuseCardTest {
         assertEquals(Push("", "Stretch"), decode("""{"component":"generic","text":"Stretch"}"""))
     }
 
+    @Test fun gracefulFallbackForUnknownAndOversizedPayloads() {
+        // Unknown component with readable text falls back to a generic Push card.
+        assertEquals(
+            Push("IndiGo 6E", "Boarding at Gate 4"),
+            decode("""{"component":"flight","title":"IndiGo 6E","text":"Boarding at Gate 4"}"""),
+        )
+        assertEquals(
+            Push("Sports", "India 248/4 at stumps"),
+            decode("""{"component":"sports","summary":"India 248/4 at stumps"}"""),
+        )
+        // Partial structured component missing required numeric field still falls back to generic text.
+        assertEquals(
+            Push("Weather", "Light rain expected tonight"),
+            decode("""{"component":"weather","city":"Contai","summary":"Light rain expected tonight"}"""),
+        )
+        // Explicit JSON null optional fields never turn into literal "null".
+        val movieNulls = decode("""{"component":"movie","title":"Past Lives","cinema":null,"seats":null,"timings":["10:00","13:00","16:00","19:00","22:00","bad"]}""") as MovieCard
+        assertNull(movieNulls.cinema)
+        assertNull(movieNulls.seats)
+        assertEquals(4, movieNulls.timings.size)
+        // Oversized strings and lists are capped cleanly.
+        val longTitle = "Out for delivery today from the regional distribution hub"
+        val longDetail = "Package with books and stationery arriving before noon at the front porch reception desk today"
+        val delivery = decode("""{"component":"delivery","title":"$longTitle","detail":"$longDetail","steps":[
+            {"when":"08:00","what":"Step 1"},{"when":"09:00","what":"Step 2"},
+            {"when":"10:00","what":"Step 3"},{"when":"11:00","what":"Step 4"}]}""") as DeliveryCard
+        assertTrue(delivery.title.length <= 40 && delivery.title.endsWith("…"))
+        val detail = requireNotNull(delivery.detail)
+        assertTrue(detail.length <= 80 && detail.endsWith("…"))
+        assertEquals(3, delivery.steps.size)
+        // Oversized generic text and playback position clamp cleanly.
+        val longGeneric = decode("""{"component":"generic","title":null,"text":"${"word ".repeat(50)}"}""") as Push
+        assertEquals("", longGeneric.title)
+        assertTrue(longGeneric.text.length <= 160 && longGeneric.text.endsWith("…"))
+        val playback = decode("""{"component":"playback","title":"Daybreak","artist":"June","length_s":180,"position_s":240,"playing":true}""") as PlaybackCard
+        assertEquals(180, playback.positionS)
+        // Completely empty payload still throws rather than showing a blank card.
+        assertTrue(runCatching { decode("""{}""") }.isFailure)
+        assertTrue(runCatching { decode("""{"component":"other"}""") }.isFailure)
+    }
+
     @Test fun moviePrefsUpgradeAndVisibility() {
         val movie = MovieCard(MUSE_SLOT, "Past Lives", timings = listOf(LocalTime.of(19, 30)))
         assertTrue(arrivalShows(movie, CardPrefs(), engaged = true))

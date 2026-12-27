@@ -110,8 +110,7 @@ class LinkTest(unittest.TestCase):
     def test_cards(self):
         events = mock.Mock(spec=["showCard", "clearCard"])
         phone = companion_link.PhoneStatus(events)
-        for bad in (None, [], {}, {"text": 3}, {"text": " "}, {"text": "a\nb"},
-                    {"text": "a"*161}, {"text": "a", "title": "b"*41}, {"text": "a", "url": "x"}):
+        for bad in (None, [], {}, {"text": 3}, {"text": " "}, {"text": "a\nb"}, {"text": "a" * 1001}):
             self.assertFalse(phone.run("cards.show", bad)["ok"])
         self.assertFalse(phone.run("cards.clear", {"text": "a"})["ok"])
         self.assertFalse(events.mock_calls)
@@ -120,6 +119,15 @@ class LinkTest(unittest.TestCase):
         self.assertEqual(json.loads(events.showCard.call_args.args[0]), {"component": "generic", "text": "stretch"})
         self.assertTrue(phone.run("cards.show", {"title": "Today", "text": "stretch"})["ok"])
         self.assertEqual(json.loads(events.showCard.call_args.args[0])["title"], "Today")
+        # Oversized text/title and harmless extra keys degrade gracefully rather than failing.
+        self.assertTrue(phone.run("cards.show", {"text": "a" * 161, "title": "b" * 41, "url": "x"})["ok"])
+        clipped = json.loads(events.showCard.call_args.args[0])
+        self.assertEqual(clipped["component"], "generic")
+        self.assertEqual(len(clipped["text"]), 160)
+        self.assertTrue(clipped["text"].endswith("…"))
+        self.assertEqual(len(clipped["title"]), 40)
+        self.assertTrue(clipped["title"].endswith("…"))
+        self.assertNotIn("url", clipped)
         self.assertTrue(phone.run("cards.clear", {})["ok"])
         events.clearCard.assert_called_once_with()
         events.showCard.side_effect = ValueError("private")
@@ -129,12 +137,15 @@ class LinkTest(unittest.TestCase):
     def test_component_guide_and_validation(self):
         from musegadget import device_guide
         device_guide.check(companion_link.GUIDE)
+        self.assertIn("Contai", companion_link.GUIDE)
+        self.assertNotIn("Durgapur", companion_link.GUIDE)
         events = mock.Mock()
         phone = companion_link.PhoneStatus(events)
         for name, (required, optional, example) in card_components.COMPONENTS.items():
             self.assertTrue(set(required) | set(optional) <= set(card_components.SPECS["cards.show"]["optional"]))
             params = dict(component=name, **example)
             self.assertIn(json.dumps(params), companion_link.GUIDE)
+            self.assertIn(card_components.CUES[name], companion_link.GUIDE)
             self.assertTrue(phone.run("cards.show", params)["ok"])
             self.assertEqual(json.loads(events.showCard.call_args.args[0]), params)
         for movie in (
@@ -147,22 +158,77 @@ class LinkTest(unittest.TestCase):
         events.reset_mock()
         for bad in ({"component": "other"}, {"component": [], "text": "x"},
                     {"component": "weather", "city": "York", "now_c": True, "summary": "Rain"},
-                    {"component": "today", "events": [{"title": "walk"}] * 4},
-                    {"component": "today", "events": [{"title": "walk", "extra": "x"}]},
                     {"component": "alarm", "at": "24:01"},
                     {"component": "alarm", "at": "12:00", "date": "2026-02-29"},
-                    {"component": "reminder", "title": "a", "at": "09:00", "done": True},
                     {"component": "delivery", "title": "a", "steps": [{"what": "b"}]},
                     {"component": "movie"},
-                    {"component": "movie", "title": "Past Lives", "timings": ["10:00", "13:00", "16:00", "19:00", "22:00"]},
                     {"component": "movie", "title": "Past Lives", "timings": ["25:00"]},
                     {"component": "movie", "title": "Past Lives", "date": "2026-02-29"},
                     {"component": "movie", "title": "Past Lives", "seats": "PNR 123456"},
-                    {"component": "movie", "title": "Past Lives", "poster_url": "https://example.com"},
-                    dict(card_components.COMPONENTS["playback"][2], component="playback", position_s=181),
+                    {"component": "movie", "title": "Past Lives", "note": "secret token"},
+                    {"component": "flight", "title": "IndiGo", "text": "OTP 9876"},
+                    {"text": "a" * 170 + " otp 9999"},
                     {"text": "Code 123456"}, {"text": "password=example"}, {"text": "a\u202eb"}):
             self.assertEqual(phone.run("cards.show", bad), {"ok": False, "error": "invalid card parameters"})
         self.assertFalse(events.mock_calls)
+
+    def test_graceful_fallback_for_unknown_and_oversized_cards(self):
+        events = mock.Mock(spec=["showCard", "clearCard"])
+        phone = companion_link.PhoneStatus(events)
+
+        # Unknown components with readable text fall back to generic.
+        self.assertTrue(phone.run("cards.show", {
+            "component": "flight", "title": "IndiGo 6E", "text": "Boarding at Gate 4", "gate": 4,
+        })["ok"])
+        self.assertEqual(json.loads(events.showCard.call_args.args[0]),
+                         {"component": "generic", "title": "IndiGo 6E", "text": "Boarding at Gate 4"})
+
+        self.assertTrue(phone.run("cards.show", {
+            "component": "recipe_tip", "detail": "Simmer ginger and cardamom for five minutes",
+        })["ok"])
+        self.assertEqual(json.loads(events.showCard.call_args.args[0]),
+                         {"component": "generic", "title": "Recipe Tip",
+                          "text": "Simmer ginger and cardamom for five minutes"})
+
+        self.assertTrue(phone.run("cards.show", {"component": "note", "title": "Pick up groceries"})["ok"])
+        self.assertEqual(json.loads(events.showCard.call_args.args[0]),
+                         {"component": "generic", "title": "Note", "text": "Pick up groceries"})
+
+        # Oversized arrays are trimmed to component limits; unknown extra keys and None optionals are dropped.
+        self.assertTrue(phone.run("cards.show", {
+            "component": "today", "events": [{"title": f"Event {i}", "extra": "x"} for i in range(5)],
+        })["ok"])
+        self.assertEqual(json.loads(events.showCard.call_args.args[0]),
+                         {"component": "today", "events": [{"title": f"Event {i}"} for i in range(3)]})
+
+        self.assertTrue(phone.run("cards.show", {
+            "component": "Movie", "title": "Past Lives", "cinema": None, "poster_url": "https://example.com",
+            "timings": ["10:00", "13:00", "16:00", "19:00", "22:00"],
+        })["ok"])
+        self.assertEqual(json.loads(events.showCard.call_args.args[0]),
+                         {"component": "movie", "title": "Past Lives",
+                          "timings": ["10:00", "13:00", "16:00", "19:00"]})
+
+        self.assertTrue(phone.run("cards.show", {
+            "component": "weather", "city": "Contai", "now_c": 23, "summary": "Clear", "humidity": 65,
+            "hours": [{"at": f"0{i}:00", "c": 20 + i} for i in range(1, 7)],
+        })["ok"])
+        weather = json.loads(events.showCard.call_args.args[0])
+        self.assertEqual(len(weather["hours"]), 5)
+        self.assertNotIn("humidity", weather)
+
+        # Playback position past length is clamped gracefully.
+        self.assertTrue(phone.run("cards.show", dict(
+            card_components.COMPONENTS["playback"][2], component="playback", position_s=195,
+        ))["ok"])
+        self.assertEqual(json.loads(events.showCard.call_args.args[0])["position_s"], 180)
+
+        # Extra keys on reminder are dropped without breaking the card.
+        self.assertTrue(phone.run("cards.show", {
+            "component": "reminder", "title": "Stretch", "at": "09:00", "done": True,
+        })["ok"])
+        self.assertEqual(json.loads(events.showCard.call_args.args[0]),
+                         {"component": "reminder", "title": "Stretch", "at": "09:00"})
 
     def test_reminders_are_write_only_and_checked(self):
         events = mock.Mock(spec=["addReminder"])

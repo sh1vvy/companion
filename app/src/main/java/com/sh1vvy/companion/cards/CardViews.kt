@@ -11,9 +11,11 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -39,6 +41,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
@@ -130,11 +134,7 @@ fun CardView(
                     }
                 }
             }
-            is Push -> BasicText(
-                card.text, Modifier.padding(top = unit * 4).rise(reveal, 1),
-                style = if (card.text.length > 60) type.body else type.headline,
-                maxLines = 8, overflow = TextOverflow.Ellipsis,
-            )
+            is Push -> GenericBody(card, type, unit, reveal)
             is WeatherCard -> WeatherBody(card, h24, type, unit, reveal)
             is TodayCard -> TodayBody(card, h24, type, unit, reveal)
             is AlarmCard -> AlarmBody(card, now, h24, type, unit, reveal, onAction)
@@ -161,27 +161,75 @@ val CardKind.label: Int
     }
 
 @Composable
-private fun WeatherBody(card: WeatherCard, h24: Boolean, type: Type, unit: Dp, reveal: () -> Float) {
-    Row(Modifier.fillMaxWidth().padding(top = unit * 2).rise(reveal, 1), verticalAlignment = Alignment.CenterVertically) {
-        BasicText("${card.nowC}°", style = type.huge)
-        Spacer(Modifier.weight(1f))
-        Column(horizontalAlignment = Alignment.End) {
-            BasicText(card.summary, style = type.body.copy(textAlign = TextAlign.End), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            val range = listOfNotNull(
-                card.highC?.let { stringResource(R.string.weather_high, it) },
-                card.lowC?.let { stringResource(R.string.weather_low, it) },
-            ).joinToString("   ")
-            if (range.isNotEmpty()) BasicText(range, style = type.small)
+private fun GenericBody(card: Push, type: Type, unit: Dp, reveal: () -> Float) {
+    val style = when {
+        card.text.length <= 55 -> adaptiveHeadline(card.text, type, unit)
+        card.text.length <= 110 -> type.event
+        else -> type.body
+    }
+    Column(
+        Modifier.fillMaxWidth().padding(top = unit * 2.5f).rise(reveal, 1)
+            .retroCardFrame(unit, RetroMotif.Note)
+            .padding(horizontal = unit * 5.2f, vertical = unit * 5f),
+    ) {
+        Box(
+            Modifier.fillMaxWidth()
+                .drawBehind { drawRect(Ember, size = Size(2.dp.toPx(), size.height)) }
+                .padding(start = unit * 3.8f),
+        ) {
+            BasicText(card.text, style = style, maxLines = 7, overflow = TextOverflow.Ellipsis)
         }
     }
-    SunOverHills(Modifier.padding(vertical = unit * 1.5f).rise(reveal, 2))
-    if (card.hours.isNotEmpty()) {
-        Row(Modifier.fillMaxWidth().rise(reveal, 3), horizontalArrangement = Arrangement.SpaceBetween) {
-            card.hours.take(5).forEach { hour ->
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    BasicText(spokenTime(hour.at, h24, tight = true), style = type.small)
-                    Spacer(Modifier.height(unit * 1.5f))
-                    BasicText("${hour.c}°", style = type.body)
+}
+
+@Composable
+private fun WeatherBody(card: WeatherCard, h24: Boolean, type: Type, unit: Dp, reveal: () -> Float) {
+    val density = LocalDensity.current
+    val degreeStyle = remember(unit, density) {
+        with(density) { type.huge.copy(fontSize = (unit * 15f).toSp(), lineHeight = (unit * 16.5f).toSp()) }
+    }
+    Column(
+        Modifier.fillMaxWidth().padding(top = unit * 2.5f).rise(reveal, 1)
+            .retroCardFrame(unit, RetroMotif.Plain)
+            .padding(horizontal = unit * 5f, vertical = unit * 4.2f),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            BasicText("${card.nowC}°", style = degreeStyle, maxLines = 1)
+            Spacer(Modifier.width(unit * 2.5f))
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                BasicText(
+                    card.summary,
+                    style = type.body.copy(textAlign = TextAlign.End),
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+                val range = listOfNotNull(
+                    card.highC?.let { stringResource(R.string.weather_high, it) },
+                    card.lowC?.let { stringResource(R.string.weather_low, it) },
+                ).joinToString("  ")
+                if (range.isNotEmpty()) {
+                    BasicText(
+                        range,
+                        Modifier.padding(top = unit * 0.6f),
+                        style = type.small.copy(fontFeatureSettings = "tnum", textAlign = TextAlign.End),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        SunOverHills(Modifier.padding(top = unit * 1f, bottom = unit * 1.4f).rise(reveal, 2))
+        if (card.hours.isNotEmpty()) {
+            RetroDivider(dashed = false, Modifier.padding(bottom = unit * 2.4f).rise(reveal, 3))
+            Row(Modifier.fillMaxWidth().rise(reveal, 3), horizontalArrangement = Arrangement.SpaceBetween) {
+                card.hours.take(5).forEach { hour ->
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        BasicText(
+                            spokenTime(hour.at, h24, tight = true),
+                            style = type.small.copy(fontFeatureSettings = "tnum"),
+                            maxLines = 1,
+                        )
+                        Spacer(Modifier.height(unit * 1.1f))
+                        BasicText("${hour.c}°", style = type.body.copy(fontFeatureSettings = "tnum"), maxLines = 1)
+                    }
                 }
             }
         }
@@ -191,106 +239,283 @@ private fun WeatherBody(card: WeatherCard, h24: Boolean, type: Type, unit: Dp, r
 @Composable
 private fun TodayBody(card: TodayCard, h24: Boolean, type: Type, unit: Dp, reveal: () -> Float) {
     val locale = LocalConfiguration.current.locales[0]
-    BasicText(cardDate(card.day, locale), Modifier.padding(top = unit * 4, bottom = unit).rise(reveal, 1), style = type.headline)
-    if (card.events.isEmpty()) BasicText(stringResource(R.string.today_clear), Modifier.padding(top = unit * 3).rise(reveal, 2), style = type.small)
-    card.events.take(3).forEachIndexed { i, event ->
-        Marked(event.at?.let { spokenTime(it, h24) }, event.title, Ember, type, unit, Modifier.rise(reveal, 2 + i))
+    val date = cardDate(card.day, locale)
+    Column(
+        Modifier.fillMaxWidth().padding(top = unit * 2.5f).rise(reveal, 1)
+            .retroCardFrame(unit, RetroMotif.Planner)
+            .padding(horizontal = unit * 5f, vertical = unit * 4.4f),
+    ) {
+        BasicText(stringResource(R.string.today_schedule).uppercase(locale), style = type.micro, maxLines = 1)
+        BasicText(
+            date,
+            Modifier.padding(top = unit * 1.1f),
+            style = adaptiveHeadline(date, type, unit),
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        RetroDivider(dashed = false, Modifier.padding(top = unit * 3f, bottom = unit * 2.4f))
+        if (card.events.isEmpty()) {
+            BasicText(
+                stringResource(R.string.today_clear),
+                Modifier.padding(vertical = unit * 2.5f).rise(reveal, 2),
+                style = type.small, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        } else {
+            card.events.take(3).forEachIndexed { i, event ->
+                val above = event.at?.let { spokenTime(it, h24) }
+                Marked(
+                    above = above ?: stringResource(R.string.today_all_day).uppercase(locale),
+                    what = event.title,
+                    mark = Ember,
+                    type = type,
+                    unit = unit,
+                    aboveStyle = if (above != null) type.small.copy(fontFeatureSettings = "tnum")
+                    else type.micro.copy(color = Gold),
+                    topPadding = if (i == 0) unit * 0.6f else unit * 3.2f,
+                    modifier = Modifier.rise(reveal, 2 + i),
+                )
+            }
+        }
     }
 }
 
 @Composable
 private fun AlarmBody(card: AlarmCard, now: ZonedDateTime, h24: Boolean, type: Type, unit: Dp, reveal: () -> Float, onAction: (CardAction) -> Unit) {
+    val locale = LocalConfiguration.current.locales[0]
     val (digits, half) = bigTime(card.at.toLocalTime(), h24)
-    BasicText(
-        buildAnnotatedString {
-            append(digits)
-            if (half != null) withStyle(SpanStyle(fontSize = type.small.fontSize, color = Low, letterSpacing = 0.em)) { append(" $half") }
-        },
-        Modifier.padding(top = unit * 2).rise(reveal, 1), style = type.huge,
-    )
-    val day = dayWord(card.at.toLocalDate(), now.toLocalDate(), stringResource(R.string.today), stringResource(R.string.tomorrow), LocalConfiguration.current.locales[0])
+    val day = dayWord(card.at.toLocalDate(), now.toLocalDate(), stringResource(R.string.today), stringResource(R.string.tomorrow), locale)
     val about = when {
         card.skipped -> stringResource(R.string.alarm_skipped, day)
         card.repeats != null -> "$day · ${card.repeats}"
         else -> day
     }
-    BasicText(about, Modifier.rise(reveal, 2), style = type.small)
-    if (card.canSkip) {
-        Pill(
-            stringResource(if (card.skipped) R.string.alarm_restore else R.string.alarm_skip), type, unit,
-            Modifier.fillMaxWidth().padding(top = unit * 7).rise(reveal, 3),
-        ) { onAction(CardAction.Skip) }
+    Column(
+        Modifier.fillMaxWidth().padding(top = unit * 2.5f).rise(reveal, 1)
+            .retroCardFrame(unit, RetroMotif.Plain)
+            .padding(horizontal = unit * 5f, vertical = unit * 4.4f),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BasicText(stringResource(R.string.alarm_next).uppercase(locale), style = type.micro, maxLines = 1)
+            if (card.skipped) {
+                RetroBadge(stringResource(R.string.alarm_status_skipped).uppercase(locale), type.micro, unit, active = false)
+            }
+        }
+        BasicText(
+            buildAnnotatedString {
+                append(digits)
+                if (half != null) withStyle(SpanStyle(fontSize = type.small.fontSize, color = Low, letterSpacing = 0.em)) { append(" $half") }
+            },
+            Modifier.padding(top = unit * 1.4f), style = type.huge, maxLines = 1,
+        )
+        BasicText(
+            about,
+            Modifier.padding(top = unit * 0.8f).rise(reveal, 2),
+            style = type.small, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        if (card.canSkip) {
+            RetroDivider(dashed = true, Modifier.padding(top = unit * 3.6f, bottom = unit * 3f).rise(reveal, 3))
+            Pill(
+                stringResource(if (card.skipped) R.string.alarm_restore else R.string.alarm_skip), type, unit,
+                Modifier.fillMaxWidth().rise(reveal, 3),
+            ) { onAction(CardAction.Skip) }
+        }
     }
 }
 
 @Composable
 private fun PlaybackBody(card: PlaybackCard, nowMs: Long, type: Type, unit: Dp, reveal: () -> Float, onAction: (CardAction) -> Unit) {
-    BasicText(card.title, Modifier.padding(top = unit * 4, bottom = unit).rise(reveal, 1), style = type.headline, maxLines = 2, overflow = TextOverflow.Ellipsis)
-    BasicText(card.artist, Modifier.rise(reveal, 1), style = type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    val locale = LocalConfiguration.current.locales[0]
     val at = card.positionAt(nowMs)
-    if (card.id == MUSE_SLOT || !card.controls.seek || card.lengthS == 0) {
-        BasicText(
-            stringResource(if (card.playing) R.string.music_playing else R.string.music_paused),
-            Modifier.padding(top = unit * 5).rise(reveal, 2), style = type.label,
-        )
-    } else {
-        Seek(at, card.lengthS, unit, Modifier.padding(top = unit * 5).rise(reveal, 2)) { onAction(CardAction.Seek(it)) }
-    }
-    if (card.lengthS > 0) Row(Modifier.fillMaxWidth().padding(top = unit).rise(reveal, 2)) {
-        BasicText(minutesAndSeconds(at), style = type.small)
-        Spacer(Modifier.weight(1f))
-        BasicText(minutesAndSeconds(card.lengthS), style = type.small)
-    }
-    if (card.id == MUSE_SLOT) return
-    Row(
-        Modifier.fillMaxWidth().padding(top = unit * 3).rise(reveal, 3),
-        horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically,
+    Column(
+        Modifier.fillMaxWidth().padding(top = unit * 2.5f).rise(reveal, 1)
+            .retroCardFrame(unit, RetroMotif.Vinyl)
+            .padding(horizontal = unit * 5f, vertical = unit * 4.4f),
     ) {
-        if (card.controls.previous) Box(Modifier.size(unit * 14).pressable(stringResource(R.string.music_previous)) { onAction(CardAction.Previous) }, contentAlignment = Alignment.Center) {
-            Transport(Transport.Previous, unit * 6, Light)
+        RetroBadge(
+            stringResource(if (card.playing) R.string.music_playing else R.string.music_paused).uppercase(locale),
+            type.micro, unit, active = card.playing,
+        )
+        BasicText(
+            card.title,
+            Modifier.padding(top = unit * 2.4f, bottom = unit * 0.8f),
+            style = adaptiveHeadline(card.title, type, unit),
+            maxLines = 2, overflow = TextOverflow.Ellipsis,
+        )
+        BasicText(card.artist, style = type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (card.lengthS > 0) {
+            if (card.id == MUSE_SLOT || !card.controls.seek) {
+                ProgressTrack(at, card.lengthS, unit, Modifier.padding(top = unit * 3.6f).rise(reveal, 2))
+            } else {
+                Seek(at, card.lengthS, unit, Modifier.padding(top = unit * 3f).rise(reveal, 2)) { onAction(CardAction.Seek(it)) }
+            }
+            Row(Modifier.fillMaxWidth().padding(top = unit * 0.8f).rise(reveal, 2)) {
+                BasicText(minutesAndSeconds(at), style = type.small.copy(fontFeatureSettings = "tnum"), maxLines = 1)
+                Spacer(Modifier.weight(1f))
+                BasicText(minutesAndSeconds(card.lengthS), style = type.small.copy(fontFeatureSettings = "tnum"), maxLines = 1)
+            }
         }
-        if (card.controls.toggle) Box(
-            Modifier.size(unit * 14).background(Play, CircleShape)
-                .pressable(stringResource(if (card.playing) R.string.music_pause else R.string.music_play)) { onAction(CardAction.PlayPause) },
-            contentAlignment = Alignment.Center,
-        ) { Transport(if (card.playing) Transport.Pause else Transport.Play, unit * 5, Color.Black) }
-        if (card.controls.next) Box(Modifier.size(unit * 14).pressable(stringResource(R.string.music_next)) { onAction(CardAction.Next) }, contentAlignment = Alignment.Center) {
-            Transport(Transport.Next, unit * 6, Light)
+        if (card.id != MUSE_SLOT) {
+            RetroDivider(dashed = false, Modifier.padding(top = unit * 2.8f, bottom = unit * 2.2f).rise(reveal, 3))
+            Row(
+                Modifier.fillMaxWidth().rise(reveal, 3),
+                horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (card.controls.previous) Box(
+                    Modifier.size(unit * 13).pressable(stringResource(R.string.music_previous)) { onAction(CardAction.Previous) },
+                    contentAlignment = Alignment.Center,
+                ) { Transport(Transport.Previous, unit * 5.6f, Light) }
+                if (card.controls.toggle) Box(
+                    Modifier.size(unit * 13).background(Play, CircleShape)
+                        .pressable(stringResource(if (card.playing) R.string.music_pause else R.string.music_play)) { onAction(CardAction.PlayPause) },
+                    contentAlignment = Alignment.Center,
+                ) { Transport(if (card.playing) Transport.Pause else Transport.Play, unit * 4.8f, Color.Black) }
+                if (card.controls.next) Box(
+                    Modifier.size(unit * 13).pressable(stringResource(R.string.music_next)) { onAction(CardAction.Next) },
+                    contentAlignment = Alignment.Center,
+                ) { Transport(Transport.Next, unit * 5.6f, Light) }
+            }
         }
     }
 }
 
 @Composable
 private fun ReminderBody(card: ReminderCard, now: ZonedDateTime, h24: Boolean, type: Type, unit: Dp, reveal: () -> Float, onAction: (CardAction) -> Unit) {
-    BasicText(card.title, Modifier.padding(top = unit * 4, bottom = unit).rise(reveal, 1), style = type.headline, maxLines = 3, overflow = TextOverflow.Ellipsis)
-    val day = dayWord(card.at.toLocalDate(), now.toLocalDate(), stringResource(R.string.today), stringResource(R.string.tomorrow), LocalConfiguration.current.locales[0])
-    BasicText(
-        if (card.done) stringResource(R.string.reminder_done) else stringResource(R.string.day_at, day, spokenTime(card.at.toLocalTime(), h24)),
-        Modifier.rise(reveal, 2), style = type.small,
-    )
-    if (card.id == MUSE_SLOT) {
-        // Muse's card can be kept as a reminder of the phone's own, once, while it's still to come.
-        // As tall as the pill it replaces, so nothing moves under the finger.
-        if (card.kept) Box(Modifier.padding(top = unit * 7).heightIn(min = 48.dp).padding(vertical = unit * 3.5f).rise(reveal, 3), contentAlignment = Alignment.CenterStart) {
-            BasicText(stringResource(R.string.reminder_kept), style = type.body.copy(color = Gold), maxLines = 1)
+    val locale = LocalConfiguration.current.locales[0]
+    val day = dayWord(card.at.toLocalDate(), now.toLocalDate(), stringResource(R.string.today), stringResource(R.string.tomorrow), locale)
+    val showMuseFooter = card.id == MUSE_SLOT && (card.kept || card.at.isAfter(now))
+    Column(
+        Modifier.fillMaxWidth().padding(top = unit * 2.5f).rise(reveal, 1)
+            .retroCardFrame(unit, RetroMotif.Plain)
+            .padding(horizontal = unit * 5f, vertical = unit * 4.4f),
+    ) {
+        when {
+            card.done -> RetroBadge(stringResource(R.string.reminder_done).uppercase(locale), type.micro, unit, active = false)
+            card.snoozed -> RetroBadge(stringResource(R.string.reminder_snoozed).uppercase(locale), type.micro, unit, active = true)
+            else -> BasicText(stringResource(R.string.reminder_due).uppercase(locale), style = type.micro, maxLines = 1)
         }
-        else if (card.at.isAfter(now)) Row(Modifier.padding(top = unit * 7).rise(reveal, 3)) {
-            Pill(stringResource(R.string.reminder_keep), type, unit) { onAction(CardAction.Keep) }
+        BasicText(
+            card.title,
+            Modifier.padding(top = unit * 2.2f, bottom = unit * 1.2f),
+            style = adaptiveHeadline(card.title, type, unit),
+            maxLines = 3, overflow = TextOverflow.Ellipsis,
+        )
+        BasicText(
+            if (card.done) stringResource(R.string.reminder_done) else stringResource(R.string.day_at, day, spokenTime(card.at.toLocalTime(), h24)),
+            Modifier.rise(reveal, 2),
+            style = type.small.copy(fontFeatureSettings = "tnum"),
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        if (card.id == MUSE_SLOT) {
+            if (showMuseFooter) {
+                RetroDivider(dashed = true, Modifier.padding(top = unit * 3.6f, bottom = unit * 3f).rise(reveal, 3))
+                // Muse's card can be kept as a reminder of the phone's own, once, while it's still to come.
+                // As tall as the pill it replaces, so nothing moves under the finger.
+                if (card.kept) {
+                    Box(
+                        Modifier.heightIn(min = 48.dp).padding(vertical = unit * 2f).rise(reveal, 3),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        BasicText(stringResource(R.string.reminder_kept), style = type.body.copy(color = Gold), maxLines = 1)
+                    }
+                } else if (card.at.isAfter(now)) {
+                    Row(Modifier.rise(reveal, 3)) {
+                        Pill(stringResource(R.string.reminder_keep), type, unit) { onAction(CardAction.Keep) }
+                    }
+                }
+            }
+            return
         }
-        return
-    }
-    Row(Modifier.fillMaxWidth().padding(top = unit * 7).rise(reveal, 3), horizontalArrangement = Arrangement.SpaceBetween) {
-        Pill(stringResource(if (card.done) R.string.undo else R.string.done), type, unit) { onAction(CardAction.Done) }
-        if (!card.done && !card.snoozed) Pill(stringResource(R.string.reminder_later, SNOOZE_MIN), type, unit) { onAction(CardAction.Later(SNOOZE_MIN)) }
+        RetroDivider(dashed = true, Modifier.padding(top = unit * 3.6f, bottom = unit * 3f).rise(reveal, 3))
+        Row(Modifier.fillMaxWidth().rise(reveal, 3), horizontalArrangement = Arrangement.SpaceBetween) {
+            Pill(stringResource(if (card.done) R.string.undo else R.string.done), type, unit) { onAction(CardAction.Done) }
+            if (!card.done && !card.snoozed) Pill(stringResource(R.string.reminder_later, SNOOZE_MIN), type, unit) { onAction(CardAction.Later(SNOOZE_MIN)) }
+        }
     }
 }
 
 @Composable
 private fun DeliveryBody(card: DeliveryCard, type: Type, unit: Dp, reveal: () -> Float) {
-    BasicText(card.title, Modifier.padding(top = unit * 4, bottom = unit).rise(reveal, 1), style = type.headline, maxLines = 2, overflow = TextOverflow.Ellipsis)
-    card.detail?.let { BasicText(it, Modifier.rise(reveal, 1), style = type.small, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-    card.steps.take(3).forEachIndexed { i, step ->
-        Marked(step.`when`, step.what, if (step.done) Ember else Ash, type, unit, Modifier.rise(reveal, 2 + i))
+    val locale = LocalConfiguration.current.locales[0]
+    val steps = card.steps.take(3)
+    Column(
+        Modifier.fillMaxWidth().padding(top = unit * 2.5f).rise(reveal, 1)
+            .retroCardFrame(unit, RetroMotif.Dispatch)
+            .padding(horizontal = unit * 5f, vertical = unit * 4.4f),
+    ) {
+        BasicText(stringResource(R.string.delivery_status).uppercase(locale), style = type.micro, maxLines = 1)
+        BasicText(
+            card.title,
+            Modifier.padding(top = unit * 1.4f),
+            style = adaptiveHeadline(card.title, type, unit),
+            maxLines = 2, overflow = TextOverflow.Ellipsis,
+        )
+        card.detail?.let {
+            BasicText(
+                it,
+                Modifier.padding(top = unit * 1f),
+                style = type.small, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (steps.isNotEmpty()) {
+            RetroDivider(dashed = true, Modifier.padding(top = unit * 3.4f, bottom = unit * 2.8f).rise(reveal, 2))
+            steps.forEachIndexed { i, step ->
+                DeliveryStepRow(
+                    step = step,
+                    first = i == 0,
+                    last = i == steps.lastIndex,
+                    type = type,
+                    unit = unit,
+                    modifier = Modifier.rise(reveal, 2 + i),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeliveryStepRow(
+    step: DeliveryCard.Step,
+    first: Boolean,
+    last: Boolean,
+    type: Type,
+    unit: Dp,
+    modifier: Modifier = Modifier,
+) {
+    Row(modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+        Canvas(Modifier.width(unit * 4.2f).fillMaxHeight()) {
+            val cx = size.width * 0.4f
+            val cy = (unit * 3f).toPx().coerceAtMost(size.height * 0.5f)
+            val r = (unit * 1.2f).toPx()
+            val rail = 1.dp.toPx()
+            if (!first) {
+                drawLine(Ash, Offset(cx, 0f), Offset(cx, (cy - r - 2.dp.toPx()).coerceAtLeast(0f)), rail, StrokeCap.Round)
+            }
+            if (!last) {
+                drawLine(
+                    if (step.done) Ember.copy(alpha = 0.65f) else Ash,
+                    Offset(cx, (cy + r + 2.dp.toPx()).coerceAtMost(size.height)),
+                    Offset(cx, size.height),
+                    rail, StrokeCap.Round,
+                )
+            }
+            if (step.done) {
+                drawCircle(Gold, r, Offset(cx, cy))
+            } else {
+                drawCircle(Ember.copy(alpha = 0.72f), r, Offset(cx, cy), style = Stroke(1.15.dp.toPx()))
+            }
+        }
+        Column(Modifier.weight(1f).padding(start = unit * 1.6f, bottom = if (last) 0.dp else unit * 2.8f)) {
+            BasicText(step.`when`, style = type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            BasicText(
+                step.what,
+                Modifier.padding(top = unit * 0.4f),
+                style = type.event.copy(color = if (step.done) Light else Low),
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -300,21 +525,10 @@ private fun MovieBody(card: MovieCard, now: ZonedDateTime, h24: Boolean, type: T
     val timings = card.timings.take(4)
     val hasStub = timings.isNotEmpty() || card.seats != null || card.screen != null
     val density = LocalDensity.current
-    val micro = remember(unit, density) {
-        with(density) {
-            TextStyle(
-                color = Low, fontFamily = InstrumentSans,
-                fontSize = (unit * 3.1f).toSp(), lineHeight = (unit * 4.2f).toSp(),
-                letterSpacing = 0.09.em,
-            )
-        }
-    }
-    val titleStyle = remember(unit, density, card.title.length) {
-        if (card.title.length <= 24) type.headline
-        else with(density) { type.headline.copy(fontSize = (unit * 7.1f).toSp(), lineHeight = (unit * 8.4f).toSp()) }
-    }
+    val micro = type.micro
+    val titleStyle = adaptiveHeadline(card.title, type, unit)
 
-    Column(Modifier.fillMaxWidth().padding(top = unit * 3).rise(reveal, 1)) {
+    Column(Modifier.fillMaxWidth().padding(top = unit * 2.5f).rise(reveal, 1)) {
         Column(
             Modifier.fillMaxWidth().ticketPosterFrame(unit, hasStub)
                 .padding(horizontal = unit * 5.5f, vertical = unit * 5f),
@@ -326,18 +540,11 @@ private fun MovieBody(card: MovieCard, now: ZonedDateTime, h24: Boolean, type: T
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     card.format?.let { fmt ->
-                        Box(
+                        RetroBadge(
+                            fmt, micro, unit, active = true,
                             Modifier.weight(1f, fill = false)
-                                .then(if (card.date != null) Modifier.padding(end = unit * 2.5f) else Modifier)
-                                .border(1.dp, Ember.copy(alpha = 0.72f), RoundedCornerShape(unit * 1.4f))
-                                .padding(horizontal = unit * 2.2f, vertical = unit * 0.7f),
-                        ) {
-                            BasicText(
-                                fmt,
-                                style = micro.copy(color = Gold, letterSpacing = 0.06.em),
-                                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+                                .then(if (card.date != null) Modifier.padding(end = unit * 2.5f) else Modifier),
+                        )
                     }
                     card.date?.let { day ->
                         BasicText(
@@ -393,6 +600,56 @@ private fun MovieBody(card: MovieCard, now: ZonedDateTime, h24: Boolean, type: T
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun RetroBadge(
+    text: String,
+    micro: TextStyle,
+    unit: Dp,
+    active: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier
+            .border(1.dp, if (active) Ember.copy(alpha = 0.72f) else Ash, RoundedCornerShape(unit * 1.4f))
+            .padding(horizontal = unit * 2.2f, vertical = unit * 0.7f),
+    ) {
+        BasicText(
+            text,
+            style = micro.copy(color = if (active) Gold else Low, letterSpacing = 0.06.em),
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun adaptiveHeadline(text: String, type: Type, unit: Dp): TextStyle {
+    val density = LocalDensity.current
+    val tier = when {
+        text.length <= 22 -> 0
+        text.length <= 44 -> 1
+        else -> 2
+    }
+    return remember(unit, density, tier) {
+        when (tier) {
+            0 -> type.headline
+            1 -> with(density) { type.headline.copy(fontSize = (unit * 7.1f).toSp(), lineHeight = (unit * 8.4f).toSp()) }
+            else -> with(density) { type.headline.copy(fontSize = (unit * 6.2f).toSp(), lineHeight = (unit * 7.6f).toSp()) }
+        }
+    }
+}
+
+@Composable
+private fun ProgressTrack(at: Int, length: Int, unit: Dp, modifier: Modifier = Modifier) {
+    Canvas(modifier.fillMaxWidth().height(unit * 4.2f)) {
+        val share = if (length > 0) (at.toFloat() / length).coerceIn(0f, 1f) else 0f
+        val y = size.height / 2f
+        val track = 2.5.dp.toPx()
+        drawRoundRect(Ash, Offset(0f, y - track / 2f), Size(size.width, track), CornerRadius(track))
+        drawRoundRect(Gold, Offset(0f, y - track / 2f), Size(size.width * share, track), CornerRadius(track))
+        drawCircle(Gold, (unit * 1.6f).toPx(), Offset(size.width * share, y))
     }
 }
 
@@ -541,13 +798,24 @@ private fun JournalBody(card: JournalCard, h24: Boolean, type: Type, unit: Dp, r
 
 /** A line of the day: its time above, what happens below, a thin mark down the left. */
 @Composable
-private fun Marked(above: String?, what: String, mark: Color, type: Type, unit: Dp, modifier: Modifier) {
+private fun Marked(
+    above: String?,
+    what: String,
+    mark: Color,
+    type: Type,
+    unit: Dp,
+    modifier: Modifier,
+    aboveStyle: TextStyle = type.small,
+    topPadding: Dp = unit * 4,
+) {
     Column(
-        modifier.padding(top = unit * 5)
+        modifier.padding(top = topPadding)
             .drawBehind { drawRect(mark, size = Size(2.dp.toPx(), size.height)) }
-            .padding(start = unit * 4),
+            .padding(start = unit * 3.6f),
     ) {
-        above?.let { BasicText(it, Modifier.padding(bottom = unit), style = type.small) }
+        above?.let {
+            BasicText(it, Modifier.padding(bottom = unit * 0.6f), style = aboveStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
         BasicText(what, style = type.event, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -644,7 +912,7 @@ internal fun Modifier.rise(reveal: () -> Float, order: Int): Modifier = graphics
 
 internal class Type(
     val label: TextStyle, val headline: TextStyle, val huge: TextStyle,
-    val body: TextStyle, val event: TextStyle, val small: TextStyle,
+    val body: TextStyle, val event: TextStyle, val small: TextStyle, val micro: TextStyle,
 )
 
 @Composable
@@ -660,6 +928,10 @@ internal fun rememberType(unit: Dp): Type {
             body = base,
             event = base.copy(fontSize = size(5.6f), lineHeight = size(7.4f)),
             small = base.copy(color = Low, fontSize = size(4.4f), lineHeight = size(6f)),
+            micro = base.copy(
+                color = Low, fontSize = size(3.1f), lineHeight = size(4.2f),
+                letterSpacing = 0.09.em, fontFeatureSettings = "tnum",
+            ),
         )
     }
 }

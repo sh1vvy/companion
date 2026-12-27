@@ -87,6 +87,13 @@
     <string name="movie_showtimes">Showtimes</string>
     <string name="movie_screen">Screen</string>
     <string name="movie_seats">Seats</string>
+    <string name="today_schedule">Schedule</string>
+    <string name="today_all_day">All day</string>
+    <string name="delivery_status">Status</string>
+    <string name="reminder_due">Due</string>
+    <string name="reminder_snoozed">Snoozed</string>
+    <string name="alarm_next">Next alarm</string>
+    <string name="alarm_status_skipped">Skipped</string>
     <string name="card_close">Back to standby</string>
     <string name="cards_customize">Customize cards</string>
     <string name="card_next">Next card</string>
