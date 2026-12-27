@@ -1,5 +1,8 @@
 package com.sh1vvy.companion.cards
 
+import android.content.Context
+import androidx.annotation.StringRes
+import com.sh1vvy.companion.R
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZonedDateTime
@@ -11,9 +14,24 @@ internal data class Brief(
 ) : Card {
     override val id = "brief-$evening-$day"
     override val kind = CardKind.Generic
-    val label get() = if (evening) "Wind down" else "Morning brief"
+    @get:StringRes val labelRes get() = if (evening) R.string.brief_evening_label else R.string.brief_morning_label
+    @get:StringRes val titleRes get() = if (evening) R.string.brief_evening_title else R.string.brief_morning_title
     val line get() = rows.firstOrNull()?.second
 }
+
+internal class BriefWords(
+    val alarmAt: (String) -> String,
+    val allDay: String,
+    val highOf: (String, Int) -> String,
+    val overdue: String,
+)
+
+internal fun Context.briefWords() = BriefWords(
+    alarmAt = { getString(R.string.alarm_at, it) },
+    allDay = getString(R.string.today_all_day),
+    highOf = { place, temp -> getString(R.string.brief_high, place, temp) },
+    overdue = getString(R.string.brief_overdue),
+)
 
 internal val dawn: LocalTime = LocalTime.of(5, 0)
 
@@ -22,7 +40,7 @@ internal fun scheduled(now: LocalTime, prefs: CardPrefs): Boolean =
 
 /** Before dawn the upcoming day is already today. Never carry yesterday's agenda across midnight. */
 internal fun briefFor(
-    now: ZonedDateTime, prefs: CardPrefs, cards: List<Card>, alarm: ZonedDateTime?, h24: Boolean,
+    now: ZonedDateTime, prefs: CardPrefs, cards: List<Card>, alarm: ZonedDateTime?, h24: Boolean, words: BriefWords,
 ): Brief? {
     val time = now.toLocalTime()
     if (!prefs.windDown || (time >= dawn.plusHours(1) && time < prefs.bedtime)) return null
@@ -39,20 +57,20 @@ internal fun briefFor(
         prefs.showAlarm && CardKind.Alarm in prefs.shown && it > now && it.toLocalDate() == day
     }
     val rows = buildList {
-        if (evening && wake != null) add(Glyph.Alarm to "Alarm at ${spokenTime(wake.toLocalTime(), h24)}")
+        if (evening && wake != null) add(Glyph.Alarm to words.alarmAt(spokenTime(wake.toLocalTime(), h24)))
         if (!evening && weather != null) {
             add(Glyph.Sun to listOf(weather.place, "${weather.nowC}°", weather.summary).filter { it.isNotBlank() }.joinToString(" · "))
         }
         if (event != null) {
-            val whenText = event.at?.let { spokenTime(it, h24) } ?: "All day"
+            val whenText = event.at?.let { spokenTime(it, h24) } ?: words.allDay
             add(Glyph.Calendar to "$whenText · ${event.title}")
         }
         if (evening && weather != null) weather.dailyHighs[day]?.let {
-            add(Glyph.Sun to "${weather.place} · High of $it°")
+            add(Glyph.Sun to words.highOf(weather.place, it))
         }
         if (!evening && reminder != null) {
             val due = reminder.at.withZoneSameInstant(now.zone)
-            val whenText = if (due < now) "Overdue" else spokenTime(due.toLocalTime(), h24)
+            val whenText = if (due < now) words.overdue else spokenTime(due.toLocalTime(), h24)
             add(Glyph.Bell to "$whenText · ${reminder.title}")
         }
     }

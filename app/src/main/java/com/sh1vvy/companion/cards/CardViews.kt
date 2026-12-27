@@ -105,7 +105,7 @@ fun CardView(
             Spacer(Modifier.width(unit * 2))
             BasicText(
                 when (card) {
-                    is Brief -> card.label
+                    is Brief -> stringResource(card.labelRes)
                     is Push -> card.title.ifEmpty { stringResource(card.kind.label) }
                     is WeatherCard -> card.place
                     is PlaybackCard -> card.service
@@ -121,7 +121,7 @@ fun CardView(
         }
         when (card) {
             is Brief -> {
-                BasicText(if (card.evening) "Rest well" else "Good morning",
+                BasicText(stringResource(card.titleRes),
                     Modifier.padding(top = unit * 2).rise(reveal, 1), style = type.headline)
                 val date = cardDate(card.day, LocalConfiguration.current.locales[0])
                 BasicText(date, Modifier.padding(bottom = unit * 3).rise(reveal, 1), style = type.small)

@@ -18,13 +18,13 @@ data class Push(val title: String, val text: String) : Card {
  * The Python bridge validates security boundaries before JSON crosses over; this decoder also caps
  * oversized text/lists and falls back gracefully to [Push] for unknown components or partial payloads.
  */
-internal fun museCard(json: String, now: ZonedDateTime = ZonedDateTime.now()): Card = with(JSONObject(json)) {
+internal fun museCard(json: String, now: ZonedDateTime = ZonedDateTime.now(), defaultPlayback: String): Card = with(JSONObject(json)) {
     val component = optText("component", TITLE_LIMIT)?.lowercase() ?: "generic"
     val decoded: Card? = when (component) {
         "weather" -> decodeWeather()
         "today" -> decodeToday(now)
         "alarm" -> decodeAlarm(now)
-        "playback" -> decodePlayback(now)
+        "playback" -> decodePlayback(now, defaultPlayback)
         "reminder" -> decodeReminder(now)
         "delivery" -> decodeDelivery()
         "movie" -> decodeMovie()
@@ -73,7 +73,7 @@ private fun JSONObject.decodeAlarm(now: ZonedDateTime): AlarmCard? {
     return AlarmCard(MUSE_SLOT, zoned, optText("repeats", TITLE_LIMIT))
 }
 
-private fun JSONObject.decodePlayback(now: ZonedDateTime): PlaybackCard? {
+private fun JSONObject.decodePlayback(now: ZonedDateTime, defaultService: String): PlaybackCard? {
     val title = optText("title", TITLE_LIMIT) ?: return null
     val artist = optText("artist", TITLE_LIMIT) ?: return null
     val length = optIntStrict("length_s")?.takeIf { it in 1..MAX_PLAYBACK_S } ?: return null
@@ -81,7 +81,7 @@ private fun JSONObject.decodePlayback(now: ZonedDateTime): PlaybackCard? {
     val playing = optBoolStrict("playing") ?: return null
     return PlaybackCard(
         MUSE_SLOT, title, artist, length, position,
-        now.toInstant().toEpochMilli(), playing, optText("service", TITLE_LIMIT) ?: "Playback",
+        now.toInstant().toEpochMilli(), playing, optText("service", TITLE_LIMIT) ?: defaultService,
     )
 }
 

@@ -80,12 +80,18 @@
     <string name="failed_permission">I need the Nearby devices permission so the Muse app can find me.</string>
     <string name="failed_timeout">Pairing ended before the Muse app finished.</string>
     <string name="failed_other">Something went wrong while pairing: %1$s</string>
+    <string name="bluetooth_no_advertiser">this phone can\'t be found over Bluetooth</string>
+    <string name="bluetooth_busy">Bluetooth is busy</string>
+    <string name="bluetooth_setup_failed">Bluetooth setup didn\'t start</string>
+    <string name="bluetooth_rename_failed">the phone\'s Bluetooth name couldn\'t be changed</string>
+    <string name="bluetooth_advertise_failed">the phone couldn\'t make itself findable</string>
 
     <string name="standby">Standby</string>
     <string name="card_weather">Weather</string>
     <string name="card_today">Today</string>
     <string name="card_alarm">Alarm</string>
     <string name="card_music">Music</string>
+    <string name="card_playback">Playback</string>
     <string name="card_reminder">Reminder</string>
     <string name="card_delivery">Delivery</string>
     <string name="card_movie">Movie</string>
@@ -189,4 +195,26 @@
     <string name="customize_idle_dim">Dim further after 30 quiet minutes</string>
     <string name="room_note">Sensors work only on this screen. Readings stay on your phone. Waking the face never starts a call.</string>
     <string name="care_note">For the OLED screen</string>
+    <string name="brief_evening_label">Wind down</string>
+    <string name="brief_morning_label">Morning brief</string>
+    <string name="brief_evening_title">Rest well</string>
+    <string name="brief_morning_title">Good morning</string>
+    <string name="brief_high">%1$s · High of %2$d°</string>
+    <string name="brief_overdue">Overdue</string>
+    <string name="customize_wind_down">Wind down until %1$s</string>
+    <string name="customize_private_briefs">Show events and reminders automatically</string>
+    <string name="customize_private_briefs_about">Includes tomorrow’s calendar. Anyone nearby can read titles on standby and in briefs.</string>
+    <string name="update_version">Companion %1$s · Build %2$d</string>
+    <string name="customize_updates">Check GitHub for updates</string>
+    <string name="customize_updates_about">Checks when you open Customize. Downloads only when you tap.</string>
+    <string name="update_checking">Checking for updates…</string>
+    <string name="update_install_hint">If Android asks, allow installs from Companion, then return and tap Install again.</string>
+    <string name="update_none">No newer release available.</string>
+    <string name="update_download_failed">Couldn’t download or verify the update.</string>
+    <string name="update_check_failed">Couldn’t check. Reopen Customize to retry.</string>
+    <string name="update_downloading">Downloading… Keep Customize open.</string>
+    <string name="update_install_failed">Couldn’t open the installer. Try downloading again.</string>
+    <string name="update_available">Companion %1$s is available</string>
+    <string name="update_download">Download update</string>
+    <string name="update_install">Install update</string>
 </resources>

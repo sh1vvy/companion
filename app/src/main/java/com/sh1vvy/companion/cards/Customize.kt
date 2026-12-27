@@ -109,7 +109,7 @@ fun Customize(
         }
         val wind = @Composable {
             Spacer(Modifier.padding(top = 20.dp, bottom = 6.dp).fillMaxWidth().height(1.dp).background(Rule))
-            Switch("Wind down until " + spokenTime(java.time.LocalTime.of(5, 0), h24), prefs.windDown) {
+            Switch(stringResource(R.string.customize_wind_down, spokenTime(dawn, h24)), prefs.windDown) {
                 onChange(prefs.copy(windDown = it))
             }
             if (prefs.windDown) {
@@ -129,10 +129,10 @@ fun Customize(
                         }
                     }
                 }
-                Switch("Show events and reminders automatically", prefs.privateBriefs) {
+                Switch(stringResource(R.string.customize_private_briefs), prefs.privateBriefs) {
                     onChange(prefs.copy(privateBriefs = it))
                 }
-                BasicText("Includes tomorrow’s calendar. Anyone nearby can read titles on standby and in briefs.", style = Note)
+                BasicText(stringResource(R.string.customize_private_briefs_about), style = Note)
             }
         }
         val night = @Composable {
@@ -300,19 +300,18 @@ private fun UpdateCard() {
     val settings = remember { context.getSharedPreferences("updates", 0) }
     var enabled by remember { mutableStateOf(settings.all.orEmpty()["github"] == true) }
     Spacer(Modifier.padding(vertical = 18.dp).fillMaxWidth().height(1.dp).background(Rule))
-    BasicText("Companion ${BuildConfig.VERSION_NAME} · Build ${BuildConfig.VERSION_CODE}", style = Body)
-    Switch("Check GitHub for updates", enabled) {
+    BasicText(stringResource(R.string.update_version, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE), style = Body)
+    Switch(stringResource(R.string.customize_updates), enabled) {
         enabled = it
         settings.edit { putBoolean("github", it) }
     }
-    BasicText("Checks when you open Customize. Downloads only when you tap.", style = Note)
+    BasicText(stringResource(R.string.customize_updates_about), style = Note)
     if (!enabled) return
 
     var release by remember { mutableStateOf<Update?>(null) }
     var apk by remember { mutableStateOf<File?>(null) }
     var downloading by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf("Checking for updates…") }
-    val installHint = "If Android asks, allow installs from Companion, then return and tap Install again."
+    var message by remember { mutableStateOf<Int?>(R.string.update_checking) }
     LaunchedEffect(downloading) {
         try {
             val update = release
@@ -324,33 +323,33 @@ private fun UpdateCard() {
                 release = found
                 apk = cached
                 message = when {
-                    found == null -> "No newer release available."
-                    cached != null -> installHint
-                    else -> ""
+                    found == null -> R.string.update_none
+                    cached != null -> R.string.update_install_hint
+                    else -> null
                 }
             } else if (downloading) {
                 apk = withContext(Dispatchers.IO) { download(context, update) }
-                message = installHint
+                message = R.string.update_install_hint
             }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            message = if (downloading) "Couldn’t download or verify the update." else "Couldn’t check. Reopen Customize to retry."
+            message = if (downloading) R.string.update_download_failed else R.string.update_check_failed
         } finally {
             downloading = false
         }
     }
     val ready = apk
-    ReleaseCard(release?.tag, message, downloading, ready != null) {
+    ReleaseCard(release?.tag, message?.let { stringResource(it) }.orEmpty(), downloading, ready != null) {
         if (ready == null) {
-            message = "Downloading… Keep Customize open."
+            message = R.string.update_downloading
             downloading = true
         } else {
             try {
                 openInstaller(context, ready)
             } catch (_: Exception) {
                 apk = null
-                message = "Couldn’t open the installer. Try downloading again."
+                message = R.string.update_install_failed
             }
         }
     }
@@ -360,10 +359,10 @@ private fun UpdateCard() {
 internal fun ReleaseCard(tag: String?, message: String, downloading: Boolean, ready: Boolean, onTap: () -> Unit) {
     Column(Modifier.padding(top = 12.dp).fillMaxWidth().border(1.dp, Border, RoundedCornerShape(18.dp)).padding(16.dp)) {
         if (tag != null) {
-            BasicText("Companion $tag is available", style = Body)
+            BasicText(stringResource(R.string.update_available, tag), style = Body)
             if (!downloading) {
                 BasicText(
-                    if (!ready) "Download update" else "Install update",
+                    stringResource(if (!ready) R.string.update_download else R.string.update_install),
                     Modifier.heightIn(min = 48.dp).pressable(null, onTap).padding(vertical = 12.dp), style = Body.copy(color = Chosen),
                 )
             }

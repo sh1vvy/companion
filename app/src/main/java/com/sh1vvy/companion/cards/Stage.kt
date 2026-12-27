@@ -100,7 +100,7 @@ private fun Rail(places: List<Card>, at: String, unit: Dp, ink: () -> Float, rev
                 // A finger's height to aim at, however small the dots are drawn.
                 Modifier.size(target, maxOf(unit * 11, 48.dp))
                     .semantics { selected = on }
-                    .pressable((place as? Brief)?.label ?: place?.kind?.label?.let { stringResource(it) } ?: standby) { onGo(place) },
+                    .pressable((place as? Brief)?.let { stringResource(it.labelRes) } ?: place?.kind?.label?.let { stringResource(it) } ?: standby) { onGo(place) },
                 contentAlignment = Alignment.Center,
             ) {
                 Box(

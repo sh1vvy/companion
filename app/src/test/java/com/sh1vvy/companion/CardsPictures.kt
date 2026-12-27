@@ -13,6 +13,7 @@ import app.cash.paparazzi.Paparazzi
 import com.android.resources.Density
 import com.android.resources.ScreenOrientation
 import com.sh1vvy.companion.cards.briefFor
+import com.sh1vvy.companion.cards.briefWords
 import com.sh1vvy.companion.cards.WEATHER_CARD
 import com.sh1vvy.companion.cards.AgendaItem
 import com.sh1vvy.companion.cards.AlarmCard
@@ -160,8 +161,9 @@ class CardsPictures {
         val end = start.minusHours(6).minusMinutes(30)
         val data = listOf(weather.copy(id = WEATHER_CARD, dailyHighs = mapOf(today.day to 28)), today, reminder)
         val prefs = CardPrefs(privateBriefs = true)
-        val evening = briefFor(end, prefs, data, start, false)!!
-        val dawn = briefFor(start, prefs, data, null, false)!!
+        val words = paparazzi.context.briefWords()
+        val evening = briefFor(end, prefs, data, start, false, words)!!
+        val dawn = briefFor(start, prefs, data, null, false, words)!!
         card("morningPortrait", dawn, start, places = all + dawn)
         paparazzi.unsafeUpdateConfig(docked)
         card("morning", dawn, start, places = all + dawn, drift = Offset(1f, 1f))

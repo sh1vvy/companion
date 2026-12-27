@@ -20,6 +20,7 @@ import android.util.Log
 import androidx.annotation.Keep
 import androidx.core.content.edit
 import com.chaquo.python.PyObject
+import com.sh1vvy.companion.R
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -48,11 +49,11 @@ class MuseRadio(private val context: Context) {
     /** Starts being findable as [name]. Returns what went wrong, or null. Blocks for a few seconds at most. */
     @Synchronized fun open(name: String, onWrite: PyObject, onDisconnect: PyObject): String? {
         if (adapter?.isEnabled != true) return OFF
-        val advertiser = adapter.bluetoothLeAdvertiser ?: return "this phone can't be found over Bluetooth"
+        val advertiser = adapter.bluetoothLeAdvertiser ?: return context.getString(R.string.bluetooth_no_advertiser)
 
         val added = Receipt()
         val gatt = context.getSystemService(BluetoothManager::class.java)
-            .openGattServer(context, Callbacks(onWrite, onDisconnect, added)) ?: return "Bluetooth is busy"
+            .openGattServer(context, Callbacks(onWrite, onDisconnect, added)) ?: return context.getString(R.string.bluetooth_busy)
         server = gatt
         val service = BluetoothGattService(SERVICE, BluetoothGattService.SERVICE_TYPE_PRIMARY)
         service.addCharacteristic(
@@ -74,9 +75,9 @@ class MuseRadio(private val context: Context) {
         )
         service.addCharacteristic(replies)
         tx = replies
-        if (!gatt.addService(service) || !added.await()) return "Bluetooth setup didn't start"
+        if (!gatt.addService(service) || !added.await()) return context.getString(R.string.bluetooth_setup_failed)
 
-        if (!lendName(name)) return "the phone's Bluetooth name couldn't be changed"
+        if (!lendName(name)) return context.getString(R.string.bluetooth_rename_failed)
         val started = Receipt()
         val callback = object : AdvertiseCallback() {
             override fun onStartSuccess(settings: AdvertiseSettings) { started.done(true) }
@@ -94,7 +95,7 @@ class MuseRadio(private val context: Context) {
             AdvertiseData.Builder().setIncludeDeviceName(true).addManufacturerData(0xFFFF, byteArrayOf(0)).build(),
             callback,
         )
-        return if (started.await()) null else "the phone couldn't make itself findable"
+        return if (started.await()) null else context.getString(R.string.bluetooth_advertise_failed)
     }
 
     @Synchronized fun close() {
