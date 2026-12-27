@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,28 +36,30 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.IntOffset
-import androidx.core.content.edit
-import com.sh1vvy.companion.BuildConfig
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import java.io.File
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import androidx.core.content.edit
+import com.sh1vvy.companion.BuildConfig
 import com.sh1vvy.companion.InstrumentSans
 import com.sh1vvy.companion.R
+import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * What appears when swiping, and how the clock reads. Plain words on black, gathered into a few quiet groups, a soft
@@ -114,18 +117,20 @@ fun Customize(
                 onChange(prefs.copy(windDown = it))
             }
             if (prefs.windDown) {
-                CardPrefs.Bedtimes.chunked(4).forEach { times ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        times.forEach { time ->
-                            val on = time == prefs.bedtime
-                            Box(
-                                Modifier.weight(1f).heightIn(min = 48.dp)
-                                    .background(if (on) Chosen else Color.Black, RoundedCornerShape(50))
-                                    .selectable(on, role = Role.RadioButton) { onChange(prefs.copy(bedtime = time)) },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                BasicText(spokenTime(time, h24, tight = true),
-                                    style = Body.copy(fontSize = 14.sp, color = if (on) ChosenInk else Low))
+                Column(Modifier.selectableGroup()) {
+                    CardPrefs.Bedtimes.chunked(4).forEach { times ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            times.forEach { time ->
+                                val on = time == prefs.bedtime
+                                Box(
+                                    Modifier.weight(1f).heightIn(min = 48.dp)
+                                        .background(if (on) Chosen else Color.Black, RoundedCornerShape(50))
+                                        .selectable(on, role = Role.RadioButton) { onChange(prefs.copy(bedtime = time)) },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    BasicText(spokenTime(time, h24, tight = true),
+                                        style = Body.copy(fontSize = 14.sp, color = if (on) ChosenInk else Low))
+                                }
                             }
                         }
                     }
@@ -144,10 +149,10 @@ fun Customize(
                 .padding(horizontal = if (wide) 40.dp else 28.dp, vertical = if (wide) 28.dp else 40.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                BasicText(stringResource(R.string.customize), Modifier.weight(1f), style = Title)
+                BasicText(stringResource(R.string.customize), Modifier.weight(1f).semantics { heading() }, style = Title)
                 Box(
                     Modifier.padding(start = 16.dp).heightIn(min = 48.dp).border(1.dp, Border, RoundedCornerShape(50))
-                        .pressable(null, onDone).padding(horizontal = 22.dp, vertical = 11.dp),
+                        .pressable(null, onClick = onDone).padding(horizontal = 22.dp, vertical = 11.dp),
                     contentAlignment = Alignment.Center,
                 ) { BasicText(stringResource(R.string.done), style = Small.copy(color = Light)) }
             }
@@ -192,7 +197,7 @@ private fun MusicGroup(
     if (prefs.liveMusic || musicAccess) {
         BasicText(
             stringResource(if (musicAccess) R.string.music_manage else R.string.music_allow),
-            Modifier.padding(top = 4.dp).heightIn(min = 48.dp).pressable(null, onMusicSettings).padding(vertical = 12.dp),
+            Modifier.padding(top = 4.dp).heightIn(min = 48.dp).pressable(null, onClick = onMusicSettings).padding(vertical = 12.dp),
             style = Body.copy(color = Chosen),
         )
     }
@@ -226,7 +231,7 @@ private fun CallsGroup(prefs: CardPrefs, onChange: (CardPrefs) -> Unit) = Group(
 @Composable
 private fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.padding(top = GROUP_GAP)) {
-        BasicText(title.uppercase(), Modifier.padding(bottom = 6.dp), style = Heading)
+        BasicText(title.uppercase(), Modifier.padding(bottom = 6.dp).semantics { heading() }, style = Heading)
         content()
     }
 }
@@ -236,7 +241,7 @@ private fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
 private fun <T> Choices(
     options: List<T>, chosen: T, label: @Composable (T) -> String, modifier: Modifier = Modifier, onChoose: (T) -> Unit,
 ) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         options.forEach { option ->
             val on = option == chosen
             val fill by animateColorAsState(if (on) Chosen else Color.Black, tween(EASE_MS), label = "fill")
@@ -364,7 +369,7 @@ internal fun ReleaseCard(tag: String?, message: String, downloading: Boolean, re
             if (!downloading) {
                 BasicText(
                     stringResource(if (!ready) R.string.update_download else R.string.update_install),
-                    Modifier.heightIn(min = 48.dp).pressable(null, onTap).padding(vertical = 12.dp), style = Body.copy(color = Chosen),
+                    Modifier.heightIn(min = 48.dp).pressable(null, onClick = onTap).padding(vertical = 12.dp), style = Body.copy(color = Chosen),
                 )
             }
         }

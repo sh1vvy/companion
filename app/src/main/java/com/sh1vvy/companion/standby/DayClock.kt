@@ -10,11 +10,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import com.sh1vvy.companion.InstrumentSans
+import com.sh1vvy.companion.R
 import com.sh1vvy.companion.cards.*
 import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
@@ -91,7 +95,7 @@ internal fun DayClock(
                     Row(Modifier.graphicsLayer { alpha = ink() }, verticalAlignment = Alignment.CenterVertically) {
                         GlyphIcon(Glyph.Alarm, 18.dp, Apricot)
                         Spacer(Modifier.width(6.dp))
-                        BasicText(alarm, Modifier.widthIn(max = width * .45f), style = type.copy(color = Apricot), autoSize = fitLine(12, 16), maxLines = 1)
+                        BasicText(alarm, Modifier.widthIn(max = width * .45f).alarmLabel(alarm), style = type.copy(color = Apricot), autoSize = fitLine(12, 16), maxLines = 1)
                     }
                 }
                 wake()
@@ -105,4 +109,10 @@ internal fun DayClock(
             }
         }
     }
+}
+
+@Composable
+internal fun Modifier.alarmLabel(time: String): Modifier {
+    val label = stringResource(R.string.alarm_at, time)
+    return clearAndSetSemantics { contentDescription = label }
 }

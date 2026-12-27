@@ -196,7 +196,7 @@ private fun Buttons(since: () -> Double, glow: Float, gap: Dp, onAnswer: () -> U
 @Composable
 private fun RoundButton(label: String, onClick: () -> Unit, circle: @Composable () -> Unit) {
     Column(
-        Modifier.pressable(label, onClick),
+        Modifier.pressable(label, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         circle()

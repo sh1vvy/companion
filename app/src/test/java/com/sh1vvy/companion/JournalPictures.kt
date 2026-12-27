@@ -1,6 +1,15 @@
 package com.sh1vvy.companion
 
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.node.RootForTest
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
 import com.android.resources.Density
@@ -23,12 +32,13 @@ import com.sh1vvy.companion.standby.CARD_NIGHT_INK
 import com.sh1vvy.companion.standby.CallStrip
 import com.sh1vvy.companion.standby.StandbyLayout
 import com.sh1vvy.companion.standby.lightAngleAt
-import org.junit.Rule
-import org.junit.Test
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
 
 /** The journal at the OnePlus 7's size, upright and docked: `./gradlew :app:recordPaparazziDebug`. Made-up entries. */
 class JournalPictures {
@@ -106,15 +116,30 @@ class JournalPictures {
         )
     }
 
-    @Test fun write() = paparazzi.snapshot("write") {
-        JournalWrite(day, "", "", evening = false, onTitle = {}, onBody = {}, onSave = {}, onCancel = {})
-    }
+    @Test fun write() = checkSave("write", "", "", disabled = true)
 
-    @Test fun writeFilled() = paparazzi.snapshot("writeFilled") {
-        JournalWrite(
-            day, "Form kept losing what I typed", "Third time this week. Saving a copy first now.",
-            evening = false, onTitle = {}, onBody = {}, onSave = {}, onCancel = {},
-        )
+    @Test fun writeFilled() = checkSave(
+        "writeFilled", "Form kept losing what I typed", "Third time this week. Saving a copy first now.",
+        disabled = false,
+    )
+
+    private fun checkSave(name: String, title: String, body: String, disabled: Boolean) {
+        var saveDisabled: Boolean? = null
+        paparazzi.snapshot(name) {
+            val owner = (LocalView.current as RootForTest).semanticsOwner
+            val save = stringResource(R.string.journal_save)
+            JournalWrite(
+                day, title, body, evening = false, onTitle = {}, onBody = {}, onSave = {}, onCancel = {},
+                modifier = Modifier.onGloballyPositioned {
+                    val button = owner.getAllSemanticsNodes(mergingEnabled = true).single {
+                        it.config.getOrNull(SemanticsProperties.Role) == Role.Button &&
+                            it.config.getOrNull(SemanticsProperties.Text)?.any { text -> text.text == save } == true
+                    }
+                    saveDisabled = SemanticsProperties.Disabled in button.config
+                },
+            )
+        }
+        assertEquals(disabled, saveDisabled)
     }
 
     @Test fun writeEvening() = paparazzi.snapshot("writeEvening") {

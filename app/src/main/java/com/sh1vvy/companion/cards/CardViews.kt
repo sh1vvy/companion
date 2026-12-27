@@ -1,5 +1,7 @@
 package com.sh1vvy.companion.cards
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,14 +27,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -49,12 +49,14 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.progressBarRangeInfo
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -112,10 +114,10 @@ fun CardView(
                     is MovieCard -> card.cinema ?: stringResource(card.kind.label)
                     else -> stringResource(card.kind.label)
                 },
-                Modifier.weight(1f), style = type.label, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                Modifier.weight(1f).semantics { heading() }, style = type.label, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             Box(
-                Modifier.size(48.dp).pressable(stringResource(R.string.card_close), onClose),
+                Modifier.size(48.dp).pressable(stringResource(R.string.card_close), onClick = onClose),
                 contentAlignment = Alignment.Center,
             ) { GlyphIcon(Glyph.Close, unit * 4.4f, Quiet) }
         }
@@ -484,7 +486,10 @@ private fun DeliveryStepRow(
     unit: Dp,
     modifier: Modifier = Modifier,
 ) {
-    Row(modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+    val status = stringResource(if (step.done) R.string.done else R.string.delivery_pending)
+    Row(modifier.fillMaxWidth().height(IntrinsicSize.Min).semantics(mergeDescendants = true) {
+        stateDescription = status
+    }) {
         Canvas(Modifier.width(unit * 4.2f).fillMaxHeight()) {
             val cx = size.width * 0.4f
             val cy = (unit * 3f).toPx().coerceAtMost(size.height * 0.5f)
@@ -825,7 +830,7 @@ private fun Pill(text: String, type: Type, unit: Dp, modifier: Modifier = Modifi
     Box(
         modifier.heightIn(min = 48.dp)
             .background(PillFill, RoundedCornerShape(50))
-            .pressable(null, onClick)
+            .pressable(null, onClick = onClick)
             .padding(horizontal = unit * 5, vertical = unit * 3.5f),
         contentAlignment = Alignment.Center,
     ) { BasicText(text, style = type.body.copy(color = PillInk, textAlign = TextAlign.Center), maxLines = 1) }
@@ -891,14 +896,14 @@ private fun Transport(kind: Transport, size: Dp, color: Color) {
 
 /** A quiet press: it sinks a little under the finger, with no ripple lighting up the black. */
 @Composable
-internal fun Modifier.pressable(label: String?, onClick: () -> Unit): Modifier {
+internal fun Modifier.pressable(label: String?, enabled: Boolean = true, onClick: () -> Unit): Modifier {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     // Sinks and settles on a soft spring rather than snapping, so a quick tap still reads as a press.
     val sink = animateFloatAsState(if (pressed) 0.94f else 1f, spring(dampingRatio = 0.72f, stiffness = 700f), label = "press")
     return this
         .graphicsLayer { val s = sink.value; scaleX = s; scaleY = s }
-        .clickable(source, indication = null, role = Role.Button, onClick = onClick)
+        .clickable(source, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
         .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier)
 }
 

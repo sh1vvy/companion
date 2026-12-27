@@ -81,8 +81,8 @@ fun JournalWrite(
                     BasicText(stringResource(R.string.card_journal), style = Kicker)
                     BasicText(cardDate(day, locale), Modifier.padding(top = 2.dp), style = Title)
                 }
-                Button(stringResource(R.string.cancel), filled = false, onCancel)
-                Button(stringResource(R.string.journal_save), filled = ready) { if (ready) onSave() }
+                Button(stringResource(R.string.cancel), filled = false, onClick = onCancel)
+                Button(stringResource(R.string.journal_save), filled = ready, enabled = ready) { if (ready) onSave() }
             }
             Spacer(Modifier.height(26.dp))
             Field(
@@ -128,12 +128,12 @@ private fun Field(
 }
 
 @Composable
-private fun Button(text: String, filled: Boolean, onClick: () -> Unit) {
+private fun Button(text: String, filled: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
     Box(
         Modifier.heightIn(min = 48.dp)
             .background(if (filled) Chosen else Color.Black, RoundedCornerShape(50))
             .border(1.dp, if (filled) Chosen else Border, RoundedCornerShape(50))
-            .pressable(null, onClick).padding(horizontal = 20.dp, vertical = 11.dp),
+            .pressable(null, enabled, onClick).padding(horizontal = 20.dp, vertical = 11.dp),
         contentAlignment = Alignment.Center,
     ) { BasicText(text, style = Small.copy(fontSize = 15.sp, color = if (filled) ChosenInk else Light)) }
 }
