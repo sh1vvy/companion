@@ -2,7 +2,6 @@ package com.sh1vvy.companion
 
 import com.sh1vvy.companion.cards.CardPrefs
 import com.sh1vvy.companion.cards.City
-import com.sh1vvy.companion.cards.HOME
 import com.sh1vvy.companion.standby.Approach
 import com.sh1vvy.companion.standby.digitShift
 import com.sh1vvy.companion.standby.displayInk
@@ -14,7 +13,7 @@ class DisplayCareTest {
         val p = CardPrefs()
         assertFalse(p.motion || p.proximity)
         assertTrue(p.roomLight && p.shiftClock && p.idleDim && p.microDim)
-        assertEquals(City.Contai, HOME)
+        assertEquals(City.Contai, CardPrefs().weatherCity)
     }
 
     @Test fun proximityRequiresAnApproachEvenOnBinarySensors() {

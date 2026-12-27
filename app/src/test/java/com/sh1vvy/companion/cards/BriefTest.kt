@@ -47,8 +47,8 @@ class BriefTest {
     }
 
     @Test fun datedForecast() {
-        assertEquals(City.Contai, HOME)
-        val data = parseWeather(HOME, """{"current":{"temperature_2m":19,"weather_code":0},
+        assertEquals(City.Contai, CardPrefs().weatherCity)
+        val data = parseWeather(City.Contai, """{"current":{"temperature_2m":19,"weather_code":0},
             "daily":{"time":["2026-12-27","2026-12-28"],"temperature_2m_max":[null,26.9]}}""")
         assertEquals(mapOf(day to 27), data.highs)
     }

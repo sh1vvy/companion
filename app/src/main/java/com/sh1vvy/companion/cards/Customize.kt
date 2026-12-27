@@ -13,8 +13,10 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -286,6 +288,7 @@ private val Small = TextStyle(color = Low, fontFamily = InstrumentSans, fontSize
 private val Note = TextStyle(color = Low, fontFamily = InstrumentSans, fontSize = 15.sp, lineHeight = 22.sp)
 // Outlines a choice clearly enough to find at a glance, without glowing on the black.
 private val Border = Color(0xFF5E5245)
+private val Rule = Color(0xFF332A22)
 private val Track = Color(0xFF2A241F)
 private val Knob = Color(0xFF8A7D6F)
 private val Chosen = Color(0xFFEDBF88)
