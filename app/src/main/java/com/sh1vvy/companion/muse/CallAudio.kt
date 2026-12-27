@@ -66,13 +66,24 @@ class CallAudio(private val context: Context, private val onSpeaking: (Boolean) 
         try {
             // A wake passes its running recorder directly to the call. Keep up to ten seconds
             // of post-detection speech while connecting, then go back to the usual small queue.
-            if (listening != null) captureLimit = RATE * 2 * 10 / FRAME_BYTES
+            if (listening != null) synchronized(guard) {
+                // WakeInput has transferred ownership, even if hang-up won the race.
+                if (closed) { listening.release(); return true }
+                record = listening
+                captureLimit = RATE * 2 * 10 / FRAME_BYTES
+            }
             // Before the microphone opens: the echo canceller only gets the speaker's signal as its
             // reference on the communication route, and some phones pick their input processing then.
             val held = Route.take(context)
             synchronized(guard) { if (closed) { held?.restore(); return true } else route = held }
             val mic = listening ?: openMicrophone() ?: return false
-            synchronized(guard) { if (closed) { mic.release(); return true } else record = mic }
+            synchronized(guard) {
+                if (closed) {
+                    if (listening == null) mic.release()
+                    return true
+                }
+                record = mic
+            }
             val out = openSpeaker()
             synchronized(guard) { if (closed) { out.release(); return true } else track = out }
             // Also attach to an already running wake recorder. Some ROMs advertise an
@@ -162,14 +173,17 @@ class CallAudio(private val context: Context, private val onSpeaking: (Boolean) 
         // Stopping them makes a blocked read or write return; each thread then lets its own device go.
         runCatching { mic?.stop() }
         runCatching { out?.pause(); out?.flush() }
-        if (!threads) { mic?.release(); out?.release() }
-        request?.let { context.getSystemService(AudioManager::class.java)?.abandonAudioFocusRequest(it) }
+        if (!threads) {
+            runCatching { mic?.release() }
+            runCatching { out?.release() }
+        }
+        runCatching { request?.let { context.getSystemService(AudioManager::class.java)?.abandonAudioFocusRequest(it) } }
         held?.restore()
     }
 
     private fun listen(mic: AudioRecord) {
-        Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
         try {
+            runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO) }
             while (isOpen()) {
                 val frame = ByteArray(FRAME_BYTES)
                 var filled = 0
@@ -194,20 +208,22 @@ class CallAudio(private val context: Context, private val onSpeaking: (Boolean) 
                 }
                 tap?.let { runCatching { it(if (speaking) SILENT_FRAME else frame) } }
             }
+        } catch (e: RuntimeException) {
+            if (isOpen()) Log.w(TAG, "call audio stopped (${e.javaClass.simpleName})")
         } finally {
             close()
-            mic.release()
+            runCatching { mic.release() }
         }
     }
 
     private fun speak(out: AudioTrack) {
-        Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
         val silence = ByteArray(FRAME_BYTES / 4)
         var quietBytes = 0
-        val volume = Volume(context)
         var writes = 0
         var gain = 1f
         try {
+            val volume = Volume(context)
+            runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO) }
             while (isOpen()) {
                 // Turning the phone up makes the bleed louder too; the detector scales its estimate.
                 if (writes++ % 25 == 0) gain = volume.gain()
@@ -240,9 +256,11 @@ class CallAudio(private val context: Context, private val onSpeaking: (Boolean) 
                 if (now) level = loudness(loud)
                 if (out.write(sound, 0, sound.size) < 0) return
             }
+        } catch (e: RuntimeException) {
+            if (isOpen()) Log.w(TAG, "call audio stopped (${e.javaClass.simpleName})")
         } finally {
             close()
-            out.release()
+            runCatching { out.release() }
         }
     }
 

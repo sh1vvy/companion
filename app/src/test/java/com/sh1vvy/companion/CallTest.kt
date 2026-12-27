@@ -39,6 +39,7 @@ class CallTest {
     }
 
     @Test fun `a goodbye says nothing and a failure says which`() {
+        assertEquals(Call.Failed(Call.Why.Unreachable), callEnd("unpaired", wasReady = false))
         assertEquals(Call.None, callEnd("ended", wasReady = true))
         assertEquals(Call.Failed(Call.Why.Refused), callEnd("refused", wasReady = false))
         assertEquals(Call.Failed(Call.Why.Audio), callEnd("audio", wasReady = false))

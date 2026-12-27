@@ -11,13 +11,15 @@ class CardsTest {
                 parseWeather(city, """{"current":{"temperature_2m":19.3,"weather_code":61}}"""))
         }
         assertTrue(runCatching { parseWeather(City.Contai, "{}") }.isFailure)
+        val invalid = """{"current":{"temperature_2m":"NaN","weather_code":0}}"""
+        assertTrue(runCatching { parseWeather(City.Contai, invalid) }.isFailure)
     }
 
     @Test fun remindersIncludeOverdueAndStopAtLocalMidnight() {
         val now = ZonedDateTime.parse("2026-12-27T23:59:59+05:30")
         val time = now.toInstant().toEpochMilli()
         val rows = setOf("${time + 1000}|later", "$time|a|b", "${time - 86400000}|pending", "bad")
-        assertEquals(listOf("pending", "a|b"), todayReminders(rows, now).map { it.text })
+        assertEquals(listOf("pending", "a|b"), todayReminders(rows + setOf("$time", "$time| ", "$time|" + "a".repeat(161)), now).map { it.text })
     }
 
     @Test fun replacementAndClear() {

@@ -104,8 +104,10 @@ def _quiet_logs():
     for handler in root.handlers:
         if not isinstance(handler.formatter, _ClassNamesOnly):
             handler.setFormatter(_ClassNamesOnly("%(name)s: %(message)s"))
-    # The library's debug log includes the Authorization header. Standby's link too, not just a call's.
-    logging.getLogger("websockets").setLevel(logging.WARNING)
+    # SDK connection errors can interpolate remote close reasons and exception text, and the
+    # websockets debug log includes the Authorization header. Silence both, standby link included.
+    for name in ("musegadget", "websockets"):
+        logging.getLogger(name).setLevel(logging.CRITICAL + 1)
 
 
 class _BleServer:
@@ -224,6 +226,30 @@ def connect(files_dir, display_name, events):
     from musegadget.service import Service
 
     class Companion(Service):
+        # Wake just the current SDK retry delay. A network callback during a
+        # healthy session must neither disconnect it nor skip a future delay.
+        waiting = None
+
+        async def _sleep(self, seconds):
+            if self._stop.is_set():
+                return
+            self.waiting = asyncio.Event()
+            try:
+                async with asyncio.timeout(seconds):
+                    await self.waiting.wait()
+            except TimeoutError:
+                pass
+            finally:
+                self.waiting = None
+
+        def network_available(self):
+            if self.waiting is not None:
+                self.waiting.set()
+
+        def stop(self):
+            super().stop()
+            self.network_available()
+
         async def serve(self, session, vm, stop):
             async def announce():
                 await session.registered.wait()
@@ -272,11 +298,27 @@ def connect(files_dir, display_name, events):
             _connection = None
 
 
+def _post(loop, callback):
+    # asyncio.run closes the loop just before the worker clears its handle.
+    try:
+        loop.call_soon_threadsafe(callback)
+    except RuntimeError:
+        if not loop.is_closed():
+            raise
+
+
+def network_available():
+    with _guard:
+        if _connection is not None:
+            loop, service = _connection
+            _post(loop, service.network_available)
+
+
 def disconnect():
     with _guard:
         if _connection is not None:
             loop, service = _connection
-            loop.call_soon_threadsafe(service.stop)
+            _post(loop, service.stop)
 
 
 class _AudioStopped(OSError):
@@ -381,9 +423,10 @@ async def _talk(audio, events, wake=False):
     from musegadget.voice_call import TRANSPORT_READY_TIMEOUT_S, VoiceCall
 
     def check_wanted():
-        # Python 3.11's wait_for can swallow the cancel that hang_up sends.
+        # A device can die before the first frame. Kotlin separately ignores
+        # results from calls already hung up or interrupted by audio focus.
         if not audio.isOpen():
-            raise asyncio.CancelledError
+            raise _AudioStopped
 
     state, pairing = config.pairing_state()
     if state not in (config.VALID, config.INVALID):   # as the SDK's own voice-call decides it
@@ -489,4 +532,4 @@ def hang_up(number):
     with _guard:
         if _call is not None and _call[0] == number:
             _, loop, task = _call
-            loop.call_soon_threadsafe(task.cancel)
+            _post(loop, task.cancel)

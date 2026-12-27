@@ -57,6 +57,38 @@ class LinkTest(unittest.TestCase):
         thread.start()
         return thread, result
 
+    def test_network_return_and_shutdown_wake_sdk_retry_only(self):
+        from musegadget.service import Service
+
+        completed = []
+
+        async def run(service):
+            companion_link.network_available()
+            await asyncio.sleep(0)
+            for signal in (companion_link.network_available, companion_link.disconnect):
+                wait = asyncio.create_task(service._sleep(60))
+                await asyncio.sleep(0)
+                self.assertFalse(wait.done())
+                signal()
+                await asyncio.wait_for(wait, 1)
+                completed.append(service._stop.is_set())
+            await asyncio.wait_for(service._sleep(60), 1)
+
+        with tempfile.TemporaryDirectory() as home, mock.patch.object(Service, "run", run), \
+                mock.patch.object(identity, "load_or_create"), mock.patch.object(config, "sdk_token", return_value=None):
+            self.assertEqual(companion_link.connect(home, "Companion", mock.Mock()), "stopped")
+        self.assertEqual(completed, [False, True])
+        self.assertIsNone(companion_link._connection)
+
+    def test_late_signals_after_loop_shutdown(self):
+        loop = asyncio.new_event_loop()
+        loop.close()
+        with mock.patch.object(companion_link, "_connection", (loop, mock.Mock())), \
+                mock.patch.object(companion_link, "_call", (7, loop, mock.Mock())):
+            companion_link.disconnect()
+            companion_link.network_available()
+            companion_link.hang_up(7)
+
     def test_answers_the_muse_app_then_cancels(self):
         radio, events = FakeRadio(), Events()
         with tempfile.TemporaryDirectory() as home:
@@ -608,6 +640,17 @@ class TalkTest(unittest.TestCase):
         self.talk(muse, during=during)
         self.assertEqual(muse.ended, 1)
 
+    def test_audio_failure_while_connecting(self):
+        audio = FakeAudio()
+
+        class LostAudio(FakeMuse):
+            async def wait_transport_ready(self, timeout):
+                audio.open = False
+
+        muse = LostAudio()
+        self.assertEqual(self.talk(muse, audio)[0], "audio")
+        self.assertEqual(muse.ended, 0)
+
     def test_a_dead_microphone_ends_the_call(self):
         muse = FakeMuse(stays=True)
         end, _, _ = self.talk(muse, during=lambda audio: setattr(audio, "open", False))
@@ -634,6 +677,18 @@ class TalkTest(unittest.TestCase):
         with mock.patch.object(companion_link, "QUIET_S", 0.4):
             self.talk(muse, Talking(), during=during)
         self.assertEqual(muse.ended, 1)
+
+    def test_link_lost_during_voice_stream(self):
+        async def dropped(stream):
+            yield stream.line({"type": "hatch.voice.session", "call_id": stream.muse.call_id, "session_id": "s"})
+            await asyncio.sleep(0.05)
+            raise ConnectionError
+
+        with mock.patch.object(FakeStream, "__aiter__", dropped):
+            end, seen, _ = self.talk(FakeMuse())
+        self.assertIn("ready", seen)
+        self.assertEqual(end, "failed")
+        self.assertIsNone(companion_link._call)
 
     def test_says_when_muse_refuses(self):
         self.assertEqual(self.talk(FakeMuse(status=403))[0], "refused")

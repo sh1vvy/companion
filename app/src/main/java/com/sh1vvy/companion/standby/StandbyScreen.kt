@@ -196,7 +196,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
     // The evening question, if chosen: the journal comes forward once, at 10 pm, only onto a quiet standby.
     val asked = remember { context.getSharedPreferences(EVENING_FILE, Context.MODE_PRIVATE) }
     LaunchedEffect(moment.now.toLocalTime().hour, moment.now.toLocalTime().minute, prefs.eveningPrompt, engaged) {
-        val askedOn = asked.getString(EVENING_ASKED, null)?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
+        val askedOn = (asked.all[EVENING_ASKED] as? String)?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
         if (!eveningPromptDue(moment.now, prefs, askedOn, engaged) || deck.showing != null || deck.customizing || deck.writing) return@LaunchedEffect
         val page = places.firstOrNull { it.id == JOURNAL_CARD } ?: return@LaunchedEffect
         asked.edit().putString(EVENING_ASKED, moment.now.toLocalDate().toString()).apply()

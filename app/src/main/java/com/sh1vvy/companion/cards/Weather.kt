@@ -26,7 +26,9 @@ internal fun parseWeather(city: City, body: String): Weather {
             if (high.isFinite()) put(date, high.roundToInt())
         }
     }
-    return Weather(city, current.getDouble("temperature_2m"), current.getInt("weather_code"), highs)
+    val temperature = current.getDouble("temperature_2m")
+    require(temperature.isFinite())
+    return Weather(city, temperature, current.getInt("weather_code"), highs)
 }
 
 private val cache = mutableMapOf<City, Pair<Long, Weather?>>()

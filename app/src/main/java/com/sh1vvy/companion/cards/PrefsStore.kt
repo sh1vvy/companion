@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.asStateFlow
 /** Keeps [CardPrefs] on the phone. Only choices live here, never card contents. */
 class PrefsStore(context: Context) {
     private val file = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
-    private val _prefs = MutableStateFlow(read())
+    private val _prefs = MutableStateFlow(decode(file.all.orEmpty()))
     val prefs: StateFlow<CardPrefs> = _prefs.asStateFlow()
 
     fun update(change: (CardPrefs) -> CardPrefs) {
@@ -38,38 +38,6 @@ class PrefsStore(context: Context) {
             .apply()
     }
 
-    private fun read(): CardPrefs {
-        val defaults = CardPrefs()
-        val shown = resolveShown(
-            hidden = if (file.contains(HIDDEN)) file.getStringSet(HIDDEN, emptySet()).orEmpty() else null,
-            legacyShown = file.getStringSet(SHOWN, null),
-        )
-        val city = file.getString(CITY, null)
-        return CardPrefs(
-            roomLight = file.getBoolean("roomLight", defaults.roomLight),
-            proximity = file.getBoolean("proximity", defaults.proximity),
-            motion = file.getBoolean("motion", defaults.motion),
-            shiftClock = file.getBoolean("shiftClock", defaults.shiftClock),
-            microDim = file.getBoolean("microDim", defaults.microDim),
-            idleDim = file.getBoolean("idleDim", defaults.idleDim),
-            weatherCity = City.entries.firstOrNull { it.name == city } ?: defaults.weatherCity,
-            shown = shown,
-            clock24 = when (file.getInt(CLOCK, 0)) { 24 -> true; 12 -> false; else -> null },
-            liveMusic = file.getBoolean(MUSIC, false),
-            windDown = file.getBoolean("windDown", defaults.windDown),
-            privateBriefs = file.getBoolean("privateBriefs", false),
-            bedtime = CardPrefs.Bedtimes.find { it.toSecondOfDay() == file.getInt("bedtime", -1) } ?: defaults.bedtime,
-            showAlarm = file.getBoolean(ALARM, defaults.showAlarm),
-            recedeAfterS = file.getInt(RECEDE, defaults.recedeAfterS).takeIf { it in CardPrefs.RecedeChoices }
-                ?: defaults.recedeAfterS,
-            ringAlert = file.getString(RING, null)?.let { name -> RingAlert.entries.firstOrNull { it.name == name } }
-                ?: defaults.ringAlert,
-            ringAway = file.getBoolean(RING_AWAY, defaults.ringAway),
-            eveningPrompt = file.getBoolean(EVENING, defaults.eveningPrompt),
-            museJournal = file.getBoolean(MUSE_JOURNAL, defaults.museJournal),
-        )
-    }
-
     companion object {
         private const val FILE = "cards"
         private const val RING_AWAY = "ring_away"
@@ -90,6 +58,43 @@ class PrefsStore(context: Context) {
         private const val RING = "ring"
         private const val EVENING = "evening_prompt"
         private const val MUSE_JOURNAL = "muse_journal"
+
+        internal fun decode(values: Map<String, *>): CardPrefs {
+            val defaults = CardPrefs()
+            // A typed SharedPreferences getter throws if an older or damaged entry has another type.
+            fun names(key: String): Set<String>? {
+                val stored = values[key] as? Set<*> ?: return null
+                return stored.mapTo(HashSet()) { it as? String ?: return null }
+            }
+            val shown = resolveShown(
+                hidden = names(HIDDEN),
+                legacyShown = names(SHOWN),
+            )
+            val city = values[CITY]
+            return CardPrefs(
+                roomLight = values["roomLight"] as? Boolean ?: defaults.roomLight,
+                proximity = values["proximity"] as? Boolean ?: defaults.proximity,
+                motion = values["motion"] as? Boolean ?: defaults.motion,
+                shiftClock = values["shiftClock"] as? Boolean ?: defaults.shiftClock,
+                microDim = values["microDim"] as? Boolean ?: defaults.microDim,
+                idleDim = values["idleDim"] as? Boolean ?: defaults.idleDim,
+                weatherCity = City.entries.firstOrNull { it.name == city } ?: defaults.weatherCity,
+                shown = shown,
+                clock24 = when (values[CLOCK]) { 24 -> true; 12 -> false; else -> null },
+                liveMusic = values[MUSIC] as? Boolean ?: false,
+                windDown = values["windDown"] as? Boolean ?: defaults.windDown,
+                privateBriefs = values["privateBriefs"] as? Boolean ?: false,
+                bedtime = CardPrefs.Bedtimes.find { it.toSecondOfDay() == values["bedtime"] } ?: defaults.bedtime,
+                showAlarm = values[ALARM] as? Boolean ?: defaults.showAlarm,
+                recedeAfterS = (values[RECEDE] as? Int)?.takeIf { it in CardPrefs.RecedeChoices }
+                    ?: defaults.recedeAfterS,
+                ringAlert = RingAlert.entries.firstOrNull { it.name == values[RING] }
+                    ?: defaults.ringAlert,
+                ringAway = values[RING_AWAY] as? Boolean ?: defaults.ringAway,
+                eveningPrompt = values[EVENING] as? Boolean ?: defaults.eveningPrompt,
+                museJournal = values[MUSE_JOURNAL] as? Boolean ?: defaults.museJournal,
+            )
+        }
     }
 }
 

@@ -298,7 +298,7 @@ private val ChosenInk = Color(0xFF1A120A)
 private fun UpdateCard() {
     val context = LocalContext.current
     val settings = remember { context.getSharedPreferences("updates", 0) }
-    var enabled by remember { mutableStateOf(settings.getBoolean("github", false)) }
+    var enabled by remember { mutableStateOf(settings.all.orEmpty()["github"] == true) }
     Spacer(Modifier.padding(vertical = 18.dp).fillMaxWidth().height(1.dp).background(Rule))
     BasicText("Companion ${BuildConfig.VERSION_NAME} · Build ${BuildConfig.VERSION_CODE}", style = Body)
     Switch("Check GitHub for updates", enabled) {
