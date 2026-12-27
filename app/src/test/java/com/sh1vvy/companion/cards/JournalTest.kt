@@ -115,5 +115,43 @@ class JournalTest {
         assertEquals(LocalTime.of(22, 0), EVENING_FROM)
         assertTrue(inEvening(ZonedDateTime.of(LocalDate.of(2026, 12, 27), LocalTime.of(22, 15), zone)))
         assertFalse(inEvening(ZonedDateTime.of(LocalDate.of(2026, 12, 27), LocalTime.of(5, 0), zone)))
+        assertFalse(inEvening(ZonedDateTime.of(LocalDate.of(2026, 12, 27), LocalTime.of(21, 59, 59), zone)))
+        assertTrue(inEvening(ZonedDateTime.of(LocalDate.of(2026, 12, 27), LocalTime.of(22, 0, 0), zone)))
+        assertTrue(inEvening(ZonedDateTime.of(LocalDate.of(2026, 12, 27), LocalTime.of(22, 29, 59), zone)))
+        assertFalse(inEvening(ZonedDateTime.of(LocalDate.of(2026, 12, 27), LocalTime.of(22, 30, 0), zone)))
+    }
+
+    @Test fun sanitizationControlCharsJsonNullsAndStorageEdgeCases() {
+        // Control chars in title rejected; newline/tab in title collapse to spaces; trimmed to limit passes.
+        assertNull(journalEntry("bad\u0000title", null, now.toInstant()))
+        assertNull(journalEntry("bad\u001btitle", null, now.toInstant()))
+        assertEquals("two lines", journalEntry("two\nlines", null, now.toInstant())?.title)
+        assertNotNull(journalEntry("  ${"a".repeat(JOURNAL_TITLE_CHARS)}  ", null, now.toInstant()))
+        // Body rejects \r (ISO control) while preserving double newlines and collapsing 3+ newlines / tabs.
+        assertNull(journalEntry("ok", "line1\r\nline2", now.toInstant()))
+        assertEquals("a b\n\nc", journalEntry("ok", "a\t\tb\n\n\nc", now.toInstant())?.body)
+
+        // entriesOf ignores blank lines, empty body, missing required fields, and sorts chronologically.
+        val e1 = JournalEntry(at(8, 0).toInstant(), "First")
+        val e2 = JournalEntry(at(12, 0).toInstant(), "Second", "Detail")
+        val mixed = "\n   \n${e2.line()}\n{\"at\":1}\n{\"title\":\"no-at\"}\n{\"at\":${e1.at.toEpochMilli()},\"title\":\"First\",\"body\":\"\"}\n"
+        assertEquals(listOf(e1, e2), entriesOf(mixed))
+
+        // museEntry ignores unknown extra keys and handles explicit JSON null body cleanly.
+        val extra = museEntry("""{"title":"Walked","body":null,"delete":true,"id":7}""", allowed = true, now)
+        assertEquals(JournalEntry(now.toInstant(), "Walked", null, byMuse = true), extra)
+
+        // JournalBook buckets by local zone date across UTC midnight and handles unwritable directory safely.
+        val utcEvening = ZonedDateTime.parse("2026-12-27T19:00:00Z").toInstant() // 2026-12-28 00:30 IST
+        val zonedBook = JournalBook(folder.root.resolve("zoned"))
+        val entry = JournalEntry(utcEvening, "Midnight IST")
+        assertTrue(zonedBook.add(entry, zone))
+        assertEquals(emptyList<JournalEntry>(), zonedBook.day(LocalDate.of(2026, 12, 27)))
+        assertEquals(listOf(entry), zonedBook.day(LocalDate.of(2026, 12, 28)))
+
+        val blocked = folder.newFile("not-a-dir")
+        val unwritable = JournalBook(blocked)
+        assertFalse(unwritable.add(entry, zone))
+        assertEquals(emptyList<JournalEntry>(), unwritable.day(LocalDate.of(2026, 12, 28)))
     }
 }

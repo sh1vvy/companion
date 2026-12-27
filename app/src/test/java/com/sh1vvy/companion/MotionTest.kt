@@ -23,6 +23,10 @@ class MotionTest {
         }
         assertNull(callFeedback(failed, Call.None))
         assertNull(callFeedback(failed, failed))
+        assertEquals(HapticFeedbackType.Reject, callFeedback(failed, Call.Failed(Call.Why.Audio)))
+        assertEquals(HapticFeedbackType.GestureEnd, callFeedback(Call.Starting, Call.None))
+        assertNull(callFeedback(Call.Ringing(10L), Call.None))
+        assertEquals(HapticFeedbackType.Confirm, callFeedback(Call.Ringing(10L), Call.On.Listening))
     }
 
     @Test fun dispatchTimeComesOutOfTheRestBudget() {

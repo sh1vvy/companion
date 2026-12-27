@@ -67,4 +67,18 @@ class IncomingCallTest {
         assertTrue(day.lift < pose(0.5, 0f).lift)
         assertTrue(day.lift > pose(0.0, 1f).lift)
     }
+
+    @Test fun deadlineOverridesFailureAndDeclineWhileEarlyMissedAndAnswerFailureResolveCleanly() {
+        val why = Call.Why.NoMicrophone
+        // At or past deadline, Missed always wins even over Declined, Cancelled, or a failure reason.
+        assertSame(Call.Missed, ring.resolve(ring, Reply.Declined, ring.until))
+        assertSame(Call.Missed, ring.resolve(ring, Reply.Cancelled, ring.until))
+        assertSame(Call.Missed, ring.resolve(ring, Reply.Answered, ring.until, why))
+        // Before deadline: Reply.Missed still misses, and Answered with failure fails with that reason.
+        assertSame(Call.Missed, ring.resolve(ring, Reply.Missed, 100))
+        assertEquals(Call.Failed(why), ring.resolve(ring, Reply.Answered, 100, why))
+        // Ringing on face takes priority over paired/inCall flags.
+        assertSame(Tap.Talk, tapMeans(inCall = false, paired = false, onFace = true, night = true, wasAwake = false, again = false, ringing = true))
+        assertSame(Tap.Talk, tapMeans(inCall = true, paired = true, onFace = true, night = false, wasAwake = true, again = false, ringing = true))
+    }
 }

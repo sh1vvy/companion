@@ -61,4 +61,38 @@ class DisplayCareTest {
         assertEquals(0.93f, displayInk(1_800_000, false, true))
         assertEquals(1f, displayInk(1_800_000, false, false))
     }
+
+    @Test fun invalidSensorReadingsAndExactBoundaries() {
+        val gate = Approach()
+        // Establish far state first (cm == minOf(range, 5f) is NOT near -> far).
+        assertFalse(gate.proximity(5f, 10f, 0))
+        // Non-finite, negative cm, or non-positive range are ignored without clearing far state.
+        assertFalse(gate.proximity(-1f, 10f, 1))
+        assertFalse(gate.proximity(Float.POSITIVE_INFINITY, 10f, 2))
+        assertFalse(gate.proximity(1f, 0f, 3))
+        assertFalse(gate.proximity(1f, -5f, 4))
+        assertFalse(gate.proximity(1f, Float.NaN, 5))
+        // Now a valid near reading triggers immediately.
+        assertTrue(gate.proximity(4.9f, 10f, 100))
+        // Cooldown lasts exactly 30_000 ms (readyAt = 30_100).
+        assertFalse(gate.proximity(5f, 10f, 30_000))
+        assertFalse(gate.proximity(1f, 10f, 30_099))
+        assertFalse(gate.proximity(5f, 10f, 30_099))
+        assertTrue(gate.proximity(1f, 10f, 30_100))
+
+        // Motion: gravity along X axis counts as still; NaN/Infinity ignored; < 2f does not trigger.
+        val motion = Approach()
+        assertFalse(motion.motion(Float.NaN, 0f, 9.81f, 0))
+        assertFalse(motion.motion(Float.POSITIVE_INFINITY, 0f, 0f, 1))
+        assertFalse(motion.motion(9.81f, 0f, 0f, 2))
+        assertFalse(motion.motion(11.7f, 0f, 0f, 3)) // change ~1.89 < 2f
+        assertTrue(motion.motion(12.0f, 0f, 0f, 4))  // change ~2.19 >= 2f
+
+        // displayInk exact dip end and simultaneous deep idle + micro-dim dip.
+        assertEquals(0.93f, displayInk(311_999, true, true), 1e-6f)
+        assertEquals(1f, displayInk(312_000, true, true), 1e-6f)
+        assertEquals(0.84f * 0.93f, displayInk(1_800_000, true, true), 1e-6f)
+        assertEquals(0.84f, displayInk(1_812_000, true, true), 1e-6f)
+        assertEquals(1f, displayInk(-100, true, true), 1e-6f)
+    }
 }

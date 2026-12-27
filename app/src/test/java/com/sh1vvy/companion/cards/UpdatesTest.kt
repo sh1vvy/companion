@@ -29,9 +29,22 @@ class UpdatesTest {
             release.replace("github.com", "example.org"),
             release.replace("v1.2.0", "../bad"),
             release.replace(digest, "abcd"),
-            release.replace("123", "999999999"),
+            release.replace(digest, digest.uppercase()),
+            release.replace("sha256:", "md5:"),
+            release.replace("123", "0"),
+            release.replace("123", (256L * 1024 * 1024 + 1).toString()),
+            release.replace("companion-12.apk", "companion-0.apk"),
             release.replace(asset, "$asset,$asset"),
             release.replace(asset, ""),
         )) assertThrows(RuntimeException::class.java) { parseRelease(invalid, 1) }
+    }
+
+    @Test fun acceptsExactMaxSizeAndIgnoresNonApkAssets() {
+        val maxBytes = 256L * 1024 * 1024
+        val notes = """{"name":"SHA256SUMS.txt","size":10,"digest":"sha256:$digest","browser_download_url":"https://example.org/notes"}"""
+        val withNotes = release.replace("123", maxBytes.toString()).replace("[$asset]", "[$notes,${asset.replace("123", maxBytes.toString())}]")
+        val update = requireNotNull(parseRelease(withNotes, 1))
+        assertEquals(maxBytes, update.bytes)
+        assertEquals(12, update.code)
     }
 }

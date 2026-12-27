@@ -4,6 +4,7 @@ import com.sh1vvy.companion.cards.AlarmCard
 import com.sh1vvy.companion.cards.CardAction
 import com.sh1vvy.companion.cards.CardKind
 import com.sh1vvy.companion.cards.CardPrefs
+import com.sh1vvy.companion.cards.DeckState
 import com.sh1vvy.companion.cards.MovieCard
 import com.sh1vvy.companion.cards.PHONE_ALARM
 import com.sh1vvy.companion.cards.PlaybackCard
@@ -15,6 +16,8 @@ import com.sh1vvy.companion.cards.WeatherCard
 import com.sh1vvy.companion.cards.applied
 import com.sh1vvy.companion.cards.arrivalShows
 import com.sh1vvy.companion.cards.bigTime
+import com.sh1vvy.companion.cards.cardDate
+import com.sh1vvy.companion.cards.dayWord
 import com.sh1vvy.companion.cards.deckOf
 import com.sh1vvy.companion.cards.minutesAndSeconds
 import com.sh1vvy.companion.cards.shortDate
@@ -150,5 +153,85 @@ class CardsTest {
         assertEquals("Today", shortDate(day, day, "Today", "Tomorrow", java.util.Locale.ENGLISH))
         assertEquals("Tomorrow", shortDate(day.plusDays(1), day, "Today", "Tomorrow", java.util.Locale.ENGLISH))
         assertEquals("Tue, 29 Dec", shortDate(day.plusDays(2), day, "Today", "Tomorrow", java.util.Locale.ENGLISH))
+    }
+
+    @Test fun `downward swipe on standby only opens Customize when allowed`() {
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job())
+        val deck = DeckState(scope)
+        deck.released(Swipe.Down, customize = false)
+        assertFalse(deck.customizing)
+        deck.released(Swipe.Down, customize = true)
+        assertTrue(deck.customizing)
+        // Writing state and draft lifecycle.
+        deck.write(evening = true)
+        deck.draftTitle = "Draft"
+        deck.draftBody = "Body"
+        deck.writingTimedOut()
+        assertFalse(deck.writing)
+        assertEquals("Draft", deck.draftTitle)
+        deck.stopWriting(clear = true)
+        assertEquals("", deck.draftTitle)
+        assertEquals("", deck.draftBody)
+    }
+
+    @Test fun `phone alarm, swipe, shelf, action and text boundaries`() {
+        // Exact 24h boundary included; 24h + 1s and exact now excluded.
+        assertEquals(1, withPhoneAlarm(emptyList(), now.plusHours(24), now).size)
+        assertTrue(withPhoneAlarm(emptyList(), now.plusHours(24).plusSeconds(1), now).isEmpty())
+        assertTrue(withPhoneAlarm(emptyList(), now, now).isEmpty())
+
+        // Exact swipe thresholds and diagonal tie.
+        assertEquals(Swipe.None, swipeMeans(0f, 40f, 100))
+        assertEquals(Swipe.Down, swipeMeans(0f, 40.1f, 100))
+        assertEquals(Swipe.None, swipeMeans(50f, 50f, 100))
+        assertEquals(Swipe.Back, swipeMeans(15.1f, 0f, 0))
+        assertEquals(Swipe.None, swipeMeans(54f, 0f, 500))
+        assertEquals(Swipe.Forward, swipeMeans(-54.1f, 0f, 500))
+
+        // Shelf restock order preservation and act on removed card.
+        val shelf = Shelf()
+        val actions = mutableListOf<CardAction>()
+        shelf.onAction = { _, a -> actions += a }
+        shelf.put(weather, quietly = true)
+        shelf.put(today, quietly = true)
+        shelf.put(reminder, quietly = true)
+        shelf.restock({ it.id == "w" || it.id == "r" }, listOf(song, weather.copy(nowC = 25)))
+        assertEquals(listOf("w", "t", "p"), shelf.cards.value.map { it.id })
+        assertEquals(25, (shelf.cards.value[0] as WeatherCard).nowC)
+        shelf.act(reminder, CardAction.Done)
+        assertEquals(listOf("w", "t", "p"), shelf.cards.value.map { it.id })
+        assertEquals(listOf<CardAction>(CardAction.Done), actions)
+        shelf.clear()
+        assertTrue(shelf.cards.value.isEmpty())
+
+        // Additional applied() transitions.
+        val doneReminder = reminder.copy(done = true)
+        assertSame(doneReminder, applied(doneReminder, CardAction.Later(10), 0))
+        val skippedAlarm = AlarmCard("a", now, canSkip = true, skipped = true)
+        assertFalse((applied(skippedAlarm, CardAction.Skip, 0) as AlarmCard).skipped)
+        val prev = applied(song, CardAction.Previous, 5_000L) as PlaybackCard
+        assertEquals(0, prev.positionS)
+        assertEquals(5_000L, prev.sinceMs)
+        assertEquals(0, (applied(song, CardAction.Seek(-5), 0) as PlaybackCard).positionS)
+        val resumed = applied(song.copy(playing = false), CardAction.PlayPause, 9_000L) as PlaybackCard
+        assertTrue(resumed.playing)
+        assertEquals(71, resumed.positionS)
+        assertEquals(9_000L, resumed.sinceMs)
+
+        // CardText midnight/noon, dayWord and cardDate.
+        assertEquals("12 am", spokenTime(LocalTime.MIDNIGHT, h24 = false))
+        assertEquals("12am", spokenTime(LocalTime.MIDNIGHT, h24 = false, tight = true))
+        assertEquals("00:00", spokenTime(LocalTime.MIDNIGHT, h24 = true))
+        assertEquals("12:30 pm", spokenTime(LocalTime.of(12, 30), h24 = false))
+        assertEquals("12:00" to "am", bigTime(LocalTime.MIDNIGHT, h24 = false))
+        assertEquals("12:00" to "pm", bigTime(LocalTime.NOON, h24 = false))
+        assertEquals("11:59" to "pm", bigTime(LocalTime.of(23, 59), h24 = false))
+        assertEquals("0:00", minutesAndSeconds(0))
+        assertEquals("60:00", minutesAndSeconds(3600))
+        val day = LocalDate.of(2026, 12, 27)
+        assertEquals("Today", dayWord(day, day, "Today", "Tomorrow", java.util.Locale.ENGLISH))
+        assertEquals("Tomorrow", dayWord(day.plusDays(1), day, "Today", "Tomorrow", java.util.Locale.ENGLISH))
+        assertEquals("Tuesday", dayWord(day.plusDays(2), day, "Today", "Tomorrow", java.util.Locale.ENGLISH))
+        assertEquals("Sunday, 27 Dec", cardDate(day, java.util.Locale.ENGLISH))
     }
 }

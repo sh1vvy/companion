@@ -1,13 +1,14 @@
 package com.sh1vvy.companion.cards
 
 import android.content.Context
+import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /** Keeps [CardPrefs] on the phone. Only choices live here, never card contents. */
-class PrefsStore(context: Context) {
-    private val file = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+class PrefsStore internal constructor(private val file: SharedPreferences) {
+    constructor(context: Context) : this(context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE))
     private val _prefs = MutableStateFlow(read())
     val prefs: StateFlow<CardPrefs> = _prefs.asStateFlow()
 

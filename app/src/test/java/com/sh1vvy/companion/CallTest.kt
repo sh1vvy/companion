@@ -40,10 +40,16 @@ class CallTest {
 
     @Test fun `a goodbye says nothing and a failure says which`() {
         assertEquals(Call.None, callEnd("ended", wasReady = true))
+        assertEquals(Call.None, callEnd("ended", wasReady = false))
+        assertEquals(Call.None, callEnd("unpaired", wasReady = true))
+        assertEquals(Call.None, callEnd("unpaired", wasReady = false))
         assertEquals(Call.Failed(Call.Why.Refused), callEnd("refused", wasReady = false))
+        assertEquals(Call.Failed(Call.Why.Refused), callEnd("refused", wasReady = true))
         assertEquals(Call.Failed(Call.Why.Audio), callEnd("audio", wasReady = false))
+        assertEquals(Call.Failed(Call.Why.Audio), callEnd("audio", wasReady = true))
         assertEquals(Call.Failed(Call.Why.Unreachable), callEnd("failed", wasReady = false))
         assertEquals(Call.Failed(Call.Why.Dropped), callEnd("failed", wasReady = true))
+        assertEquals(Call.Failed(Call.Why.Dropped), callEnd("unexpected", wasReady = true))
     }
 
     @Test fun `only a call in progress is active`() {
