@@ -48,7 +48,10 @@ class PrefsStore internal constructor(private val file: SharedPreferences) {
          * The choices as they are now, for code with no screen (the service, a ring arriving). Android shares one
          * copy of the file per process, so this sees a change the moment Customize makes it.
          */
-        fun now(context: Context): CardPrefs = PrefsStore(context).prefs.value
+        fun now(context: Context): CardPrefs =
+            now(context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE))
+
+        internal fun now(file: SharedPreferences): CardPrefs = decode(file.all.orEmpty())
 
         private const val SHOWN = "shown"
         private const val HIDDEN = "hidden"

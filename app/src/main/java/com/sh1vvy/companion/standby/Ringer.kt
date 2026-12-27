@@ -22,26 +22,41 @@ import kotlin.math.sin
  * buzz, both once every [RING_PERIOD_S] in step with the rings on screen. Follows the phone's ring volume
  * and its silent and vibrate switch. Quieter at night.
  */
-internal class Ringer(context: Context) {
-    private val audio = context.getSystemService(AudioManager::class.java)
-    private val vibrator: Vibrator? =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) context.getSystemService(VibratorManager::class.java)?.defaultVibrator
-        else @Suppress("DEPRECATION") context.getSystemService(Vibrator::class.java)
+internal class Ringer internal constructor(
+    audioService: () -> AudioManager?,
+    vibratorService: () -> Vibrator?,
+) {
+    constructor(context: Context) : this(
+        audioService = { (context.applicationContext ?: context).getSystemService(AudioManager::class.java) },
+        vibratorService = {
+            val app = context.applicationContext ?: context
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) app.getSystemService(VibratorManager::class.java)?.defaultVibrator
+            else @Suppress("DEPRECATION") app.getSystemService(Vibrator::class.java)
+        },
+    )
+
+    private val audio: AudioManager? by lazy(audioService)
+    private val vibrator: Vibrator? by lazy(vibratorService)
     private var track: AudioTrack? = null
+    private var vibrating = false
 
     fun start(alert: RingAlert, night: Boolean) {
         stop()
+        if (alert == RingAlert.Silent) return
         val mode = audio?.ringerMode ?: AudioManager.RINGER_MODE_NORMAL
         if (alert == RingAlert.Sound && mode == AudioManager.RINGER_MODE_NORMAL) {
             runCatching { track = chime(if (night) NIGHT_GAIN else DAY_GAIN).also { it.play() } }
                 .onFailure { Log.w(TAG, "chime failed (${it.javaClass.simpleName})"); stopSound() }
         }
-        if (alert != RingAlert.Silent && mode != AudioManager.RINGER_MODE_SILENT) buzz(night)
+        if (mode != AudioManager.RINGER_MODE_SILENT) buzz(night)
     }
 
     fun stop() {
         stopSound()
-        runCatching { vibrator?.cancel() }
+        if (vibrating) {
+            vibrating = false
+            runCatching { vibrator?.cancel() }
+        }
     }
 
     private fun stopSound() {
@@ -81,6 +96,7 @@ internal class Ringer(context: Context) {
             intArrayOf(0, strength, 0, strength, 0),
             0,
         )
+        vibrating = true
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 v.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_RINGTONE))
@@ -88,7 +104,10 @@ internal class Ringer(context: Context) {
                 @Suppress("DEPRECATION")
                 v.vibrate(effect, AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build())
             }
-        }.onFailure { Log.w(TAG, "buzz failed (${it.javaClass.simpleName})") }
+        }.onFailure {
+            vibrating = false
+            Log.w(TAG, "buzz failed (${it.javaClass.simpleName})")
+        }
     }
 
     private companion object {

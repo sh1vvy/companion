@@ -37,7 +37,7 @@ class LinkService : Service() {
     private val muse by lazy { Muse.get(this) }
     private var shown: Link? = null
     private var holding = false
-    private val notice by lazy { RingNotice(this) }
+    private var notice: RingNotice? = null
 
     private val watch = NetworkWatch()
     private val network = object : ConnectivityManager.NetworkCallback() {
@@ -70,7 +70,13 @@ class LinkService : Service() {
                 }
             }
             scope.launch {
-                combine(muse.call, muse.standbyShown, ::Pair).collect { (call, standby) -> notice.update(call, standby) }
+                combine(muse.call, muse.standbyShown, ::Pair).collect { (call, standby) ->
+                    if (ringsAway(call, standby)) {
+                        (notice ?: RingNotice(this@LinkService).also { notice = it }).update(call, standby)
+                    } else {
+                        notice?.update(call, standby)
+                    }
+                }
             }
         }
         return START_STICKY
@@ -78,7 +84,7 @@ class LinkService : Service() {
 
     override fun onDestroy() {
         scope.cancel()
-        notice.stop()
+        notice?.stop()
         if (holding) {
             runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network) }
             muse.release(Holder.Service)
