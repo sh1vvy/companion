@@ -53,16 +53,16 @@ internal class RingNotice(private val context: Context) {
         channel()
         val show = PendingIntent.getActivity(
             context, SHOW, ringIntent(context, MainActivity.ACTION_RING, ring),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            PendingIntent.FLAG_IMMUTABLE,
         )
         val answer = PendingIntent.getActivity(
             context, ANSWER, ringIntent(context, MainActivity.ACTION_ANSWER, ring),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            PendingIntent.FLAG_IMMUTABLE,
         )
         val decline = PendingIntent.getBroadcast(
             context, DECLINE,
-            Intent(context, DeclineReceiver::class.java).putExtra(EXTRA_UNTIL, ring.until),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            declineIntent(context, ring),
+            PendingIntent.FLAG_IMMUTABLE,
         )
         val left = (ring.until - android.os.SystemClock.uptimeMillis()).coerceAtLeast(1_000)
         return NotificationCompat.Builder(context, CHANNEL)
@@ -109,8 +109,16 @@ internal class RingNotice(private val context: Context) {
         const val EXTRA_UNTIL = "until"
 
         fun ringIntent(context: Context, action: String, ring: Call.Ringing): Intent =
-            Intent(context, MainActivity::class.java).setAction(action).putExtra(EXTRA_UNTIL, ring.until)
+            Intent(context, MainActivity::class.java).setAction(action).forRing(ring)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_USER_ACTION)
+
+        fun declineIntent(context: Context, ring: Call.Ringing): Intent =
+            Intent(context, DeclineReceiver::class.java).forRing(ring)
+
+        // PendingIntent matching includes categories but ignores extras. Keep the full deadline
+        // in the identity so a retained action cannot acquire a later ring's extras.
+        private fun Intent.forRing(ring: Call.Ringing): Intent =
+            addCategory("com.sh1vvy.companion.ring.${ring.until}").putExtra(EXTRA_UNTIL, ring.until)
     }
 }
 
