@@ -9,8 +9,9 @@ import org.junit.Test
 import java.time.LocalTime
 
 class PrefsStoreTest {
-    private class MemoryPrefs : SharedPreferences {
+    class MemoryPrefs : SharedPreferences {
         val values = linkedMapOf<String, Any?>()
+        val commits = mutableListOf<Map<String, *>>()
 
         override fun getAll(): MutableMap<String, *> = LinkedHashMap(values)
         override fun getString(key: String?, defValue: String?): String? =
@@ -48,7 +49,7 @@ class PrefsStoreTest {
             override fun putBoolean(key: String?, value: Boolean) = apply { if (key != null) staged[key] = value }
             override fun remove(key: String?) = apply { if (key != null) removed += key }
             override fun clear() = apply { cleared = true }
-            override fun commit(): Boolean { apply(); return true }
+            override fun commit(): Boolean { apply(); commits.add(getAll()); return true }
             override fun apply() {
                 if (cleared) values.clear()
                 removed.forEach(values::remove)
