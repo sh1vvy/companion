@@ -53,4 +53,61 @@ class ReminderStoreTest {
         assertEquals(listOf(item.copy(due = item.due.plusSeconds(600))), reload.todayReminders(now))
         assertEquals(1, store.commits.size)
     }
+
+    private fun reload() = PrefsStoreTest.MemoryPrefs().also { it.values.putAll(store.all) }
+
+    @Test fun partialRowsAndAliasesStayInertAfterSnoozeAndDone() {
+        val millis = item.due.toEpochMilli()
+        val damaged = mapOf(
+            "unknown" to true, "$millis" to true, "$millis|" to true, "|a" to true,
+            "9223372036854775808|overflow" to true, "$millis|${"x".repeat(161)}" to true,
+            "0$key" to true, "+$key" to true, "$millis|other" to "true",
+        )
+        store.values.putAll(damaged)
+        store.addReminder(item)
+        val later = item.copy(due = item.due.plusSeconds(900))
+        store.values["${later.due.toEpochMilli()}|${later.text}"] = 1
+        assertEquals(listOf(item), reload().todayReminders(now))
+        assertTrue(store.saveReminder(later, replacing = item))
+        val reopened = reload()
+        assertEquals(listOf(later), reopened.todayReminders(now))
+        assertTrue(reopened.removeReminder(later))
+        assertEquals(damaged, reopened.all)
+    }
+
+    @Test fun snoozeOntoAnExistingIdKeepsOneRowAndItsNeighbour() {
+        val later = item.copy(due = item.due.plusSeconds(900))
+        val neighbour = later.copy(text = "a")
+        listOf(item, later, neighbour).forEach { assertTrue(store.addReminder(it)) }
+        assertTrue(store.saveReminder(later, replacing = item))
+        val reopened = reload()
+        val rows = reopened.todayReminders(now)
+        assertEquals(2, rows.size)
+        assertEquals(setOf(later, neighbour), rows.toSet())
+        assertTrue(reopened.removeReminder(later))
+        assertEquals(listOf(neighbour), reopened.todayReminders(now))
+    }
+
+    @Test fun midnightSnoozeSurvivesRestartAndDoneRemovesTheNewTime() {
+        val late = now.withHour(23).withMinute(55)
+        val original = item.copy(due = late.toInstant())
+        val tomorrow = late.plusMinutes(15)
+        fun feed(file: PrefsStoreTest.MemoryPrefs) = CardFeed(
+            { file.saveReminder(it) }, file::removeReminder, { "" },
+            move = { old, later -> file.saveReminder(later, replacing = old) },
+        )
+        fun data(file: PrefsStoreTest.MemoryPrefs, at: ZonedDateTime) =
+            CardData(at.toLocalDate(), null, null, null, file.todayReminders(at))
+
+        assertTrue(store.addReminder(original))
+        val before = feed(store)
+        before.acted(before.cards(data(store, late), late.zone).single(), CardAction.Later(15))
+        val reopened = reload()
+        assertTrue(reopened.todayReminders(late).isEmpty())
+        val after = feed(reopened)
+        val card = after.cards(data(reopened, tomorrow), tomorrow.zone).single() as ReminderCard
+        assertEquals(tomorrow, card.at)
+        after.acted(card, CardAction.Done)
+        assertTrue(reopened.all.isEmpty())
+    }
 }
