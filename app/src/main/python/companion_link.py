@@ -38,6 +38,7 @@ Hold a card for Customize, including version and optional GitHub updates. Only t
 `device.health` returns its battery level and whether it is charging.
 To call the owner on Companion, invoke `call.ring` once with {}. It returns ringing or busy.
 Rings for up to 30 seconds, off screen only with Ring when I’m closed enabled. Only if the owner answers will the phone start a voice call.
+Camera sharing is unavailable in this build. You cannot turn it on or see the phone’s surroundings. Only the owner may enable it from a foreground call, off by default and reset on leaving.
 Use `cards.show` proactively whenever a glance would help, including while speaking or listening.
 Pick the matching component for any ask so Companion renders the right retro card:
 """ + card_components.EXAMPLES + """

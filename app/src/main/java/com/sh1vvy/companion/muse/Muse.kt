@@ -228,6 +228,7 @@ class Muse private constructor(private val context: Context) {
     }
 
     fun standbyResumed(now: Boolean) = synchronized(callGuard) {
+        if (!now) talking?.camera?.off()
         resumed = now
         refreshWake()
     }
@@ -383,6 +384,7 @@ class Muse private constructor(private val context: Context) {
                 }.getOrElse { Log.w(TAG, "call stopped (${it.javaClass.simpleName})"); "failed" }
             }
         }
+        talk.camera?.end()
         talk.audio.close()
         talk.audio.tap = null
         main.post(talk.hearing::stop)
@@ -407,6 +409,7 @@ class Muse private constructor(private val context: Context) {
     fun hangUp() {
         val talk = synchronized(callGuard) {
             (_call.value as? Call.Ringing)?.let { finishRing(it, Reply.Cancelled) }
+            talking?.camera?.end()
             setCall(Call.None)
             talking.also { talking = null }
         } ?: return
@@ -439,9 +442,15 @@ class Muse private constructor(private val context: Context) {
     /** How loud whoever is talking is right now, 0 to 1. */
     fun voice(): Float = synchronized(callGuard) { talking }?.audio?.level ?: 0f
 
+    internal fun callCamera() = synchronized(callGuard) {
+        talking?.camera?.takeIf { _call.value is Call.On }
+    }
+
     /** One call. Python calls onReady and onThinking by name. */
-    @Keep inner class Talk {
+    @Keep inner class Talk internal constructor(video: (() -> CallVideoInput)? = null) {
         internal val number = calls.incrementAndGet()
+        // voice_video only plays Muse's video. No outbound call track, no switch or permission prompt.
+        internal val camera = video?.let { open -> CallCamera { FrontCamera(context, open()) } }
         internal val audio = CallAudio(context) { now -> change { copy(speaking = now) } }
         internal val hearing = Hearing(context) { word, revision -> heard(this@Talk, word, revision) }
         internal val ready get() = signs.ready
