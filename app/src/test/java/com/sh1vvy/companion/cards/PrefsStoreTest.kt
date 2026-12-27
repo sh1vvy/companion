@@ -93,30 +93,31 @@ class PrefsStoreTest {
         assertEquals(listOf(10, 30, 60), CardPrefs.RecedeChoices)
     }
 
+    private val custom = CardPrefs(
+        shown = setOf(CardKind.Weather, CardKind.Journal),
+        clock24 = true,
+        windDown = false,
+        bedtime = LocalTime.of(21, 0),
+        privateBriefs = true,
+        showAlarm = false,
+        recedeAfterS = 60,
+        ringAlert = RingAlert.Vibrate,
+        weatherCity = City.Durgapur,
+        liveMusic = true,
+        ringAway = true,
+        eveningPrompt = true,
+        museJournal = true,
+        roomLight = false,
+        proximity = true,
+        motion = true,
+        shiftClock = false,
+        microDim = false,
+        idleDim = false,
+    )
+
     @Test fun roundTripsEveryPreferenceField() {
         val file = MemoryPrefs()
         val store = PrefsStore(file)
-        val custom = CardPrefs(
-            shown = setOf(CardKind.Weather, CardKind.Journal),
-            clock24 = true,
-            windDown = false,
-            bedtime = LocalTime.of(21, 0),
-            privateBriefs = true,
-            showAlarm = false,
-            recedeAfterS = 60,
-            ringAlert = RingAlert.Vibrate,
-            weatherCity = City.Durgapur,
-            liveMusic = true,
-            ringAway = true,
-            eveningPrompt = true,
-            museJournal = true,
-            roomLight = false,
-            proximity = true,
-            motion = true,
-            shiftClock = false,
-            microDim = false,
-            idleDim = false,
-        )
         store.update { custom }
         assertEquals(custom, store.prefs.value)
         assertEquals(custom, PrefsStore(file).prefs.value)
@@ -283,5 +284,102 @@ class PrefsStoreTest {
             "hidden" to setOf("Journal", "Today", 1),
         ))
         assertEquals(setOf(CardKind.Weather, CardKind.Movie), prefs.shown)
+    }
+
+    private val damaged = listOf(
+        null, "true", "false", 0, 1L, 24f, Float.NaN, setOf("true"), "x".repeat(131072),
+    )
+
+    @Test fun oneDamagedScalarLeavesEveryOtherChoiceAlone() {
+        val saved = MemoryPrefs()
+        PrefsStore(saved).update { custom }
+        val defaults = MemoryPrefs()
+        PrefsStore(defaults).update { CardPrefs() }
+        for (key in saved.values.keys - setOf("shown", "hidden")) {
+            val expected = PrefsStore.decode(saved.values + (key to defaults.values[key]))
+            assertTrue(key, expected != custom)
+            for ((index, bad) in (damaged + true).withIndex()) {
+                if (bad is Boolean && saved.values[key] is Boolean) continue
+                val file = MemoryPrefs()
+                file.values.putAll(saved.values)
+                file.values[key] = bad
+                val store = PrefsStore(file)
+                assertEquals("$key case $index", expected, store.prefs.value)
+                assertEquals("$key case $index", expected, PrefsStore.now(file))
+                store.update { it }
+                assertEquals(defaults.values[key], file.values[key])
+                assertEquals(expected, PrefsStore(file).prefs.value)
+            }
+        }
+    }
+
+    @Test fun losingOneGroupRestoresOnlyItsDefaults() {
+        val groups = listOf(
+            listOf("hidden", "shown", "weather_city") to custom.copy(shown = CardPrefs().shown, weatherCity = City.Contai),
+            listOf("live_music") to custom.copy(liveMusic = false),
+            listOf("clock", "alarm", "recede") to custom.copy(clock24 = null, showAlarm = true, recedeAfterS = 30),
+            listOf("ring", "ring_away") to custom.copy(ringAlert = RingAlert.Sound, ringAway = false),
+            listOf("evening_prompt", "muse_journal") to custom.copy(eveningPrompt = false, museJournal = false),
+            listOf("windDown", "privateBriefs", "bedtime") to custom.copy(
+                windDown = true, privateBriefs = false, bedtime = LocalTime.of(22, 30),
+            ),
+            listOf("roomLight", "proximity", "motion", "shiftClock", "microDim", "idleDim") to custom.copy(
+                roomLight = true, proximity = false, motion = false, shiftClock = true, microDim = true, idleDim = true,
+            ),
+        )
+        for ((keys, expected) in groups) {
+            val file = MemoryPrefs()
+            PrefsStore(file).update { custom }
+            keys.forEach(file.values::remove)
+            assertEquals(expected, PrefsStore.now(file))
+            keys.forEach { file.values[it] = Long.MAX_VALUE }
+            assertEquals(expected, PrefsStore(file).prefs.value)
+        }
+    }
+
+    @Test fun oversizedVisibilitySetsKeepKnownNamesEvenAtTheEnd() {
+        val noise = (1..10000).map { "obsolete-$it" } + "x".repeat(131072)
+        for (kind in CardKind.entries) {
+            val names = (noise + kind.name).toSet()
+            val hidden = CardPrefs(shown = CardKind.entries.toSet() - kind)
+            val legacy = CardPrefs(shown = setOf(kind, CardKind.Movie, CardKind.Journal))
+            for (stored in listOf(names, names + setOf(null, 42))) {
+                assertEquals(hidden, PrefsStore.decode(mapOf("hidden" to stored)))
+                assertEquals(legacy, PrefsStore.decode(mapOf("shown" to stored)))
+            }
+        }
+    }
+
+    @Test fun restoringDefaultsRewritesBothListsAndAllScalarsWithoutClearingOtherKeys() {
+        val defaults = MemoryPrefs()
+        PrefsStore(defaults).update { CardPrefs() }
+        for (bad in damaged + listOf(setOf("Journal", null, 42))) {
+            val file = MemoryPrefs()
+            PrefsStore(file).update { custom }
+            file.values["asked_calendar"] = true
+            file.values["hidden"] = bad
+            file.values["shown"] = bad
+            file.values["clock"] = bad
+            file.values["muse_journal"] = bad
+            val store = PrefsStore(file)
+            store.update { CardPrefs() }
+            assertEquals(CardPrefs(), store.prefs.value)
+            assertEquals(defaults.values + ("asked_calendar" to true), file.values)
+            assertEquals(CardPrefs(), PrefsStore.now(file))
+            assertEquals(CardPrefs(), PrefsStore(file).prefs.value)
+        }
+    }
+
+    @Test fun githubChecksRequireExplicitBooleanOptIn() {
+        val file = MemoryPrefs()
+        assertFalse(githubUpdatesEnabled(file.all))
+        for (bad in damaged + false) {
+            file.values["github"] = bad
+            assertFalse(githubUpdatesEnabled(file.all))
+        }
+        file.edit().putBoolean("github", true).apply()
+        assertTrue(githubUpdatesEnabled(file.all))
+        file.edit().remove("github").apply()
+        assertFalse(githubUpdatesEnabled(file.all))
     }
 }
