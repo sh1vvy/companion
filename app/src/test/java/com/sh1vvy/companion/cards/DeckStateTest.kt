@@ -203,6 +203,48 @@ class DeckStateTest {
         settled(alarm)
     }
 
+    @Test fun duplicatePushDuringRecedeSurvivesOldTimersAndLeavesLocalCardsIntact() = withDeck {
+        fun refresh() {
+            deck.keepUp(deckOf(withPush(cards, Cards.pushed.value?.card), CardPrefs()))
+        }
+        fun show(card: Card): Presentation {
+            Cards.show(card)
+            refresh()
+            assertEquals(cards, deck.places.filterNot { it.id == MUSE_SLOT })
+            assertEquals(card, deck.places.single { it.id == MUSE_SLOT })
+            deck.show(card)
+            return checkNotNull(Cards.pushed.value)
+        }
+
+        try {
+            val first = show(DeliveryCard(MUSE_SLOT, "Parcel"))
+            settled(first.card)
+            deck.startDrag()
+            val payload = """{"text":"${"a".repeat(999)}"}"""
+            val second = show(museCard(payload, defaultPlayback = "Music"))
+            deck.finishDrag(Swipe.Down)
+            settled(Push("", "a".repeat(159) + "…"))
+
+            repeat(2) { Cards.clear() }
+            refresh()
+            frames(5)
+            val duplicate = show(museCard(payload, defaultPlayback = "Music"))
+            Cards.expire(second)
+            Cards.expire(first)
+            refresh()
+            assertTrue(Cards.pushed.value === duplicate)
+            settled(duplicate.card)
+
+            deck.show(cards[1])
+            Cards.expire(duplicate)
+            refresh()
+            assertEquals(cards, deck.places)
+            settled(cards[1])
+        } finally {
+            Cards.clear()
+        }
+    }
+
     // Start each launch immediately and advance only on explicit frames. Child failures fail the test.
     private fun withDeck(test: Fixture.() -> Unit) = runBlocking {
         val clock = BroadcastFrameClock()
