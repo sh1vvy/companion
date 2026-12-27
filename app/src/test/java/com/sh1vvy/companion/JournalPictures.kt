@@ -118,8 +118,20 @@ class JournalPictures {
 
     @Test fun write() = checkSave("write", "", "", disabled = true)
 
-    @Test fun writeFilled() = checkSave(
-        "writeFilled", "Form kept losing what I typed", "Third time this week. Saving a copy first now.",
+    @Test fun writeFilled() = filledDraft("writeFilled")
+
+    @Test fun writeDockedEmpty() {
+        paparazzi.unsafeUpdateConfig(docked)
+        checkSave("writeDockedEmpty", "", "", disabled = true)
+    }
+
+    @Test fun writeDockedFilled() {
+        paparazzi.unsafeUpdateConfig(docked)
+        filledDraft("writeDockedFilled")
+    }
+
+    private fun filledDraft(name: String) = checkSave(
+        name, "Form kept losing what I typed", "Third time this week. Saving a copy first now.",
         disabled = false,
     )
 
