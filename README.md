@@ -6,7 +6,7 @@ one thing that matters right now. Built for AMOLED, so most of the screen is swi
 ![Five moods: morning, evening, awake, asleep and woken at night](standby-moods.png)
 
 **Today:** the standby home. It breathes, blinks, looks around, wakes when you touch it and sleeps from
-10:30pm to 5am. Hold the face to pair it with Muse, Meta's personal assistant. It keeps the screen on while it's in
+bedtime (10:30pm by default, see **Wind down**) to 5am. Hold the face to pair it with Muse, Meta's personal assistant. It keeps the screen on while it's in
 front, drifting and dimming to reduce burn-in. Turn the phone sideways for a landscape layout
 with the face beside the clock or card. The daytime DayClock can show weather, the next alarm and
 a line that rotates each minute among available events, music and deliveries. Nights stay dim and black.
@@ -136,8 +136,10 @@ PYTHONDONTWRITEBYTECODE=1 uv run -q --no-project --python 3.11 --with 'cryptogra
   --with 'websockets==17.2' app/src/test/python/test_companion_link.py
 ```
 
-On `main` at cc62292 that is 353 Gradle unit tests and 46 Python tests, all passing. Lint reports six warnings:
-a newer Gradle, four newer library versions and no x86_64 build for ChromeOS. They are left in place on purpose.
+On `main` at 9022181 that is 358 Gradle unit tests and 48 Python tests, all passing. Lint reports seven warnings:
+a newer Gradle, four newer library versions, no x86_64 build for ChromeOS, and a newer coroutines BOM. The BOM
+is a test-only pin that keeps Paparazzi's coroutines at the app's 1.8.1, so recheck it whenever the app's
+coroutines version changes. All seven are left in place on purpose.
 
 ### Building with Hey Muse
 
