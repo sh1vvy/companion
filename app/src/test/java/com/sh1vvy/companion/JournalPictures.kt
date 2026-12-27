@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.getOrNull
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
 import com.android.resources.Density
+import com.android.resources.NightMode
 import com.android.resources.ScreenOrientation
 import com.sh1vvy.companion.cards.Card
 import com.sh1vvy.companion.cards.CardDeckView
@@ -20,11 +21,15 @@ import com.sh1vvy.companion.cards.CardKind
 import com.sh1vvy.companion.cards.CardPrefs
 import com.sh1vvy.companion.cards.CardStage
 import com.sh1vvy.companion.cards.Customize
+import com.sh1vvy.companion.cards.JOURNAL_BODY_CHARS
 import com.sh1vvy.companion.cards.JOURNAL_CARD
+import com.sh1vvy.companion.cards.JOURNAL_PER_DAY
+import com.sh1vvy.companion.cards.JOURNAL_TITLE_CHARS
 import com.sh1vvy.companion.cards.JournalCard
 import com.sh1vvy.companion.cards.JournalWrite
 import com.sh1vvy.companion.cards.MUSE_SLOT
 import com.sh1vvy.companion.cards.TodayCard
+import com.sh1vvy.companion.cards.fullOn
 import com.sh1vvy.companion.face.FacePose
 import com.sh1vvy.companion.face.poseAt
 import com.sh1vvy.companion.face.talking
@@ -64,6 +69,11 @@ class JournalPictures {
         ),
     )
     private val fuller = page.copy(entries = listOf(JournalCard.Line(LocalTime.of(6, 5), "Tea on the roof")) + page.entries)
+    private val longTitle = "Paper boats in the model harbour ".repeat(3).take(JOURNAL_TITLE_CHARS)
+    private val longBody = "The blue boat sailed past the lighthouse and around the island. ".repeat(16).take(JOURNAL_BODY_CHARS)
+    private val fullPage = page.copy(entries = List(JOURNAL_PER_DAY) { i ->
+        JournalCard.Line(LocalTime.of(8, 0).plusMinutes(i * 10L), "Model boat number ${i + 1}")
+    })
     private val empty = JournalCard(JOURNAL_CARD, day, emptyList())
     private val today = TodayCard("t", day, listOf(TodayCard.Event(LocalTime.of(10, 0), "Portfolio review")))
 
@@ -100,6 +110,31 @@ class JournalPictures {
     @Test fun journalDockedEvening() {
         paparazzi.unsafeUpdateConfig(docked)
         card("journalDockedEvening", empty.copy(evening = true), at = evening)
+    }
+
+    @Test fun journalDockedAtNight() {
+        paparazzi.unsafeUpdateConfig(docked)
+        card("journalDockedAtNight", page, at = evening.plusHours(1), night = true)
+    }
+
+    @Test fun journalLimits() {
+        val longPage = page.copy(entries = page.entries.map { it.copy(title = longTitle, body = longBody) })
+        for ((orientation, device) in listOf("Portrait" to onePlus7, "Landscape" to docked)) {
+            paparazzi.unsafeUpdateConfig(device)
+            card("fullDay$orientation", fullPage)
+            val fullEvening = fullPage.copy(evening = true, entries = fullPage.entries.map { it.copy(title = longTitle, body = longBody) })
+            card("fullEvening$orientation", fullEvening, at = evening)
+            checkSave("fullWriter$orientation", "Model harbour", "", disabled = true, full = fullPage.fullOn(day))
+
+            paparazzi.unsafeUpdateConfig(device.copy(fontScale = 2f))
+            card("longCard$orientation", longPage)
+            card("longNightCard$orientation", longPage, at = evening.plusHours(1), night = true)
+            checkSave("longWriter$orientation", longTitle, longBody, disabled = false)
+
+            // JournalWrite has no wind-down variant. Check the same draft with Android night resources.
+            paparazzi.unsafeUpdateConfig(device.copy(nightMode = NightMode.NIGHT))
+            filledDraft("nightWriter$orientation")
+        }
     }
 
     /** Muse's copy, in a call, shows only what it just added. */
