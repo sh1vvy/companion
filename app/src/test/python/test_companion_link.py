@@ -1181,8 +1181,9 @@ class ResilienceTest(unittest.TestCase):
 
     # Reconnect backoff
 
-    def run_link(self, outcomes, during=None, **constants):
+    def run_link(self, outcomes, during=None, first_ends=None, **constants):
         """connect() over the SDK's real retry loop: each session ends with the next outcome, then stops.
+        With first_ends (a threading.Event), the first session lasts until it is set.
         Returns how it ended and every retry delay the loop chose."""
         from musegadget import service as sdk_service
         pairing = {"access_token": "t", "api_url_v2": ""}
@@ -1196,6 +1197,8 @@ class ResilienceTest(unittest.TestCase):
 
         async def session(service, *_):
             sessions.append(time.monotonic())
+            while first_ends is not None and len(sessions) == 1 and not first_ends.is_set():
+                await asyncio.sleep(0.01)
             if not outcomes:
                 await service._stop.wait()
                 return sdk_service.Outcome.STOPPED, 0.0
@@ -1247,6 +1250,33 @@ class ResilienceTest(unittest.TestCase):
         link = companion_link._connection
         return link is not None and link[1].waiting is not None
 
+    @staticmethod
+    def flush_link():
+        """Returns once the link's loop has run every callback posted to it so far (they run in order)."""
+        ran = threading.Event()
+        companion_link._connection[0].call_soon_threadsafe(ran.set)
+        if not ran.wait(20):
+            raise AssertionError("timed out")
+
+    @staticmethod
+    @contextlib.contextmanager
+    def link_held():
+        """Keeps the link's loop busy, so the callbacks posted meanwhile all run back to back once it's let go,
+        before any task they wake can resume: a burst as one moment, however the test thread is scheduled."""
+        holding, release = threading.Event(), threading.Event()
+
+        def hold():
+            holding.set()
+            release.wait(20)
+
+        companion_link._connection[0].call_soon_threadsafe(hold)
+        try:
+            if not holding.wait(20):
+                raise AssertionError("timed out")
+            yield
+        finally:
+            release.set()
+
     def test_retries_back_off_and_cap(self):
         from musegadget.link_client import Outcome
         closed = (Outcome.CLOSED, 0.0)
@@ -1273,27 +1303,38 @@ class ResilienceTest(unittest.TestCase):
         from musegadget.link_client import Outcome
         closed = (Outcome.CLOSED, 0.0)
 
+        # Ordering, not wall-clock luck: each burst is pinned to the moment it is about. The time bounds only
+        # need to stay under the 30 s delay, so a wait that was really waited still fails them.
+        first_ends = threading.Event()
+
         def during(sessions):
-            # A burst of callbacks before any wait arms nothing.
+            # A burst of callbacks before any wait arms nothing: the first session is still running.
+            self.wait_until(lambda: len(sessions) == 1, timeout=20)
             for _ in range(5):
                 companion_link.network_available()
-            self.wait_until(self.retrying)
+            self.flush_link()
+            self.assertFalse(self.retrying())
+            first_ends.set()
+            self.wait_until(self.retrying, timeout=20)
             started = time.monotonic()
-            for _ in range(5):   # a burst during one wait ends that wait only
-                companion_link.network_available()
-            self.wait_until(lambda: len(sessions) == 2)
-            self.assertLess(time.monotonic() - started, 2)
-            self.wait_until(self.retrying)
+            with self.link_held():   # a burst during one wait ends that wait only
+                for _ in range(5):
+                    companion_link.network_available()
+            self.wait_until(lambda: len(sessions) == 2, timeout=20)
+            self.assertLess(time.monotonic() - started, 20)
+            self.wait_until(self.retrying, timeout=20)
+            self.flush_link()
             time.sleep(0.3)
             self.assertEqual(len(sessions), 2)   # the next wait is still waited
             companion_link.disconnect()
 
         start = time.monotonic()
-        end, delays, sessions = self.run_link([closed, closed], during=during, BACKOFF_BASE_S=30.0, BACKOFF_MAX_S=60.0)
+        end, delays, sessions = self.run_link([closed, closed], during=during, first_ends=first_ends,
+                                              BACKOFF_BASE_S=30.0, BACKOFF_MAX_S=60.0)
         self.assertEqual(end, "stopped")
         self.assertEqual(delays, [30.0, 60.0])   # waking early never resets or skips a delay
         self.assertEqual(len(sessions), 2)
-        self.assertLess(time.monotonic() - start, 5)
+        self.assertLess(time.monotonic() - start, 25)
 
     def test_stop_during_a_wait_and_repeated_stops(self):
         from musegadget.link_client import Outcome
