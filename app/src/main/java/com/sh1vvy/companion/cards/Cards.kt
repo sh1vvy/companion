@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.AlarmManager
 import android.content.Context
+import android.content.SharedPreferences
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.database.Cursor
@@ -73,36 +74,53 @@ internal fun cardsChanged() = changes.update { it + 1 }
 private val Context.store get() = getSharedPreferences("reminders", Context.MODE_PRIVATE)
 private val Reminder.key get() = "${due.toEpochMilli()}|$text"
 
-// The commit() result is the answer here; KTX edit(commit = true) returns Unit, so it would lose it.
-@SuppressLint("UseKtx")
-fun Context.saveReminder(item: Reminder): Boolean {
+fun Context.saveReminder(item: Reminder): Boolean = store.saveReminder(item)
+
+internal fun Context.moveReminder(old: Reminder, later: Reminder) = store.saveReminder(later, replacing = old)
+
+// One commit so a reload midway through snoozing can't find both times.
+@SuppressLint("UseKtx") // KTX edit discards the commit result.
+internal fun SharedPreferences.saveReminder(item: Reminder, replacing: Reminder? = null): Boolean {
     require(item.text.isNotBlank() && item.text.length <= 160)
-    return store.edit().putBoolean(item.key, true).commit().also { changes.update { it + 1 } }
+    val editor = edit()
+    if (replacing != null) editor.remove(replacing.key)
+    return editor.putBoolean(item.key, true).commit().also { cardsChanged() }
 }
 
 /** Saves a new reminder, unless there are already [MAX_REMINDERS]. One already there counts as saved. */
-fun Context.addReminder(item: Reminder): Boolean {
+fun Context.addReminder(item: Reminder): Boolean = store.addReminder(item)
+
+internal fun SharedPreferences.addReminder(item: Reminder): Boolean {
     if (item.text.isBlank() || item.text.length > 160) return false
-    val keys = store.all.keys
-    if (item.key in keys) return true
-    return keys.size < MAX_REMINDERS && saveReminder(item)
+    val rows = all
+    if (rows[item.key] == true) return true
+    return rows.count { (key, value) -> value == true && storedReminder(key) != null } < MAX_REMINDERS &&
+        saveReminder(item)
 }
 
-@SuppressLint("UseKtx") // needs the commit() result, as saveReminder
-fun Context.removeReminder(item: Reminder): Boolean =
-    store.edit().remove(item.key).commit().also { changes.update { it + 1 } }
+fun Context.removeReminder(item: Reminder): Boolean = store.removeReminder(item)
 
-internal fun todayReminders(keys: Set<String>, now: ZonedDateTime) = keys.mapNotNull { key ->
+@SuppressLint("UseKtx") // needs the commit() result, as saveReminder
+internal fun SharedPreferences.removeReminder(item: Reminder): Boolean =
+    edit().remove(item.key).commit().also { cardsChanged() }
+
+private fun storedReminder(key: String?): Reminder? {
+    if (key == null) return null
     val sep = key.indexOf('|')
-    if (sep < 0) return@mapNotNull null
-    val due = key.substring(0, sep).toLongOrNull()?.let(Instant::ofEpochMilli) ?: return@mapNotNull null
+    if (sep < 0 || key.length - sep - 1 > 160) return null
+    val millis = key.substring(0, sep).toLongOrNull() ?: return null
     val text = key.substring(sep + 1)
-    if (text.isBlank()) return@mapNotNull null
-    if (due < now.toLocalDate().plusDays(1).atStartOfDay(now.zone).toInstant()) {
-        if (text.length > 160) return@mapNotNull null
-        Reminder(text, due)
-    } else null
-}.sortedBy { it.due }
+    if (text.isBlank()) return null
+    // Only accept keys that Done can remove, excluding aliases like 01|x for 1|x.
+    return Reminder(text, Instant.ofEpochMilli(millis)).takeIf { it.key == key }
+}
+
+internal fun SharedPreferences.todayReminders(now: ZonedDateTime) = todayReminders(all.filterValues { it == true }.keys, now)
+
+internal fun todayReminders(keys: Set<String>, now: ZonedDateTime): List<Reminder> {
+    val end = now.toLocalDate().plusDays(1).atStartOfDay(now.zone).toInstant()
+    return keys.mapNotNull(::storedReminder).filter { it.due < end }.sortedBy { it.due }
+}
 
 internal class AgendaWindow(now: ZonedDateTime) {
     private val day = now.toLocalDate()
@@ -179,7 +197,7 @@ private fun Context.localCardData(): Flow<CardData> = combine(ticks(60_000), cha
     val alarm = getSystemService(AlarmManager::class.java)?.nextAlarmClock
     CardData(now.toLocalDate(), agenda(now), null,
         alarm?.let { Instant.ofEpochMilli(it.triggerTime).atZone(now.zone) },
-        todayReminders(store.all.keys, now),
+        store.todayReminders(now),
         minute = now.truncatedTo(java.time.temporal.ChronoUnit.MINUTES).toInstant(),
         journal = journal.day(now.toLocalDate()))
 }

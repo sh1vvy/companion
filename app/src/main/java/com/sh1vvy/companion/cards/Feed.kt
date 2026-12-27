@@ -36,6 +36,7 @@ class CardFeed(
     private val save: (Reminder) -> Unit,
     private val remove: (Reminder) -> Unit,
     private val words: (Int) -> String,
+    private val move: (Reminder, Reminder) -> Unit = { old, later -> save(later); remove(old) },
 ) {
     private val done = mutableSetOf<Reminder>()
     /** A reminder moved by Later keeps the card it had. */
@@ -96,8 +97,7 @@ class CardFeed(
                 moved.remove(item)
                 moved[later] = card.id
                 shown = shown + (card.id to later)
-                save(later)
-                remove(item)
+                move(item, later)
             }
         }
     }
@@ -163,7 +163,8 @@ fun KeepCardsFresh(shelf: Shelf = Shelf.Main, city: City) {
         }
     }
     val feed = remember(context) {
-        CardFeed(save = { context.saveReminder(it) }, remove = { context.removeReminder(it) }, words = context::getString)
+        CardFeed(save = { context.saveReminder(it) }, remove = { context.removeReminder(it) }, words = context::getString,
+            move = context::moveReminder)
     }
     LaunchedEffect(shelf, feed, city) {
         shelf.onAction = { card, action -> if (!context.keep(card, action)) feed.acted(card, action) }
