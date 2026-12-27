@@ -21,6 +21,11 @@ import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
+internal fun batteryPercentage(level: Int, scale: Int): Int? =
+    if (scale > 0 && level in 0..scale) (level * 100L / scale).toInt() else null
+
+internal fun isPluggedIn(source: Int?): Boolean = (source ?: 0) > 0
+
 /** Reads the clock, the next alarm and the battery as they are now. */
 fun Context.readMoment(): Moment {
     val zone = ZoneId.systemDefault()
@@ -32,8 +37,8 @@ fun Context.readMoment(): Moment {
     return Moment(
         now = ZonedDateTime.now(zone),
         nextAlarm = alarm?.let { Instant.ofEpochMilli(it.triggerTime).atZone(zone) },
-        batteryPercent = if (level >= 0 && scale > 0) level * 100 / scale else null,
-        charging = (battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0,
+        batteryPercent = batteryPercentage(level, scale),
+        charging = isPluggedIn(battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)),
     )
 }
 

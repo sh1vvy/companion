@@ -369,6 +369,26 @@ class LinkTest(unittest.TestCase):
         events.journalAllowed.side_effect = RuntimeError("bridge")
         self.assertEqual(phone.run("journal.add", entry), phone_journal.OFF)
 
+    def test_health_rejects_invalid_bridge_status(self):
+        events = mock.Mock()
+        phone = companion_link.PhoneStatus(events)
+        for raw in ('bad', 'null', '[]', '{}', '{"charging": false, "extra": 1}', '{"charging": 1}', '{"charging": "false"}',
+                    *('{"charging": true, "battery_percent": ' + value + '}'
+                      for value in ('-1', '101', 'true', '0.5', '"46"', 'NaN', 'null'))):
+            with self.subTest(raw=raw):
+                events.health.return_value = raw
+                self.assertFalse(phone.run("device.health", {})["ok"])
+        events.health.side_effect = RuntimeError("bridge")
+        self.assertFalse(phone.run("device.health", {})["ok"])
+
+    def test_health_allows_unknown_percentage_and_endpoints(self):
+        events = mock.Mock()
+        phone = companion_link.PhoneStatus(events)
+        for status in ({"charging": False}, {"charging": True, "battery_percent": 0},
+                       {"charging": False, "battery_percent": 100}):
+            events.health.return_value = json.dumps(status)
+            self.assertEqual(phone.run("device.health", {}), {"ok": True, "payload": status})
+
     def test_standby_command_allowlist(self):
         phone = companion_link.PhoneStatus(Events())
         self.assertEqual(set(phone.specs(node_id="x")),

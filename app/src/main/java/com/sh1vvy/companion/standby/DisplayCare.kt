@@ -11,7 +11,7 @@ internal class Approach {
     private var readyAt = 0L
 
     fun proximity(cm: Float, range: Float, ms: Long): Boolean {
-        if (!cm.isFinite() || cm < 0 || !range.isFinite() || range <= 0) return false
+        if (!cm.isFinite() || cm < 0 || cm > range || !range.isFinite() || range <= 0) return false
         val near = cm < minOf(range, 5f)
         val edge = far && near
         far = !near

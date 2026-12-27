@@ -3,12 +3,45 @@ package com.sh1vvy.companion
 import com.sh1vvy.companion.cards.CardPrefs
 import com.sh1vvy.companion.cards.City
 import com.sh1vvy.companion.standby.Approach
+import com.sh1vvy.companion.standby.batteryPercentage
 import com.sh1vvy.companion.standby.digitShift
 import com.sh1vvy.companion.standby.displayInk
+import com.sh1vvy.companion.standby.glanceFor
+import com.sh1vvy.companion.standby.Glance
+import com.sh1vvy.companion.standby.isPluggedIn
+import com.sh1vvy.companion.standby.Moment
+import java.time.ZonedDateTime
 import org.junit.Assert.*
 import org.junit.Test
 
 class DisplayCareTest {
+    @Test fun missingOrNegativePowerSourceCannotHideLowBattery() {
+        val low = Moment(ZonedDateTime.now(), batteryPercent = 10)
+        for (source in listOf(null, -1, 0)) {
+            assertEquals(Glance.LowBattery(10), glanceFor(low.copy(charging = isPluggedIn(source))))
+        }
+        assertEquals(Glance.Date, glanceFor(low.copy(charging = isPluggedIn(1))))
+    }
+
+    @Test fun invalidBatteryReadingsStayUnknown() {
+        assertNull(batteryPercentage(-1, 100))
+        assertNull(batteryPercentage(0, -1))
+        assertNull(batteryPercentage(1, 0))
+        assertNull(batteryPercentage(101, 100))
+    }
+
+    @Test fun batteryPercentageCannotOverflowIntoALowBatteryWarning() {
+        assertEquals(0, batteryPercentage(0, 100))
+        assertEquals(33, batteryPercentage(1, 3))
+        assertEquals(100, batteryPercentage(Int.MAX_VALUE, Int.MAX_VALUE))
+    }
+
+    @Test fun outOfRangeProximityCannotArmAWake() {
+        val gate = Approach()
+        assertFalse(gate.proximity(6f, 5f, 0))
+        assertFalse(gate.proximity(0f, 5f, 1))
+    }
+
     @Test fun defaults() {
         val p = CardPrefs()
         assertFalse(p.motion || p.proximity)

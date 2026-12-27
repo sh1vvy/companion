@@ -271,7 +271,21 @@ class PhoneStatus:
             return {"ok": True, "payload": {"status": status}}
         if command != "device.health":
             return {"ok": False, "error": "unsupported command"}
-        return {"ok": True, "payload": json.loads(str(self._events.health()))}
+        unavailable = {"ok": False, "error": "device health unavailable"}
+        try:
+            status = json.loads(str(self._events.health()))
+        except Exception:
+            return unavailable
+        if not isinstance(status, dict) or not isinstance(status.get("charging"), bool):
+            return unavailable
+        # JSONObject omits the percentage when Android has no usable level.
+        if "battery_percent" in status:
+            percent = status["battery_percent"]
+            if type(percent) is not int or not 0 <= percent <= 100:
+                return unavailable
+        if status.keys() - {"charging", "battery_percent"}:
+            return unavailable
+        return {"ok": True, "payload": status}
 
 
 def _pairing_stamp(config):
