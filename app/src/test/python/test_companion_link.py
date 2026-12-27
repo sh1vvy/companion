@@ -2119,6 +2119,183 @@ class ProtocolFuzzTest(unittest.TestCase):
         self.assertEqual(len(sent), link_client.MAX_CONCURRENT_INVOKES * 3)
         self.assertTrue(all(m["ok"] and m["payload"]["status"] == "ringing" for m in sent))
 
+    # Ring and health payloads (pyringval)
+
+    HEALTH_KEYS = ["charging", "battery_percent", "Charging", "battery_percent ", "charging\x00", "\ud800", "",
+                   "বাংলা", "🙂" * 50, "x" * 10_000, "status", "payload"]
+    HEALTH_VALUES = [True, False, None, 0, 46, 100, 101, -1, -0.0, 46.0, 0.5, "46", "true", "", [], {}, [46],
+                     {"charging": True}, 2 ** 200, 1e308, "🙂" * 10_000, "\ud800"]
+
+    def assert_health_answer(self, result):
+        self.check_result(result)
+        if result["ok"]:
+            payload = result["payload"]
+            self.assertEqual(set(result), {"ok", "payload"})
+            self.assertIs(type(payload["charging"]), bool)
+            self.assertLessEqual(set(payload), {"charging", "battery_percent"})
+            if "battery_percent" in payload:
+                self.assertIs(type(payload["battery_percent"]), int)
+                self.assertTrue(0 <= payload["battery_percent"] <= 100)
+            self.assertLess(len(json.dumps(result)), 80)   # nothing from Kotlin rides along
+        else:
+            self.assertEqual(result, {"ok": False, "error": "device health unavailable"})
+
+    def test_random_health_answers_from_kotlin_are_exact_or_unavailable(self):
+        import random
+        rng, events = random.Random(20261227), self.events()
+        phone = companion_link.PhoneStatus(events)
+        accepted = 0
+        for case in range(3000):
+            status = {rng.choice(self.HEALTH_KEYS): rng.choice(self.HEALTH_VALUES) for _ in range(rng.randrange(4))}
+            if rng.random() < 0.5:
+                status["charging"] = rng.choice([True, False])
+            if rng.random() < 0.3:
+                status["battery_percent"] = rng.choice(self.HEALTH_VALUES)
+            raw = json.dumps(status, ensure_ascii=rng.random() < 0.5)
+            if rng.random() < 0.1:
+                raw = raw[:rng.randrange(len(raw) + 1)]   # cut short
+            events.health.return_value = raw
+            with self.subTest(case=case):
+                result = phone.run("device.health", {})
+                self.assert_health_answer(result)
+                accepted += result["ok"]
+        self.assertGreater(accepted, 100)   # the generator really reaches the good path
+
+    def test_health_json_edge_cases_from_kotlin(self):
+        events = self.events()
+        phone = companion_link.PhoneStatus(events)
+        good = {"charging": True, "battery_percent": 46}
+        refused = [
+            '{"charging": true, "battery_percent": 1' + "0" * 5000 + "}",   # past Python's int digit limit
+            '{"charging": true, "battery_percent": 1e400}',
+            '{"charging": true, "battery_percent": -1e-400}',
+            '{"charging": true, "battery_percent": 46, "battery_percent": 101}',   # the last duplicate wins
+            '{"charging": true, "charging": "yes"}',
+            "﻿" + json.dumps(good),
+            json.dumps(good) + " trailing",
+            json.dumps(good) + json.dumps(good),
+            '{"charging": true, "battery_percent": Infinity}',
+            '{"charging": true, "\\ud800": 1}',
+            '{"charging": true, "battery_percent": ' + "[" * 50_000 + "]" * 50_000 + "}",
+            '{"charging": true, "battery_percent": 46, "note": "' + "🙂" * 100_000 + '"}',
+            b'{"charging": true}',   # bytes from the bridge read as "b'...'"
+        ]
+        for raw in refused:
+            with self.subTest(raw=repr(raw)[:40]):
+                events.health.return_value = raw
+                result = phone.run("device.health", {})
+                self.assert_health_answer(result)
+                self.assertFalse(result["ok"])
+        accepted = {
+            '{"charging": false, "battery_percent": 101, "battery_percent": 46}': {"charging": False, "battery_percent": 46},
+            '{"\\u0063harging": true}': {"charging": True},
+            '  {"battery_percent": -0, "charging": true}\n': {"charging": True, "battery_percent": 0},
+        }
+        for raw, payload in accepted.items():
+            with self.subTest(raw=raw):
+                events.health.return_value = raw
+                self.assertEqual(phone.run("device.health", {}), {"ok": True, "payload": payload})
+
+    def test_health_answer_whose_text_cannot_be_read_is_unavailable(self):
+        class Unreadable:
+            def __str__(self):
+                raise UnicodeError("mgst_secret")
+        events = self.events()
+        events.health.return_value = Unreadable()
+        result = companion_link.PhoneStatus(events).run("device.health", {})
+        self.assertEqual(result, {"ok": False, "error": "device health unavailable"})
+
+    def test_random_ring_and_health_params_through_the_link(self):
+        import random
+        rng, events, sent = random.Random(31), self.events(), []
+        events.ring.return_value = False   # always busy, so every ring Kotlin sees is counted
+        cases = []
+        for n in range(400):
+            command = rng.choice(["call.ring", "device.health"])
+            params = self.params(rng)
+            if rng.random() < 0.2:
+                params = {}
+            if rng.random() < 0.1:
+                params = {rng.choice(self.HEALTH_KEYS): rng.choice(self.HEALTH_VALUES + [self.params(rng)])}
+            cases.append((command, params))
+
+        async def go():
+            session = self.link_session(events, sent)
+            for n, (command, params) in enumerate(cases):
+                session._handle({"method": "link.invoke", "id": str(n), "command": command,
+                                 "params": json.loads(json.dumps(params))})
+            await self.settle(session)
+
+        asyncio.run(asyncio.wait_for(go(), 30))
+        answers = {m["id"]: m for m in sent}
+        self.assertEqual(len(sent), len(cases))
+        rings = 0
+        for n, (command, params) in enumerate(cases):
+            result = {k: v for k, v in answers[str(n)].items() if k not in ("method", "id")}
+            with self.subTest(n=n, command=command):
+                if command == "device.health":
+                    self.assert_health_answer(result)
+                    self.assertTrue(result["ok"])
+                elif params:
+                    self.assertEqual(result, self.RING_REFUSED)
+                else:
+                    rings += 1
+                    self.assertEqual(result, {"ok": True, "payload": {"status": "busy"}})
+        self.assertGreater(rings, 0)
+        self.assertEqual(events.ring.call_count, rings)
+
+    def test_params_that_are_not_an_object_reach_us_as_empty(self):
+        # The SDK replaces non-object params with {} before we see them, so a ring with [1] or "x" rings.
+        # Pinned here so a change in that SDK behaviour is noticed; who may ring is shivvy's call.
+        events, sent = self.events(), []
+        odd = [None, [], [1], "x", "", 0, 1, True, 1.5, [{"answer": True}], "🙂" * 50_000]
+
+        async def go():
+            session = self.link_session(events, sent)
+            for n, params in enumerate(odd):
+                for command in ("call.ring", "device.health"):
+                    session._handle({"method": "link.invoke", "id": f"{command}{n}", "command": command,
+                                     "params": params})
+            session._handle({"method": "link.invoke", "id": "bare", "command": "call.ring"})
+            await self.settle(session)
+
+        asyncio.run(asyncio.wait_for(go(), 10))
+        self.assertEqual(len(sent), 2 * len(odd) + 1)
+        for message in sent:
+            result = {k: v for k, v in message.items() if k not in ("method", "id")}
+            self.check_result(result)
+            self.assertTrue(result["ok"])
+            self.assertLess(len(json.dumps(message)), 120)
+        self.assertEqual(events.ring.call_count, len(odd) + 1)
+        self.assertEqual(events.ring.call_args_list, [mock.call()] * (len(odd) + 1))
+
+    def test_ring_payloads_never_log_their_contents(self):
+        import io
+        import logging
+        marker = "mgst_ring_marker"
+        stream, logger = io.StringIO(), logging.getLogger("musegadget")
+        handler, level = logging.StreamHandler(stream), logger.level
+        logger.addHandler(handler)
+        logger.setLevel(logging.DEBUG)
+        events, sent = self.events(), []
+        try:
+            async def go():
+                session = self.link_session(events, sent)
+                for n, params in enumerate([{marker: 1}, {"x": marker}, {"deep": [[{marker: marker}]]},
+                                            {"🙂" * 1000: marker * 100}]):
+                    for command in ("call.ring", "device.health"):
+                        session._handle({"method": "link.invoke", "id": f"{command}{n}", "command": command,
+                                         "params": params})
+                await self.settle(session)
+            asyncio.run(asyncio.wait_for(go(), 10))
+        finally:
+            logger.removeHandler(handler)
+            logger.setLevel(level)
+        self.assertEqual(len(sent), 8)
+        self.assertIn("invoke call.ring", stream.getvalue())   # the log is live
+        self.assertNotIn(marker, stream.getvalue())
+        self.assertNotIn(marker, json.dumps(sent))
+
     def test_random_and_cut_short_bluetooth_writes_never_escape_to_kotlin(self):
         import random
         network.is_online = lambda *a, **k: True
