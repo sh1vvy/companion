@@ -349,7 +349,7 @@ private fun PlaybackBody(card: PlaybackCard, nowMs: Long, type: Type, unit: Dp, 
             if (card.id == MUSE_SLOT || !card.controls.seek) {
                 ProgressTrack(at, card.lengthS, unit, Modifier.padding(top = unit * 3.6f).rise(reveal, 2))
             } else {
-                Seek(at, card.lengthS, unit, Modifier.padding(top = unit * 3f).rise(reveal, 2)) { onAction(CardAction.Seek(it)) }
+                Seek(at, card.lengthS, unit, Modifier.padding(top = (unit * 3f - 8.dp).coerceAtLeast(0.dp)).rise(reveal, 2)) { onAction(CardAction.Seek(it)) }
             }
             Row(Modifier.fillMaxWidth().padding(top = unit * 0.8f).rise(reveal, 2)) {
                 BasicText(minutesAndSeconds(at), style = type.small.copy(fontFeatureSettings = "tnum"), maxLines = 1)
@@ -364,16 +364,16 @@ private fun PlaybackBody(card: PlaybackCard, nowMs: Long, type: Type, unit: Dp, 
                 horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (card.controls.previous) Box(
-                    Modifier.size(unit * 13).pressable(stringResource(R.string.music_previous)) { onAction(CardAction.Previous) },
+                    Modifier.size(maxOf(48.dp, unit * 13)).pressable(stringResource(R.string.music_previous)) { onAction(CardAction.Previous) },
                     contentAlignment = Alignment.Center,
                 ) { Transport(Transport.Previous, unit * 5.6f, Light) }
                 if (card.controls.toggle) Box(
-                    Modifier.size(unit * 13).background(Play, CircleShape)
+                    Modifier.size(maxOf(48.dp, unit * 13)).background(Play, CircleShape)
                         .pressable(stringResource(if (card.playing) R.string.music_pause else R.string.music_play)) { onAction(CardAction.PlayPause) },
                     contentAlignment = Alignment.Center,
                 ) { Transport(if (card.playing) Transport.Pause else Transport.Play, unit * 4.8f, Color.Black) }
                 if (card.controls.next) Box(
-                    Modifier.size(unit * 13).pressable(stringResource(R.string.music_next)) { onAction(CardAction.Next) },
+                    Modifier.size(maxOf(48.dp, unit * 13)).pressable(stringResource(R.string.music_next)) { onAction(CardAction.Next) },
                     contentAlignment = Alignment.Center,
                 ) { Transport(Transport.Next, unit * 5.6f, Light) }
             }
@@ -838,11 +838,11 @@ private fun Seek(at: Int, length: Int, unit: Dp, modifier: Modifier, onSeek: (In
     val seek by rememberUpdatedState(onSeek)
     val label = stringResource(R.string.music_seek)
     Canvas(
-        modifier.fillMaxWidth().height(32.dp)
+        modifier.fillMaxWidth().height(48.dp)
             .semantics {
                 contentDescription = label
                 progressBarRangeInfo = ProgressBarRangeInfo(at.toFloat(), 0f..length.coerceAtLeast(1).toFloat())
-                setProgress { seek(it.roundToInt()); true }
+                setProgress { seek(it.roundToInt().coerceIn(0, length)); true }
             }
             .pointerInput(length) {
                 detectTapGestures { seek((it.x / size.width * length).roundToInt().coerceIn(0, length)) }
@@ -898,7 +898,7 @@ internal fun Modifier.pressable(label: String?, onClick: () -> Unit): Modifier {
     val sink = animateFloatAsState(if (pressed) 0.94f else 1f, spring(dampingRatio = 0.72f, stiffness = 700f), label = "press")
     return this
         .graphicsLayer { val s = sink.value; scaleX = s; scaleY = s }
-        .clickable(source, indication = null, role = Role.Button, onClickLabel = label, onClick = onClick)
+        .clickable(source, indication = null, role = Role.Button, onClick = onClick)
         .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier)
 }
 

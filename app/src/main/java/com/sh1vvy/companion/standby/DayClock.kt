@@ -2,7 +2,6 @@ package com.sh1vvy.companion.standby
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,14 +58,14 @@ internal fun DayClock(
     ink: () -> Float, compact: () -> Float, wake: @Composable () -> Unit,
 ) {
     val type = TextStyle(fontFamily = InstrumentSans, color = Linen, fontSize = 16.sp, lineHeight = 22.sp)
-    val fit = TextAutoSize.StepBased(12.sp, 17.sp, .5.sp)
+    val fit = fitLine(12, 17)
     val details = Modifier.fold(vertical = false) { 1f - compact() }.fold { 1f - compact() }.graphicsLayer { alpha = ink() }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Row(details.widthIn(max = width), verticalAlignment = Alignment.CenterVertically) {
             BasicText(date, Modifier.weight(1f, fill = false), style = type, maxLines = 1, autoSize = fit, overflow = TextOverflow.Ellipsis)
             home.weather?.let {
                 Spacer(Modifier.width(18.dp))
-                BasicText(it, style = type.copy(color = Apricot), maxLines = 1)
+                BasicText(it, Modifier.widthIn(max = width * .46f), style = type.copy(color = Apricot), autoSize = fitLine(12, 16), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         val clock = with(LocalDensity.current) { size.toSp() }
@@ -92,7 +91,7 @@ internal fun DayClock(
                     Row(Modifier.graphicsLayer { alpha = ink() }, verticalAlignment = Alignment.CenterVertically) {
                         GlyphIcon(Glyph.Alarm, 18.dp, Apricot)
                         Spacer(Modifier.width(6.dp))
-                        BasicText(alarm, style = type.copy(color = Apricot), maxLines = 1)
+                        BasicText(alarm, Modifier.widthIn(max = width * .45f), style = type.copy(color = Apricot), autoSize = fitLine(12, 16), maxLines = 1)
                     }
                 }
                 wake()

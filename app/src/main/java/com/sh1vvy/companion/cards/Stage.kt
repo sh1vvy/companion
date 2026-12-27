@@ -22,6 +22,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp as mix
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -87,6 +89,7 @@ fun CardDeckView(
 /** A dot for standby and one for each card; the one on show stretches into a dash. */
 @Composable
 private fun Rail(places: List<Card>, at: String, unit: Dp, ink: () -> Float, reveal: () -> Float, onGo: (Card?) -> Unit) {
+    val target = minOf(48.dp, unit * 82 / (places.size + 1))
     val standby = stringResource(R.string.standby)
     Row(Modifier.padding(top = unit * 5).rise(reveal, 4).graphicsLayer { alpha = ink() }) {
         (listOf<Card?>(null) + places).forEach { place ->
@@ -95,7 +98,8 @@ private fun Rail(places: List<Card>, at: String, unit: Dp, ink: () -> Float, rev
             val stretch by animateFloatAsState(if (on) 1f else 0f, tween(RAIL_MS, easing = FastOutSlowInEasing), label = "rail")
             Box(
                 // A finger's height to aim at, however small the dots are drawn.
-                Modifier.size(maxOf(unit * 8, RAIL_MIN_W), maxOf(unit * 11, 48.dp))
+                Modifier.size(target, maxOf(unit * 11, 48.dp))
+                    .semantics { selected = on }
                     .pressable((place as? Brief)?.label ?: place?.kind?.label?.let { stringResource(it) } ?: standby) { onGo(place) },
                 contentAlignment = Alignment.Center,
             ) {
@@ -138,7 +142,6 @@ fun Modifier.fold(vertical: Boolean = true, share: () -> Float): Modifier = layo
 }
 
 private const val RAIL_MS = 260
-private val RAIL_MIN_W = 36.dp
 /** A dot not on show: quiet, but still findable (3:1) at daytime card brightness. */
 private val RailRest = Color(0xFF6E5F50)
 
