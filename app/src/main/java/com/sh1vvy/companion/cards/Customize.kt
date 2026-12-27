@@ -305,11 +305,13 @@ private val Knob = Color(0xFF8A7D6F)
 private val Chosen = Color(0xFFEDBF88)
 private val ChosenInk = Color(0xFF1A120A)
 
+internal fun githubUpdatesEnabled(values: Map<String, *>) = values["github"] == true
+
 @Composable
 private fun UpdateCard() {
     val context = LocalContext.current
     val settings = remember { context.getSharedPreferences("updates", 0) }
-    var enabled by remember { mutableStateOf(settings.all.orEmpty()["github"] == true) }
+    var enabled by remember { mutableStateOf(githubUpdatesEnabled(settings.all.orEmpty())) }
     Spacer(Modifier.padding(vertical = 18.dp).fillMaxWidth().height(1.dp).background(Rule))
     BasicText(stringResource(R.string.update_version, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE), style = Body)
     Switch(stringResource(R.string.customize_updates), enabled) {
