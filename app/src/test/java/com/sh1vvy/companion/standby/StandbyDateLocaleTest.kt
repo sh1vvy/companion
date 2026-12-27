@@ -4,10 +4,17 @@ import android.content.res.Configuration
 import android.os.LocaleList
 import android.text.format.DateFormat
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.BroadcastFrameClock
+import androidx.compose.runtime.Recomposer
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.platform.LocalConfiguration
@@ -31,6 +38,9 @@ import com.sh1vvy.companion.cards.spokenTime
 import com.sh1vvy.companion.face.FacePose
 import com.sh1vvy.companion.face.poseAt
 import com.sh1vvy.companion.muse.Wake
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -52,12 +62,17 @@ class StandbyDateLocaleTest {
         softButtons = false,
     )
 
+    private var advanceFrame: (() -> Unit)? = null
+
     private val discard = object : SnapshotHandler {
         override fun newFrameHandler(snapshot: Snapshot, frameCount: Int, fps: Int): SnapshotHandler.FrameHandler =
             Proxy.newProxyInstance(
                 SnapshotHandler.FrameHandler::class.java.classLoader,
                 arrayOf(SnapshotHandler.FrameHandler::class.java),
-            ) { _, _, _ -> null } as SnapshotHandler.FrameHandler
+            ) { _, method, _ ->
+                if (method.name == "handle") advanceFrame?.invoke()
+                null
+            } as SnapshotHandler.FrameHandler
 
         override fun close() {}
     }
@@ -68,6 +83,91 @@ class StandbyDateLocaleTest {
         theme = "android:Theme.Material.NoActionBar",
         snapshotHandler = discard,
     )
+
+    @Test fun rotatingAtMidnightKeepsClockAndDateTogether() = runBlocking {
+        // Resize the same composition so remembered formatters and layout state survive each turn.
+        paparazzi.unsafeUpdateConfig(onePlus7.copy(screenWidth = 1800, screenHeight = 1800))
+        val yearEnd = ZonedDateTime.parse("2027-12-31T23:59:00+05:30[Asia/Kolkata]")
+        val leapEve = yearEnd.plusDays(59)
+        val moments = listOf(yearEnd, yearEnd.plusMinutes(1), leapEve, leapEve.plusMinutes(1),
+            leapEve.plusDays(1), leapEve.plusDays(1).plusMinutes(1), leapEve.plusDays(1).plusMinutes(1))
+        val expected = listOf(
+            "23:59" to "Friday, December 31",
+            "12:00" to "Saturday, January 1",
+            "23:59" to "Monday, February 28",
+            "12:00" to "Tuesday, February 29",
+            "23:59" to "Tuesday, February 29",
+            "12:00" to "Wednesday, March 1",
+            "00:00" to "Wednesday, March 1",
+        )
+        val step = mutableIntStateOf(0)
+        val seen = mutableListOf<Pair<String, String>>()
+        // Drive recomposition directly so the test is independent of other snapshots' Choreographers.
+        val clock = BroadcastFrameClock()
+        val recomposer = Recomposer(Dispatchers.Unconfined + clock)
+        val view = ComposeView(paparazzi.context).apply {
+            setParentCompositionContext(recomposer)
+            setContent {
+                val index = step.intValue
+                val wide = index % 2 == 1
+                val at = moments[index]
+                val cfg = Configuration(LocalConfiguration.current).apply { setLocales(LocaleList(Locale.US)) }
+                val density = androidx.compose.ui.unit.Density(LocalDensity.current.density, if (index % 3 == 0) 0.5f else 3f)
+                CompositionLocalProvider(LocalConfiguration provides cfg, LocalDensity provides density) {
+                    val owner = (LocalView.current as RootForTest).semanticsOwner
+                    Box {
+                        StandbyLayout(
+                            time = clockText(at, !wide),
+                            line = lineText(Glance.Date, at, !wide),
+                            faceLabel = "Face",
+                            lightAngle = lightAngleAt(at.toLocalTime()),
+                            pose = { FacePose() },
+                            drift = { Offset.Zero },
+                            ink = { 0.64f },
+                            modifier = Modifier.size(if (wide) 640.dp else 360.dp, if (wide) 360.dp else 640.dp)
+                                .onGloballyPositioned { layout ->
+                                    if (seen.size != index) return@onGloballyPositioned
+                                    val viewport = layout.boundsInRoot()
+                                    assertEquals(wide, viewport.width > viewport.height)
+                                    val nodes = owner.getAllSemanticsNodes(mergingEnabled = false)
+                                    val face = nodes.single {
+                                        it.config.getOrNull(SemanticsProperties.ContentDescription) == listOf("Face")
+                                    }.boundsInRoot
+                                    val texts = nodes.mapNotNull { node ->
+                                        val text = node.config.getOrNull(SemanticsProperties.Text)?.singleOrNull()
+                                            ?: return@mapNotNull null
+                                        val bounds = node.boundsInRoot
+                                        assertTrue("$text at $bounds in $viewport", !bounds.isEmpty &&
+                                            viewport.inflate(1f).contains(bounds.topLeft) &&
+                                            viewport.inflate(1f).contains(bounds.bottomRight))
+                                        if (text.text == expected[index].first) {
+                                            assertTrue(if (wide) bounds.left >= face.right else bounds.top >= face.bottom)
+                                        }
+                                        text.text
+                                    }
+                                    assertEquals(2, texts.size)
+                                    seen += texts[0] to texts[1]
+                                },
+                        )
+                    }
+                }
+            }
+        }
+        launch(Dispatchers.Unconfined + clock) { recomposer.runRecomposeAndApplyChanges() }
+        advanceFrame = {
+            if (seen.size <= expected.lastIndex) step.intValue = seen.size
+            androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+            clock.sendFrame(seen.size * 100_000_000L)
+        }
+        try {
+            paparazzi.gif(view, end = 1000L, fps = 10)
+        } finally {
+            advanceFrame = null
+            view.disposeComposition()
+            recomposer.cancel()
+        }
+        assertEquals(expected, seen)
+    }
 
     @Test fun clockTextAndLineTextFormatMidnightNoonYearEndAndLeapDay() {
         val kolkata = ZoneId.of("Asia/Kolkata")
