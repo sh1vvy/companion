@@ -89,6 +89,28 @@ class StandbyPictures {
         dial("delivery", HomeLine(Glyph.Parcel, "Books · Arriving by 6 pm"), Offset(1f, 1f))
     }
 
+    // Only the awake, unpaired face shows the setup prompt, including after a night tap.
+    private fun unpaired(device: DeviceConfig) {
+        for (scale in listOf(1f, 2f)) {
+            paparazzi.unsafeUpdateConfig(device.copy(fontScale = scale))
+            for (night in listOf(false, true)) {
+                val at = if (night) LocalTime.of(23, 48) else LocalTime.of(16, 40)
+                val pose = poseAt(5.2, wake = 1f, sleep = if (night) 1f else 0f)
+                paparazzi.snapshot("${if (night) "night" else "day"}_${scale.toInt()}x") {
+                    StandbyLayout(
+                        at.toString(), androidx.compose.ui.res.stringResource(R.string.hold_to_connect), "",
+                        lightAngleAt(at), { pose }, { Offset(1f, 1f) }, { if (night) 0.82f else 1f },
+                    )
+                }
+            }
+        }
+    }
+
+    @Test fun unpairedPortrait() = unpaired(onePlus7)
+    @Test fun unpairedDocked() = unpaired(
+        onePlus7.copy(screenWidth = 2340, screenHeight = 1080, orientation = ScreenOrientation.LANDSCAPE),
+    )
+
     @Test fun afternoon() = draw("afternoon", "16:40", "Alarm at 05:00", LocalTime.of(16, 40), FacePose(), 0.82f, Offset(-1f, -1f))
 
     @Test fun heyMuse() = draw("heyMuse", "11:48", "Alarm at 5:00 AM", LocalTime.of(23, 48),

@@ -46,18 +46,49 @@ class ConnectPictures {
     @Test fun otherFailure() = draw("otherFailure", Pairing.Failed(Pairing.Why.Other))
     @Test fun failed() = draw("failed", Pairing.Failed(Pairing.Why.BluetoothOff))
 
+    private val docked = onePlus7.copy(screenWidth = 2340, screenHeight = 1080, orientation = ScreenOrientation.LANDSCAPE)
+
+    private fun remainingSteps() {
+        draw("wrongKey", Pairing.WrongKey)
+        draw("opening", Pairing.Opening)
+        draw("connecting", Pairing.Paired)
+        draw("permission", Pairing.Failed(Pairing.Why.NoPermission))
+        draw("timeout", Pairing.Failed(Pairing.Why.TimedOut))
+    }
+
+    @Test fun portraitSteps() = remainingSteps()
+
+    @Test fun dockedSteps() {
+        paparazzi.unsafeUpdateConfig(docked)
+        remainingSteps()
+        draw("key", Pairing.NeedsKey)
+        draw("ready", Pairing.Ready)
+        draw("connected", Pairing.Paired, connected = true)
+        draw("bluetooth", Pairing.Failed(Pairing.Why.BluetoothOff))
+        draw("other", Pairing.Failed(Pairing.Why.Other))
+    }
+
+    // ConnectLayout has no clock-dependent styling. Exercise Android night resources too.
+    private fun largeText(device: DeviceConfig) {
+        paparazzi.unsafeUpdateConfig(device.copy(fontScale = 2f, nightMode = com.android.resources.NightMode.NIGHT))
+        draw("key", Pairing.NeedsKey)
+        draw("wrongKey", Pairing.WrongKey)
+        draw("ready", Pairing.Ready)
+        draw("waiting", Pairing.Waiting("MuseGadget7A3F2C"))
+        draw("offline", Pairing.Failed(Pairing.Why.Offline))
+    }
+
+    @Test fun largePortrait() = largeText(onePlus7)
+    @Test fun largeDocked() = largeText(docked)
+
     // The longest step, on its side: the button has to stay in reach.
     @Test fun waitingDocked() {
-        paparazzi.unsafeUpdateConfig(
-            onePlus7.copy(screenWidth = 2340, screenHeight = 1080, orientation = ScreenOrientation.LANDSCAPE),
-        )
+        paparazzi.unsafeUpdateConfig(docked)
         draw("waitingDocked", Pairing.Waiting("MuseGadget7A3F2C"))
     }
 
     @Test fun offlineDocked() {
-        paparazzi.unsafeUpdateConfig(
-            onePlus7.copy(screenWidth = 2340, screenHeight = 1080, orientation = ScreenOrientation.LANDSCAPE),
-        )
+        paparazzi.unsafeUpdateConfig(docked)
         draw("offlineDocked", Pairing.Failed(Pairing.Why.Offline))
     }
 }
