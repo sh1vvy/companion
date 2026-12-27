@@ -6,6 +6,7 @@ import android.app.AlarmManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.database.Cursor
 import android.provider.AlarmClock
 import android.provider.CalendarContract.Instances
 import kotlinx.coroutines.*
@@ -94,27 +95,52 @@ internal fun todayReminders(keys: Set<String>, now: ZonedDateTime) = keys.mapNot
     } else null
 }.sortedBy { it.due }
 
+internal class AgendaWindow(now: ZonedDateTime) {
+    private val day = now.toLocalDate()
+    private val start = day.atStartOfDay(now.zone).toInstant()
+    private val end = day.plusDays(1).atStartOfDay(now.zone).toInstant()
+    // Calendar stores all-day boundaries at UTC midnight.
+    private val utc = day.atStartOfDay(ZoneOffset.UTC).toInstant()
+    private val tomorrow = utc.plusSeconds(86400)
+    val queryStart = minOf(start, utc).toEpochMilli()
+    val queryEnd = maxOf(end, tomorrow).toEpochMilli()
+
+    fun item(title: String?, beginMs: Long?, endMs: Long?, flag: Long?): AgendaItem? {
+        val allDay = when (flag) {
+            0L -> false
+            1L -> true
+            else -> return null
+        }
+        if (beginMs == null || endMs == null || endMs < beginMs) return null
+        val begin = Instant.ofEpochMilli(beginMs)
+        val finish = Instant.ofEpochMilli(endMs)
+        val from = if (allDay) utc else start
+        val until = if (allDay) tomorrow else end
+        // A zero-duration event starting today still belongs to today.
+        if (begin >= until || (begin < from && finish <= from)) return null
+        if (title == null || cardText(title).isEmpty()) return null
+        return AgendaItem(title, begin, allDay)
+    }
+}
+
+// Cursor numeric getters can silently turn missing or malformed values into zero.
+private fun Cursor.number(column: Int): Long? = when (getType(column)) {
+    Cursor.FIELD_TYPE_INTEGER -> getLong(column)
+    Cursor.FIELD_TYPE_STRING -> getString(column)?.toLongOrNull()
+    else -> null
+}
+
 internal fun Context.agenda(now: ZonedDateTime): List<AgendaItem>? {
     if (checkSelfPermission(Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED) return null
-    val day = now.toLocalDate()
-    val start = day.atStartOfDay(now.zone).toInstant()
-    val end = day.plusDays(1).atStartOfDay(now.zone).toInstant()
-    // Calendar stores all-day boundaries at UTC midnight.
-    val utc = day.atStartOfDay(ZoneOffset.UTC).toInstant()
-    val tomorrow = utc.plusSeconds(86400)
+    val window = AgendaWindow(now)
     return runCatching {
         Instances.query(contentResolver, arrayOf(Instances.TITLE, Instances.BEGIN, Instances.END, Instances.ALL_DAY),
-            minOf(start, utc).toEpochMilli(), maxOf(end, tomorrow).toEpochMilli())?.use { rows ->
+            window.queryStart, window.queryEnd)?.use { rows ->
             buildList {
-                while (rows.moveToNext() && size < 32) {
-                    val begin = Instant.ofEpochMilli(rows.getLong(1))
-                    val finish = Instant.ofEpochMilli(rows.getLong(2))
-                    val allDay = rows.getInt(3) != 0
-                    val from = if (allDay) utc else start
-                    val until = if (allDay) tomorrow else end
-                    if (begin < until && (begin >= from || finish > from)) {
-                        add(AgendaItem(rows.getString(0).orEmpty(), begin, allDay))
-                    }
+                while (size < 32 && rows.moveToNext()) {
+                    if (rows.getType(0) != Cursor.FIELD_TYPE_STRING) continue
+                    val item = window.item(rows.getString(0), rows.number(1), rows.number(2), rows.number(3))
+                    if (item != null) add(item)
                 }
             }
         }
