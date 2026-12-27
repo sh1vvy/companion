@@ -1755,6 +1755,153 @@ class ProtocolFuzzTest(unittest.TestCase):
         events.ring.assert_not_called()
         events.addReminder.assert_not_called()
 
+    # Guide and command surface (pyguide)
+
+    UNSUPPORTED = {"ok": False, "error": "unsupported command"}
+    # Near misses of real commands: case, padding, invisible or lookalike characters, and the ones only standby offers.
+    LOOKALIKES = ["Cards.Show", "CARDS.CLEAR", "cards.show ", " reminders.add", "cards.show​", "cards․show",
+                  "cards．show", "сards.show", "reminders.add\x00", "journal.add\n", "cards.show﻿", "cards_show",
+                  "cards", "cards.", ".show", "cards.show.extra", "reminders.list", "reminders.delete",
+                  "journal.read", "cards.read", "device.guide.extra", "🙂", "\ud800", "", "x" * 100_000]
+
+    def test_guide_names_only_offered_commands_and_always_fits(self):
+        import re
+        from musegadget import device_guide
+        for allowed in (False, True, RuntimeError("bridge")):
+            with self.subTest(allowed=repr(allowed)):
+                events = self.events()
+                if isinstance(allowed, BaseException):
+                    events.journalAllowed.side_effect = allowed
+                else:
+                    events.journalAllowed.return_value = allowed
+                phone = companion_link.PhoneStatus(events)
+                guide = companion_link.guide(events)
+                self.assertEqual(device_guide.check(guide), guide)
+                self.assertTrue(all(c == "\n" or c.isprintable() for c in guide))
+                # Every command the guide tells Muse to use is one this phone offers right now.
+                named = set(re.findall(r"`([a-z]+\.[a-z]+)`", guide))
+                self.assertTrue(named)
+                self.assertLessEqual(named, set(phone.specs(node_id="x")))
+                self.assertEqual("journal.add" in named, allowed is True)
+                # Asking again gives the same text: nothing from one request leaks into the next.
+                self.assertEqual(companion_link.guide(events), guide)
+                # Offered commands have specs the SDK can send, and the guide's own name is left to the SDK.
+                link_client.encode_message({"commands": phone.specs(node_id="x")})
+                self.assertNotIn("device.guide", phone.specs(node_id="x"))
+
+    def test_device_guide_is_answered_by_the_sdk_whatever_comes_with_it(self):
+        events, sent = self.events(), []
+        run = mock.Mock(side_effect=AssertionError("device.guide reached the phone"))
+        extras = [{}, {"params": {}}, {"params": {"x": "y" * 100_000}}, {"params": ["a"]}, {"params": "text"},
+                  {"params": None}, {"params": {"lang": "বাংলা", "🙂": [[[[]]]]}}, {"timeout_ms": "soon"},
+                  {"timeout_ms": -1}, {"timeout_ms": 10 ** 30}, {"params": {"component": "weather"}, "extra": True}]
+        near = ["Device.Guide", "device.guide ", "device.guide​", "device．guide", "device_guide"]
+
+        async def go():
+            session = self.link_session(events, sent)
+            session._run_command = run
+            for n, extra in enumerate(extras):
+                self.assertIsNone(session._handle({"method": "link.invoke", "id": f"g{n}", "command": "device.guide", **extra}))
+            # A near miss isn't the guide: it reaches the phone, which refuses it.
+            run.side_effect = companion_link.PhoneStatus(events).run
+            for n, command in enumerate(near):
+                session._handle({"method": "link.invoke", "id": f"n{n}", "command": command, "params": {}})
+            for _ in range(100):
+                if not session._tasks:
+                    break
+                await asyncio.gather(*session._tasks, return_exceptions=True)
+
+        asyncio.run(asyncio.wait_for(go(), 10))
+        answers = {m["id"]: m for m in sent}
+        self.assertEqual(len(answers), len(sent))
+        for n in range(len(extras)):
+            self.assertEqual(answers[f"g{n}"], {"method": "link.result", "id": f"g{n}", "ok": True,
+                                                "payload": {"format": "markdown", "guide": companion_link.GUIDE}})
+        for n in range(len(near)):
+            self.assertEqual(answers[f"n{n}"], {"method": "link.result", "id": f"n{n}", **self.UNSUPPORTED})
+        self.assertEqual(run.call_count, len(near))
+        for method in ("showCard", "clearCard", "addReminder", "ring", "health", "addJournal"):
+            getattr(events, method).assert_not_called()
+
+    def test_unknown_and_lookalike_commands_are_refused_on_both_paths(self):
+        events = self.events()
+        standby = companion_link.PhoneStatus(events).run
+        in_call = lambda command, params: companion_link._run(events, command, params)
+        params = [{}, {"text": "Stretch"}, {"title": "Walk", "in_min": 5}, {"x": "y" * 100_000}]
+        for command in self.LOOKALIKES:
+            for run in (standby, in_call):
+                for p in params:
+                    with self.subTest(command=repr(command[:20]), path="call" if run is in_call else "standby"):
+                        start = time.monotonic()
+                        self.assertEqual(run(command, json.loads(json.dumps(p))), self.UNSUPPORTED)
+                        self.assertLess(time.monotonic() - start, 1)
+        # In a call there is no ringing, health or guide to ask for (the SDK registers no guide there).
+        for command in ("call.ring", "device.health", "device.guide"):
+            self.assertEqual(in_call(command, {}), self.UNSUPPORTED)
+        for method in ("showCard", "clearCard", "addReminder", "ring", "health", "addJournal"):
+            getattr(events, method).assert_not_called()
+
+    def test_unicode_arguments_never_crash_either_path(self):
+        import random
+        pieces = ["İ", "ß", "ﬃ", "é", "́", "🙂", "👨‍👩‍👧", "\U0010ffff", "𒐫", "ǅ", "Σ", "ŉ", "ﷺ",
+                  "বাংলা", "कॉन्टाई", "ＷＥＡＴＨＥＲ", "Weather", "TODAY ", " generic", "​", "﻿",
+                  " ", " ", "\x7f", "\x85", "\ud83d", "🙂", "a" * 39, "x " * 80, "-" * 60, "," * 41]
+        keys = ["component", "title", "text", "city", "now_c", "summary", "at", "date", "in_min", "body", "events",
+                "steps", "hours", "timings", "detail", "heading", "name", "message"]
+        rng, events = random.Random(1227), self.events()
+        phone = companion_link.PhoneStatus(events)
+
+        def text():
+            return "".join(rng.choice(pieces) for _ in range(rng.choice([1, 2, 5, 20, 60])))
+
+        def value(depth=0):
+            roll = rng.random()
+            if depth > 2 or roll < 0.6:
+                return text()
+            if roll < 0.75:
+                return rng.choice([0, 23, 5, True, None, 1.5])
+            if roll < 0.9:
+                return [value(depth + 1) for _ in range(rng.choice([0, 1, 3]))]
+            return {rng.choice(keys): value(depth + 1) for _ in range(rng.randrange(4))}
+
+        commands = ["cards.show", "cards.clear", "reminders.add", "journal.add"]
+        for case in range(3000):
+            command = rng.choice(commands)
+            params = {(text() if rng.random() < 0.2 else rng.choice(keys)): value() for _ in range(rng.randrange(6))}
+            if rng.random() < 0.5:
+                params["component"] = text() if rng.random() < 0.5 else rng.choice(list(card_components.COMPONENTS))
+            params = json.loads(json.dumps(params))
+            before = json.dumps(params)
+            for path, run in (("standby", phone.run), ("call", lambda c, p: companion_link._run(events, c, p))):
+                with self.subTest(case=case, path=path, command=command):
+                    start = time.monotonic()
+                    self.check_result(run(command, params))
+                    self.assertLess(time.monotonic() - start, 1)
+                    self.assertEqual(json.dumps(params), before)
+        self.assertGreater(events.showCard.call_count, 0)
+        for call in events.showCard.call_args_list:
+            card = self.strict(call.args[0])
+            self.assertEqual(card_components.normalize(card), card)
+            for text_value in (v for v in card.values() if isinstance(v, str)):
+                self.assertTrue(text_value.isprintable() and text_value.strip())
+                self.assertFalse(any("\ud800" <= c <= "\udfff" for c in text_value))
+
+    def test_worst_case_text_in_every_argument_is_checked_quickly(self):
+        events = self.events()
+        phone = companion_link.PhoneStatus(events)
+        for slow in (("-----begin " * 91)[:1000], ("-----BEGIN a\n" * 77)[:1000], "sk-" * 333, "🙂" * 1000,
+                     ("é" * 500), ("a" * 9 + " ") * 100):
+            cases = [("cards.show", {"text": slow}), ("cards.show", {"component": slow, "text": "Hi"}),
+                     ("cards.show", {"component": "note", "body": slow}),
+                     ("cards.show", {"text": "Hi", **{f"k{i}": [slow] * 24 for i in range(31)}}),
+                     ("journal.add", {"title": "Bus", "body": slow}), ("reminders.add", {"title": slow, "in_min": 5})]
+            for command, params in cases:
+                with self.subTest(command=command, slow=slow[:12]):
+                    start = time.monotonic()
+                    self.check_result(phone.run(command, params))
+                    self.check_result(companion_link._run(events, command, params))
+                    self.assertLess(time.monotonic() - start, 1)
+
     def test_a_dropped_link_while_commands_run_never_hangs(self):
         events, sent, release = self.events(), [], threading.Event()
         events.addReminder.side_effect = lambda _: release.wait(5) and True
