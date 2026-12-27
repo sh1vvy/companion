@@ -1298,5 +1298,298 @@ class ResilienceTest(unittest.TestCase):
         self.assertEqual(sent, ["1970-01-01", "2026-12-27", "2099-12-31"])
 
 
+
+class ProtocolFuzzTest(unittest.TestCase):
+    """Round 2: whatever the SDK's decoder can hand over, split, cut short, mistyped or followed by a dropped link."""
+
+    STRINGS = ["", " ", "Contai", "Walk", "10:00", "24:00", "9:5", "2026-12-27", "2026-02-30", "\x00", "a\nb",
+               " ", "\ud800", "‮evil", "🙂" * 41, "x" * 161, "y" * 1001, "token", "1234", "weather",
+               "generic", "playback", "today", "Movie Night", "café"]
+    NUMBERS = [0, -1, 1, 70, 71, -101, 86400, 86401, 2 ** 63, -(2 ** 63), 1e308, -0.0, 0.5,
+               float("nan"), float("inf"), float("-inf"), True, False, None]
+    KEYS = ["component", "title", "text", "city", "now_c", "summary", "high_c", "low_c", "hours", "events", "at", "c",
+            "date", "repeats", "artist", "length_s", "position_s", "playing", "service", "detail", "steps", "when",
+            "what", "done", "cinema", "timings", "format", "seats", "screen", "in_min", "body", "heading", "", "x"]
+    COMMANDS = ["cards.show", "cards.clear", "reminders.add", "journal.add", "device.health", "call.ring", "",
+                "CARDS.SHOW", " cards.show", "cards.show\x00", "system.run", "file.read", "device.guide", "x" * 5000]
+
+    @classmethod
+    def value(cls, rng, depth=0):
+        roll = rng.random()
+        if depth > 3 or roll < 0.45:
+            return rng.choice(cls.STRINGS)
+        if roll < 0.75:
+            return rng.choice(cls.NUMBERS)
+        if roll < 0.88:
+            return [cls.value(rng, depth + 1) for _ in range(rng.choice([0, 1, 3, 6, 25]))]
+        return cls.params(rng, depth + 1)
+
+    @classmethod
+    def params(cls, rng, depth=0):
+        return {rng.choice(cls.KEYS): cls.value(rng, depth) for _ in range(rng.randrange(7))}
+
+    @staticmethod
+    def strict(text):
+        def refuse(token):
+            raise AssertionError(f"non-finite {token}")
+        return json.loads(text, parse_constant=refuse)
+
+    def events(self):
+        events = mock.Mock(spec=["showCard", "clearCard", "addReminder", "ring", "health", "journalAllowed",
+                                 "addJournal"])
+        events.addReminder.return_value = events.addJournal.return_value = True
+        events.ring.return_value = True
+        events.health.return_value = '{"battery_percent": 46, "charging": true}'
+        events.journalAllowed.return_value = True
+        return events
+
+    def check_result(self, result):
+        self.assertIsInstance(result, dict)
+        self.assertIs(type(result["ok"]), bool)
+        self.strict(json.dumps(result))
+        link_client.encode_message({"method": "link.result", "id": "i", **result})
+        if not result["ok"]:
+            self.assertEqual(set(result), {"ok", "error"})
+            self.assertLess(len(result["error"]), 60)   # never an echo of the payload
+
+    def test_random_payloads_never_crash_and_only_clean_data_reaches_kotlin(self):
+        import random
+        rng, events = random.Random(20261227), self.events()
+        phone = companion_link.PhoneStatus(events)
+        accepted = 0
+        for case in range(4000):
+            command, params = rng.choice(self.COMMANDS), self.params(rng)
+            if rng.random() < 0.3:
+                params = dict(params, component=rng.choice(list(card_components.COMPONENTS) + ["film", "Boarding pass"]))
+            if rng.random() < 0.05:
+                params = {}
+            # Only what the SDK's JSON decoder could produce: decode what was encoded.
+            params = json.loads(json.dumps(params))
+            before = json.dumps(params)
+            with self.subTest(case=case, command=command[:20]):
+                start = time.monotonic()
+                result = phone.run(command, params)
+                self.assertLess(time.monotonic() - start, 1)
+                self.check_result(result)
+                self.assertEqual(json.dumps(params), before)   # never changed in place
+                accepted += result["ok"]
+        self.assertGreater(accepted, 50)
+        for call in events.showCard.call_args_list:
+            card = self.strict(call.args[0])
+            # What Kotlin is shown is already clean: normalizing it again changes nothing.
+            self.assertEqual(card_components.normalize(card), card)
+            for text in (v for v in card.values() if isinstance(v, str)):
+                self.assertTrue(text.isprintable() and text.strip())
+        for call in events.addReminder.call_args_list:
+            self.assertTrue(phone_reminders.valid(self.strict(call.args[0])))
+        for call in events.addJournal.call_args_list:
+            self.assertLessEqual(set(self.strict(call.args[0])), {"title", "body"})
+
+    def test_failing_or_odd_kotlin_answers_are_contained(self):
+        boom = RuntimeError("secret-ish text from Kotlin")
+        cases = [
+            ("cards.show", {"text": "Stretch"}, "showCard", boom, False),
+            ("cards.clear", {}, "clearCard", boom, False),
+            ("reminders.add", {"title": "Walk", "in_min": 5}, "addReminder", boom, False),
+            ("reminders.add", {"title": "Walk", "in_min": 5}, "addReminder", None, False),
+            ("journal.add", {"title": "Bus"}, "addJournal", boom, False),
+            ("journal.add", {"title": "Bus"}, "addJournal", False, False),
+            ("journal.add", {"title": "Bus"}, "journalAllowed", boom, False),
+            ("journal.add", {"title": "Bus"}, "journalAllowed", "true", False),   # only a real True counts
+            ("journal.add", {"title": "Bus"}, "journalAllowed", 1, False),
+        ]
+        for command, params, method, answer, ok in cases:
+            with self.subTest(command=command, method=method, answer=answer):
+                events = self.events()
+                target = getattr(events, method)
+                if isinstance(answer, BaseException):
+                    target.side_effect = answer
+                else:
+                    target.return_value = answer
+                phone = companion_link.PhoneStatus(events)
+                result = phone.run(command, params)
+                self.check_result(result)
+                self.assertEqual(result["ok"], ok)
+                self.assertNotIn("secret", json.dumps(result))
+                # The offered commands and guide never fail because of it either.
+                self.assertIn("cards.show", phone.specs())
+                self.assertIsInstance(companion_link.guide(events), str)
+
+    def link_session(self, events, sent, failing_send=False):
+        phone = companion_link.PhoneStatus(events)
+        session = link_client.LinkSession(
+            noise_host="host", vm_id="vm", vm_auth_token="a", run_command=phone.run,
+            device=link_client.DeviceDescription("node", "Companion", "1", phone.specs(), guide=companion_link.GUIDE),
+        )
+
+        async def send(message):
+            if failing_send:
+                raise ConnectionError("link dropped")
+            link_client.encode_message(message)
+            sent.append(message)
+        session.send = send
+        return session
+
+    def test_split_mistyped_and_oversized_frames_through_the_sdk_decoder(self):
+        import random
+        rng, events, sent = random.Random(7), self.events(), []
+        weather = {"component": "weather", "city": "Contai", "now_c": 23, "summary": "Clear"}
+        invokes = [
+            {"method": "link.invoke", "id": "1", "command": "cards.show", "params": weather},
+            {"method": "link.invoke", "id": "2", "command": "cards.show", "params": ["not", "a", "dict"]},
+            {"method": "link.invoke", "id": "3", "command": "cards.show", "params": "text"},
+            {"method": "link.invoke", "id": "4", "command": "cards.show"},
+            {"method": "link.invoke", "id": "5", "command": ["cards.show"], "params": weather},
+            {"method": "link.invoke", "id": "6", "command": None, "params": {}},
+            {"method": "link.invoke", "id": "7", "command": 5, "params": {}},
+            {"method": "link.invoke", "id": "8", "command": "device.health", "params": {}, "timeout_ms": "soon"},
+            {"method": "link.invoke", "id": "9", "command": "device.health", "params": {}, "timeout_ms": [1]},
+            {"method": "link.invoke", "id": "10", "command": "call.ring", "params": {"x": 1}},
+            {"method": "link.invoke", "id": "11", "command": "reminders.add",
+             "params": {"title": "Walk", "in_min": "20"}},
+            {"method": "link.invoke", "id": "12", "command": "device.guide", "params": {}},
+            {"method": "link.invoke", "id": "13", "command": "cards.show", "params": {"text": "x" * 200_000}},
+            {"method": "link.invoke", "id": {"nested": True}, "command": "cards.clear", "params": {}},
+            {"method": "link.invoke", "id": "", "command": "cards.clear", "params": {}},   # no id: no answer
+            {"method": "link.invoke", "command": "cards.clear", "params": {}},
+            {"method": "link.invoke", "id": "14", "command": "cards.show",
+             "params": {"text": "Stretch", "extra": json.loads("[" * 900 + "]" * 900)}},
+        ]
+        stream = b""
+        for message in invokes:
+            stream += link_client.encode_message(message)
+        for junk in (b"{", b"[1]", b'"text"', b"\xff\xfe", b"null", b"", b'{"method": "link.invoke"', b"[" * 5000):
+            stream += struct.pack("<I", len(junk)) + junk
+        # The last one claims more than the decoder takes; everything before it is still answered.
+        stream += link_client.encode_message({"method": "link.invoke", "id": "15", "command": "cards.clear", "params": {}})
+        stream += struct.pack("<I", link_client.MAX_INBOUND_MESSAGE + 1) + b"x" * 10
+
+        async def run():
+            session, decoder, framing = self.link_session(events, sent), link_client.MessageDecoder(), []
+            position = 0
+            while position < len(stream):
+                size = rng.choice([1, 2, 3, 4, 5, 17, 4096])
+                try:
+                    for message in decoder.feed(stream[position:position + size]):
+                        self.assertIsNone(session._handle(message))
+                    decoder.check()
+                except ValueError:
+                    framing.append(position)
+                    break
+                position += size
+            for _ in range(100):
+                if not session._tasks:
+                    break
+                await asyncio.gather(*session._tasks, return_exceptions=True)
+            return framing
+
+        framing = asyncio.run(asyncio.wait_for(run(), 10))
+        self.assertEqual(len(framing), 1)
+        answers = {m["id"] if isinstance(m["id"], str) else "nested": m for m in sent}
+        self.assertEqual(len(sent), len(answers))   # one answer per invoke, never two
+        self.assertEqual(set(answers), {str(n) for n in range(1, 16)} | {"nested"})
+        ok = {key for key, m in answers.items() if m["ok"]}
+        # Missing or mistyped params arrive as {} (an empty card is refused); a timeout that isn't a number is ignored.
+        self.assertEqual(ok, {"1", "8", "9", "12", "nested", "15"})
+        for message in sent:
+            self.assertEqual(message["method"], "link.result")
+            if not message["ok"]:
+                self.assertLess(len(message["error"]), 60)
+        events.showCard.assert_called_once()
+        events.ring.assert_not_called()
+        events.addReminder.assert_not_called()
+
+    def test_a_dropped_link_while_commands_run_never_hangs(self):
+        events, sent, release = self.events(), [], threading.Event()
+        events.addReminder.side_effect = lambda _: release.wait(5) and True
+        events.health.side_effect = RuntimeError("kotlin")
+        before = threading.active_count()
+
+        async def run():
+            session, tasks = self.link_session(events, sent, failing_send=True), []
+            for number, command, params in ((1, "reminders.add", {"title": "Walk", "in_min": 5}),
+                                            (2, "device.health", {}), (3, "cards.show", {"text": "Stretch"})):
+                session._handle({"method": "link.invoke", "id": str(number), "command": command, "params": params})
+                tasks += session._tasks - set(tasks)
+            await asyncio.sleep(0.1)
+            release.set()   # the slow one finishes after the link went
+            return await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), 5)
+
+        start = time.monotonic()
+        results = asyncio.run(run())
+        self.assertLess(time.monotonic() - start, 5)
+        # Each answer fails only on the dropped link, as a connection error, never as a crash in Python's code.
+        self.assertEqual(len(results), 3)
+        self.assertTrue(all(isinstance(r, ConnectionError) for r in results))
+        self.assertEqual(sent, [])
+        events.addReminder.assert_called_once()
+        self.wait_threads(before)
+
+    @staticmethod
+    def wait_threads(count, timeout=5):
+        deadline = time.monotonic() + timeout
+        while threading.active_count() > count and time.monotonic() < deadline:
+            time.sleep(0.01)
+
+    def test_random_and_cut_short_bluetooth_writes_never_escape_to_kotlin(self):
+        import random
+        network.is_online = lambda *a, **k: True
+        tls.client_context = lambda: None
+        rng, radio, events = random.Random(1), FakeRadio(), Events()
+        messages = [b'{"action":"get_device_info"}', b'{"action":"wifi_scan"}', b'{"action":"provision_v2","ssid":5}',
+                    b'{"action":null}', b"{}", b"[]", b'{"action":"x"}' + b" " * 9000]
+        with tempfile.TemporaryDirectory() as home:
+            thread = threading.Thread(target=lambda: companion_link.pair(home, radio, events), daemon=True)
+            thread.start()
+            try:
+                self.assertTrue(events.opened.wait(10))
+                start = time.monotonic()
+                for _ in range(3000):
+                    roll = rng.random()
+                    if roll < 0.4:
+                        packet = rng.randbytes(rng.choice([0, 1, 2, 3, 4, 20, 163, 600]))
+                    elif roll < 0.7:   # a chunk header with any index and total
+                        packet = bytes([0xFE, rng.randrange(256), rng.randrange(256)]) + rng.randbytes(rng.randrange(40))
+                    else:
+                        message = rng.choice(messages)
+                        packet = rng.choice(encode_chunks(message, 163 if len(message) > 4000 else rng.choice([20, 163])))
+                        if rng.random() < 0.3:
+                            packet = packet[:rng.randrange(len(packet) + 1)]
+                    radio.on_write(bytearray(packet))   # runs on Kotlin's GATT thread: nothing may raise
+                self.assertLess(time.monotonic() - start, 5)
+            finally:
+                companion_link.cancel_pairing()
+                thread.join(10)
+        self.assertFalse(thread.is_alive())
+        self.assertIsNone(companion_link._pairing)
+
+    def test_call_link_dropping_mid_command_ends_the_call(self):
+        muse, gate = FakeMuse(stays=True), threading.Event()
+
+        class Slow(CallEvents):
+            def addReminder(self, data):
+                gate.wait(5)
+                return super().addReminder(data)
+
+        events = Slow()
+
+        def during(_):
+            run = muse.options["run_command"]
+            worker = threading.Thread(target=lambda: run("reminders.add", {"title": "Walk", "in_min": 5}, None))
+            worker.start()
+            time.sleep(0.05)
+            companion_link.hang_up(7)   # the call ends while Kotlin is still saving
+            time.sleep(0.1)
+            gate.set()
+            worker.join(5)
+            self.assertFalse(worker.is_alive())
+
+        start = time.monotonic()
+        end, seen, _ = TalkTest.talk(self, muse, during=during, events=events)
+        self.assertLess(time.monotonic() - start, 8)
+        self.assertEqual(end, "ended")
+        self.assertIn("reminder:Walk", seen)
+        self.assertIsNone(companion_link._call)
+
 if __name__ == "__main__":
     unittest.main()
