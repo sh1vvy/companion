@@ -118,6 +118,10 @@ tools/build-wakeword.sh              # once per checkout and after deleting the 
 ./gradlew :app:installDebug           # onto a connected phone
 ```
 
+Gradle caches task outputs in each checkout's `.gradle/build-cache/` because Android resource outputs can
+refer to another worktree's manifest. Dependency downloads stay shared. If an existing checkout has stale
+outputs, run `./gradlew --no-build-cache clean :app:assembleDebug` once after building the runner.
+
 Unit tests and lint can run without the native runner. Without a `local.properties`, set `ANDROID_HOME`.
 The Python tests run outside Gradle:
 
