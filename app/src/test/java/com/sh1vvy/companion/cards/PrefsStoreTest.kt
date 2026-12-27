@@ -227,4 +227,61 @@ class PrefsStoreTest {
         store.update { it.copy(ringAway = true, museJournal = true, weatherCity = City.Durgapur) }
         assertEquals(store.prefs.value, PrefsStore.now(file))
     }
+
+    @Test fun wrongTypesAndExtremeScalarsKeepDefaultsAcrossBothReaders() {
+        val file = MemoryPrefs()
+        PrefsStore(file).update { CardPrefs() }
+        val keys = file.values.keys - setOf("shown", "hidden")
+        val invalid = listOf(
+            null, "true", "false", "24", " Silent", "x".repeat(65536), setOf("true"),
+            Int.MIN_VALUE, Int.MAX_VALUE, Long.MIN_VALUE, Long.MAX_VALUE, 1, 24L, 72000L,
+            10f, Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY,
+        )
+        for ((index, value) in invalid.withIndex()) {
+            for (key in keys) file.values[key] = value
+            assertEquals("store case $index", CardPrefs(), PrefsStore(file).prefs.value)
+            assertEquals("now case $index", CardPrefs(), PrefsStore.now(file))
+        }
+    }
+
+    @Test fun onlyExactNumericChoicesSurviveAlongsideValidSettings() {
+        for (seconds in listOf(71999, 72000, 72001, 84599, 84600, 84601, 86400)) {
+            for (delay in listOf(9, 10, 11, 59, 60, 61)) {
+                val prefs = PrefsStore.decode(mapOf(
+                    "bedtime" to seconds, "recede" to delay, "clock" to 12, "ring" to "Silent",
+                ))
+                assertEquals(when (seconds) {
+                    72000 -> LocalTime.of(20, 0)
+                    84600 -> LocalTime.of(23, 30)
+                    else -> LocalTime.of(22, 30)
+                }, prefs.bedtime)
+                assertEquals(if (delay == 10 || delay == 60) delay else 30, prefs.recedeAfterS)
+                assertEquals(false, prefs.clock24)
+                assertEquals(RingAlert.Silent, prefs.ringAlert)
+            }
+        }
+    }
+
+    @Test fun damagedHiddenWithoutUsableBackupKeepsRecognizableCardsHidden() {
+        val file = MemoryPrefs()
+        file.values["hidden"] = setOf(null, "Journal", "Today", "Retired", 1)
+        file.values["shown"] = "Weather"
+        val expected = CardPrefs(shown = CardKind.entries.toSet() - CardKind.Journal - CardKind.Today)
+        assertEquals(expected, PrefsStore.now(file))
+        PrefsStore(file).update { it.copy(clock24 = true) }
+        assertEquals(expected.copy(clock24 = true), PrefsStore.now(file))
+    }
+
+    @Test fun damagedLegacyListDoesNotRestoreEveryLegacyCard() {
+        val prefs = PrefsStore.decode(mapOf("shown" to setOf("Weather", null, "Retired", 42)))
+        assertEquals(setOf(CardKind.Weather, CardKind.Movie, CardKind.Journal), prefs.shown)
+    }
+
+    @Test fun twoDamagedListsRetainRestrictionsFromBoth() {
+        val prefs = PrefsStore.decode(mapOf(
+            "shown" to setOf("Weather", "Today", null),
+            "hidden" to setOf("Journal", "Today", 1),
+        ))
+        assertEquals(setOf(CardKind.Weather, CardKind.Movie), prefs.shown)
+    }
 }
