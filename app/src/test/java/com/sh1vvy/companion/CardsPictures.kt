@@ -217,7 +217,34 @@ class CardsPictures {
     )
 
     @Test fun reminderAtNight() = nightCard("reminderAtNight", reminder)
+    @Test fun weatherAtNight() = nightCard("weatherAtNight", weather)
     @Test fun playbackAtNight() = nightCard("playbackAtNight", song)
+    @Test fun dockedWeatherAtNight() {
+        paparazzi.unsafeUpdateConfig(docked)
+        nightCard("dockedWeatherAtNight", weather)
+    }
+    @Test fun dockedPlaybackAtNight() {
+        paparazzi.unsafeUpdateConfig(docked)
+        nightCard("dockedPlaybackAtNight", song)
+    }
+
+    @Test fun longNamesLargeText() {
+        val longCity = weather.copy(place = "Santiago de Compostela, Galicia, Spain")
+        val longTrack = song.copy(
+            title = "The Last Train Home Along the Coast (Live at the Harbour Theatre)",
+            artist = "June and the Midnight Harbour Orchestra",
+        )
+        fun pictures(orientation: String, device: DeviceConfig) {
+            paparazzi.unsafeUpdateConfig(device.copy(fontScale = 2f))
+            card("${orientation}Weather", longCity)
+            nightCard("${orientation}WeatherAtNight", longCity)
+            card("${orientation}Playback", longTrack)
+            nightCard("${orientation}PlaybackAtNight", longTrack)
+        }
+        pictures("portrait", onePlus7)
+        pictures("docked", docked)
+    }
+
     @Test fun movieAtNight() = nightCard("movieAtNight", movieTicket, listOf(movieTicket))
 
     @Test fun dockedMovieAtNight() {
