@@ -120,7 +120,8 @@ internal fun todayCard(day: LocalDate, events: List<AgendaItem>, zone: ZoneId): 
     val items = events.filter { it.title.isNotBlank() }
         // All-day, and already going when the day began, have no time of their own today.
         .map { it to (if (it.allDay || it.start < start) null else it.start.atZone(zone).toLocalTime()) }
-        .sortedWith(compareBy({ it.second != null }, { it.second }))
+        // During a fall-back hour a later instant can have an earlier wall time.
+        .sortedBy { (event, at) -> if (at == null) null else event.start }
         .mapNotNull { (event, at) ->
             val title = cardText(event.title)
             if (title.isEmpty()) null else TodayCard.Event(at, title)

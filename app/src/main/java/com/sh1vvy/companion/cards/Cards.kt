@@ -159,19 +159,26 @@ private fun Cursor.number(column: Int): Long? = when (getType(column)) {
     else -> null
 }
 
+internal fun AgendaWindow.items(rows: Cursor): List<AgendaItem> = buildList {
+    // Event IDs repeat across occurrences. Titles can match even for different events.
+    val seen = mutableSetOf<Pair<Long, Instant>>()
+    while (size < 32 && rows.moveToNext()) {
+        if (rows.number(4) == Instances.STATUS_CANCELED.toLong()) continue
+        if (rows.getType(0) != Cursor.FIELD_TYPE_STRING) continue
+        val item = item(rows.getString(0), rows.number(1), rows.number(2), rows.number(3)) ?: continue
+        val id = rows.number(5)
+        if (id == null || seen.add(id to item.start)) add(item)
+    }
+}
+
 internal fun Context.agenda(now: ZonedDateTime): List<AgendaItem>? {
     if (checkSelfPermission(Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED) return null
     val window = AgendaWindow(now)
     return runCatching {
-        Instances.query(contentResolver, arrayOf(Instances.TITLE, Instances.BEGIN, Instances.END, Instances.ALL_DAY),
+        Instances.query(contentResolver, arrayOf(Instances.TITLE, Instances.BEGIN, Instances.END, Instances.ALL_DAY,
+            Instances.STATUS, Instances.EVENT_ID),
             window.queryStart, window.queryEnd)?.use { rows ->
-            buildList {
-                while (size < 32 && rows.moveToNext()) {
-                    if (rows.getType(0) != Cursor.FIELD_TYPE_STRING) continue
-                    val item = window.item(rows.getString(0), rows.number(1), rows.number(2), rows.number(3))
-                    if (item != null) add(item)
-                }
-            }
+            window.items(rows)
         }
     }.getOrNull()
 }
