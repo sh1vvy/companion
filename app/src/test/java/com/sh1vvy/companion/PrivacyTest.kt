@@ -18,19 +18,26 @@ class PrivacyTest {
         .newDocumentBuilder().parse(source(path)).documentElement
 
     private fun Element.all(tag: String) = getElementsByTagName(tag).let { list -> (0 until list.length).map { list.item(it) as Element } }
-    private fun Element.android(name: String) = getAttributeNS("http://schemas.android.com/apk/res/android", name)
+    private val androidNamespace = "http://schemas.android.com/apk/res/android"
+    private fun Element.android(name: String) = getAttributeNS(androidNamespace, name)
 
     @Test fun permissionsAreExactlyTheReviewedOnes() {
         // A new permission widens what the app can reach. Add it here only once shivvy has agreed to it.
-        val asked = xml("src/main/AndroidManifest.xml").all("uses-permission").map { it.android("name").substringAfterLast('.') }
+        val manifest = xml("src/main/AndroidManifest.xml")
+        val asked = manifest.all("*").filter { it.tagName.startsWith("uses-permission") }
+        val legacy = setOf("android.permission.BLUETOOTH", "android.permission.BLUETOOTH_ADMIN")
+        for (permission in asked) {
+            val name = permission.android("name")
+            assertEquals(name, if (name in legacy) "30" else "", permission.android("maxSdkVersion"))
+        }
         assertEquals(
-            sortedSetOf(
-                "INTERNET", "READ_CALENDAR", "SET_ALARM", "RECORD_AUDIO", "CAMERA", "VIBRATE", "MODIFY_AUDIO_SETTINGS",
+            listOf(
+                "INTERNET", "READ_CALENDAR", "RECORD_AUDIO", "CAMERA", "VIBRATE", "MODIFY_AUDIO_SETTINGS",
                 "BLUETOOTH_ADVERTISE", "BLUETOOTH_CONNECT", "BLUETOOTH", "BLUETOOTH_ADMIN", "FOREGROUND_SERVICE",
                 "FOREGROUND_SERVICE_CONNECTED_DEVICE", "CHANGE_NETWORK_STATE", "ACCESS_NETWORK_STATE",
                 "POST_NOTIFICATIONS", "USE_FULL_SCREEN_INTENT", "REQUEST_INSTALL_PACKAGES",
-            ),
-            asked.toSortedSet(),
+            ).map { "android.permission.$it" }.plus("com.android.alarm.permission.SET_ALARM").sorted(),
+            asked.map { it.android("name") }.sorted(),
         )
     }
 
@@ -40,6 +47,9 @@ class PrivacyTest {
         assertEquals("false", app.android("allowBackup"))
         assertEquals("@xml/data_extraction_rules", app.android("dataExtractionRules"))
         val rules = xml("src/main/res/xml/data_extraction_rules.xml")
+        assertEquals("data-extraction-rules", rules.tagName)
+        assertTrue(rules.all("cross-platform-transfer").isEmpty())
+        assertFalse(app.hasAttributeNS(androidNamespace, "backupAgent"))
         val domains = setOf("root", "file", "database", "sharedpref", "external",
             "device_root", "device_file", "device_database", "device_sharedpref")
         for (section in listOf("cloud-backup", "device-transfer")) {
@@ -48,10 +58,52 @@ class PrivacyTest {
             assertEquals(section, domains, part.all("exclude").filter { it.getAttribute("path") == "." }
                 .map { it.getAttribute("domain") }.toSet())
         }
-        // Only the activity is reachable from other apps; its services and receiver stay private.
+    }
+
+    @Test fun onlyTheLauncherIsPublicInTheAppManifest() {
+        val app = xml("src/main/AndroidManifest.xml").all("application").single()
+        val launcher = app.all("activity").single()
+        assertEquals(".MainActivity", launcher.android("name"))
+        assertEquals("true", launcher.android("exported"))
+        assertTrue(app.all("activity-alias").isEmpty())
+        val filter = launcher.all("intent-filter").single()
+        assertEquals("android.intent.action.MAIN", filter.all("action").single().android("name"))
+        assertEquals("android.intent.category.LAUNCHER", filter.all("category").single().android("name"))
+        assertTrue(filter.all("data").isEmpty())
         for (tag in listOf("service", "receiver", "provider")) {
-            for (part in manifest.all(tag)) assertEquals(part.android("name"), "false", part.android("exported"))
+            for (part in app.all(tag)) assertEquals(part.android("name"), "false", part.android("exported"))
         }
+        assertEquals(".muse.DeclineReceiver", app.all("receiver").single().android("name"))
+        // The launcher and the system notification listener are the only filters.
+        assertEquals(2, app.all("intent-filter").size)
+    }
+
+    @Test fun linkAndPlaybackKeepTheirNarrowRoles() {
+        val services = xml("src/main/AndroidManifest.xml").all("service")
+        assertEquals(2, services.size)
+        val link = services.single { it.android("name") == ".muse.LinkService" }
+        assertEquals("connectedDevice", link.android("foregroundServiceType"))
+        val listener = services.single { it.android("name") == ".cards.PlaybackListener" }
+        assertEquals("", listener.android("foregroundServiceType"))
+        assertEquals("android.permission.BIND_NOTIFICATION_LISTENER_SERVICE", listener.android("permission"))
+        val filter = listener.all("intent-filter").single()
+        assertEquals("android.service.notification.NotificationListenerService", filter.all("action").single().android("name"))
+        val types = listener.all("meta-data").single { it.android("name") == "android.service.notification.default_filter_types" }
+        // Omitting the value is different from explicitly requesting no notification types.
+        assertTrue(types.hasAttributeNS(androidNamespace, "value"))
+        assertEquals("", types.android("value"))
+    }
+
+    @Test fun installerCanOnlyBeGrantedFilesFromTheUpdatesCache() {
+        val provider = xml("src/main/AndroidManifest.xml").all("provider").single()
+        assertEquals("androidx.core.content.FileProvider", provider.android("name"))
+        assertEquals("${'$'}{applicationId}.updates", provider.android("authorities"))
+        assertEquals("true", provider.android("grantUriPermissions"))
+        val paths = provider.all("meta-data").single { it.android("name") == "android.support.FILE_PROVIDER_PATHS" }
+        assertEquals("@xml/update_paths", paths.android("resource"))
+        val share = xml("src/main/res/xml/update_paths.xml").all("*").single()
+        assertEquals("cache-path", share.tagName)
+        assertEquals("updates/", share.getAttribute("path"))
     }
 
     @Test fun everythingThatWidensPrivacyStartsOff() {
