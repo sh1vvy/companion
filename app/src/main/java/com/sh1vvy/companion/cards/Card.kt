@@ -26,6 +26,7 @@ data class WeatherCard(
     val lowC: Int? = null,
     /** The next few hours, up to five. */
     val hours: List<Hour> = emptyList(),
+    val dailyHighs: Map<LocalDate, Int> = emptyMap(),
 ) : Card {
     override val kind get() = CardKind.Weather
     data class Hour(val at: LocalTime, val c: Int)
@@ -110,12 +111,16 @@ data class CardPrefs(
     val shown: Set<CardKind> = CardKind.entries.toSet(),
     /** null follows the phone's setting. */
     val clock24: Boolean? = null,
+    val windDown: Boolean = true,
+    val bedtime: LocalTime = LocalTime.of(22, 30),
+    val privateBriefs: Boolean = false,
     val showAlarm: Boolean = true,
     val recedeAfterS: Int = 30,
     /** How Muse calling is announced, besides the screen. */
     val ringAlert: RingAlert = RingAlert.Sound,
 ) {
     companion object {
+        val Bedtimes = (40..47).map { LocalTime.of(it / 2, it % 2 * 30) }
         val RecedeChoices = listOf(10, 30, 60)
     }
 }

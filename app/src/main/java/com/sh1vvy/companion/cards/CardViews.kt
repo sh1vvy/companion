@@ -90,10 +90,14 @@ fun CardView(
         verticalArrangement = Arrangement.Center,
     ) {
         Row(Modifier.rise(reveal, 0), verticalAlignment = Alignment.CenterVertically) {
-            GlyphIcon(card.kind.glyph, unit * 6, Gold)
+            val glyph = if (card is Brief) {
+                if (card.evening) Glyph.Moon else Glyph.Sun
+            } else card.kind.glyph
+            GlyphIcon(glyph, unit * 6, Gold)
             Spacer(Modifier.width(unit * 2))
             BasicText(
                 when (card) {
+                    is Brief -> card.label
                     is Push -> card.title.ifEmpty { stringResource(card.kind.label) }
                     is WeatherCard -> card.place
                     is PlaybackCard -> card.service
@@ -107,6 +111,20 @@ fun CardView(
             ) { GlyphIcon(Glyph.Close, unit * 4.4f, Quiet) }
         }
         when (card) {
+            is Brief -> {
+                BasicText(if (card.evening) "Rest well" else "Good morning",
+                    Modifier.padding(top = unit * 2).rise(reveal, 1), style = type.headline)
+                val date = cardDate(card.day, LocalConfiguration.current.locales[0])
+                BasicText(date, Modifier.padding(bottom = unit * 3).rise(reveal, 1), style = type.small)
+                card.rows.forEachIndexed { index, (icon, words) ->
+                    Row(Modifier.padding(vertical = unit * 2).rise(reveal, index + 2),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        GlyphIcon(icon, unit * 5, Gold)
+                        Spacer(Modifier.width(unit * 3))
+                        BasicText(words, style = type.event, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
             is Push -> BasicText(
                 card.text, Modifier.padding(top = unit * 4).rise(reveal, 1),
                 style = if (card.text.length > 60) type.body else type.headline,

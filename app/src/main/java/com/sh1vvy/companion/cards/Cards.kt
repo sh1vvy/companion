@@ -75,7 +75,7 @@ internal fun todayReminders(keys: Set<String>, now: ZonedDateTime) = keys.mapNot
     } else null
 }.sortedBy { it.due }
 
-private fun Context.agenda(now: ZonedDateTime): List<AgendaItem>? {
+internal fun Context.agenda(now: ZonedDateTime): List<AgendaItem>? {
     if (checkSelfPermission(Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED) return null
     val day = now.toLocalDate()
     val start = day.atStartOfDay(now.zone).toInstant()

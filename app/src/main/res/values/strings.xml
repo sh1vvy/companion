@@ -119,7 +119,7 @@
     <string name="ring_sound">Sound</string>
     <string name="ring_vibrate">Vibrate</string>
     <string name="ring_silent">Silent</string>
-    <string name="customize_night">Night runs from 10:30 pm to 5 am. Tap once to wake, again to talk. Hold a card to come back here.</string>
+    <string name="customize_night">While asleep, tap once to wake, again to talk. Hold a card to come back here.</string>
     <plurals name="seconds">
         <item quantity="one">%1$d second</item>
         <item quantity="other">%1$d seconds</item>

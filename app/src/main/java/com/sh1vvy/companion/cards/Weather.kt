@@ -3,17 +3,30 @@ package com.sh1vvy.companion.cards
 import android.os.SystemClock
 import org.json.JSONObject
 import java.net.URL
+import java.time.LocalDate
+import kotlin.math.roundToInt
 import javax.net.ssl.HttpsURLConnection
 
 enum class City(val latitude: Double, val longitude: Double) {
     Contai(21.78, 87.75), Durgapur(23.52, 87.31)
 }
 
-data class Weather(val city: City, val celsius: Double, val wmoCode: Int)
+data class Weather(val city: City, val celsius: Double, val wmoCode: Int, val highs: Map<LocalDate, Int> = emptyMap())
 
 internal fun parseWeather(city: City, body: String): Weather {
-    val current = JSONObject(body).getJSONObject("current")
-    return Weather(city, current.getDouble("temperature_2m"), current.getInt("weather_code"))
+    val root = JSONObject(body)
+    val current = root.getJSONObject("current")
+    val daily = root.optJSONObject("daily")
+    val dates = daily?.optJSONArray("time")
+    val temperatures = daily?.optJSONArray("temperature_2m_max")
+    val highs = buildMap {
+        if (dates != null && temperatures != null) for (i in 0 until dates.length()) {
+            val date = runCatching { LocalDate.parse(dates.optString(i)) }.getOrNull() ?: continue
+            val high = temperatures.optDouble(i)
+            if (high.isFinite()) put(date, high.roundToInt())
+        }
+    }
+    return Weather(city, current.getDouble("temperature_2m"), current.getInt("weather_code"), highs)
 }
 
 private val cache = mutableMapOf<City, Pair<Long, Weather?>>()
@@ -23,7 +36,8 @@ private val cache = mutableMapOf<City, Pair<Long, Weather?>>()
     cache[city]?.let { (until, value) -> if (now < until) return value }
     val result = runCatching {
         val url = URL("https://api.open-meteo.com/v1/forecast?latitude=${city.latitude}" +
-            "&longitude=${city.longitude}&current=temperature_2m,weather_code")
+            "&longitude=${city.longitude}&current=temperature_2m,weather_code" +
+            "&daily=temperature_2m_max&timezone=Asia%2FKolkata&forecast_days=2")
         val connection = url.openConnection() as HttpsURLConnection
         try {
             connection.instanceFollowRedirects = false

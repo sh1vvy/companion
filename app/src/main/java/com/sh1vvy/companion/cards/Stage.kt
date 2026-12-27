@@ -85,7 +85,7 @@ private fun Rail(places: List<Card>, at: String, unit: Dp, ink: () -> Float, rev
         (listOf<Card?>(null) + places).forEach { place ->
             val on = place?.id == at
             Box(
-                Modifier.size(unit * 8, unit * 11).pressable(place?.kind?.label?.let { stringResource(it) } ?: standby) { onGo(place) },
+                Modifier.size(unit * 8, unit * 11).pressable((place as? Brief)?.label ?: place?.kind?.label?.let { stringResource(it) } ?: standby) { onGo(place) },
                 contentAlignment = Alignment.Center,
             ) {
                 Box(

@@ -119,6 +119,31 @@ fun Customize(
                     }
                 }
             }
+            Switch("Wind down until " + spokenTime(java.time.LocalTime.of(5, 0), h24), prefs.windDown) {
+                onChange(prefs.copy(windDown = it))
+            }
+            if (prefs.windDown) {
+                CardPrefs.Bedtimes.chunked(4).forEach { times ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        times.forEach { time ->
+                            val on = time == prefs.bedtime
+                            Box(
+                                Modifier.weight(1f).heightIn(min = 48.dp)
+                                    .background(if (on) Chosen else Color.Black, RoundedCornerShape(50))
+                                    .selectable(on, role = Role.RadioButton) { onChange(prefs.copy(bedtime = time)) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                BasicText(spokenTime(time, h24, tight = true),
+                                    style = Body.copy(fontSize = 14.sp, color = if (on) ChosenInk else Low))
+                            }
+                        }
+                    }
+                }
+                Switch("Show events and reminders automatically", prefs.privateBriefs) {
+                    onChange(prefs.copy(privateBriefs = it))
+                }
+                BasicText("Includes tomorrow’s calendar. Anyone nearby can read titles on standby and in briefs.", style = Note)
+            }
             BasicText(stringResource(R.string.customize_night), Modifier.padding(top = 26.dp), style = Note)
         }
     }

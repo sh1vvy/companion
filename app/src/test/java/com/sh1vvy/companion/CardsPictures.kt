@@ -5,6 +5,8 @@ import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
 import com.android.resources.Density
 import com.android.resources.ScreenOrientation
+import com.sh1vvy.companion.cards.briefFor
+import com.sh1vvy.companion.cards.WEATHER_CARD
 import com.sh1vvy.companion.cards.AgendaItem
 import com.sh1vvy.companion.cards.AlarmCard
 import com.sh1vvy.companion.cards.CardData
@@ -104,6 +106,25 @@ class CardsPictures {
     @Test fun talkingMessage() {
         paparazzi.unsafeUpdateConfig(docked)
         talking("talkingMessage", Push("Garden", "The rain should ease by four."))
+    }
+
+    @Test fun briefs() {
+        val start = morning.withHour(5).withMinute(0)
+        val end = start.minusHours(6).minusMinutes(30)
+        val data = listOf(weather.copy(id = WEATHER_CARD, dailyHighs = mapOf(today.day to 28)), today, reminder)
+        val prefs = CardPrefs(privateBriefs = true)
+        val evening = briefFor(end, prefs, data, start, false)!!
+        val dawn = briefFor(start, prefs, data, null, false)!!
+        card("morningPortrait", dawn, start, places = all + dawn)
+        paparazzi.unsafeUpdateConfig(docked)
+        card("morning", dawn, start, places = all + dawn, drift = Offset(1f, 1f))
+        card("windDown", evening, end, pose = poseAt(5.2, wake = 0f, sleep = 1f),
+            ink = 0.6f, cardInk = 0.6f, places = all + evening, drift = Offset(-1f, -1f))
+        paparazzi.snapshot("tomorrow") {
+            StandbyLayout(time = "10:31", line = "Tomorrow · ${evening.line}", faceLabel = "",
+                lightAngle = lightAngleAt(end.toLocalTime()), pose = { poseAt(5.2, wake = 0f, sleep = 1f) },
+                drift = { Offset(1f, 1f) }, ink = { 0.6f })
+        }
     }
 
     @Test fun weather() = card("weather", weather)
