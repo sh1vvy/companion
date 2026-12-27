@@ -1,5 +1,8 @@
 package com.sh1vvy.companion.cards
 
+import com.sh1vvy.companion.ActionButton
+import com.sh1vvy.companion.ButtonTone
+import com.sh1vvy.companion.actionSurface
 import android.content.res.Configuration
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -270,7 +273,7 @@ private fun AlarmBody(card: AlarmCard, now: ZonedDateTime, h24: Boolean, type: T
             CardDivider(Modifier.padding(top = unit * 3.6f, bottom = unit * 3f).rise(reveal, 3))
             Pill(
                 stringResource(if (card.skipped) R.string.alarm_restore else R.string.alarm_skip), type, unit,
-                Modifier.fillMaxWidth().rise(reveal, 3),
+                Modifier.fillMaxWidth().rise(reveal, 3), tone = ButtonTone.Tonal,
             ) { onAction(CardAction.Skip) }
         }
     }
@@ -296,7 +299,7 @@ private fun PlaybackBody(card: PlaybackCard, nowMs: Long, type: Type, unit: Dp, 
             if (card.id == MUSE_SLOT || !card.controls.seek) {
                 ProgressTrack(at, card.lengthS, unit, Modifier.padding(top = unit * 3.6f).rise(reveal, 2))
             } else {
-                Seek(at, card.lengthS, unit, Modifier.padding(top = (unit * 3f - 8.dp).coerceAtLeast(0.dp)).rise(reveal, 2)) { onAction(CardAction.Seek(it)) }
+                Seek(at, card.lengthS, Modifier.padding(top = (unit * 3f - 8.dp).coerceAtLeast(0.dp)).rise(reveal, 2)) { onAction(CardAction.Seek(it)) }
             }
             Row(Modifier.fillMaxWidth().padding(top = unit * 0.8f).rise(reveal, 2)) {
                 BasicText(minutesAndSeconds(at), style = type.small.copy(fontFeatureSettings = "tnum"), maxLines = 1)
@@ -311,16 +314,16 @@ private fun PlaybackBody(card: PlaybackCard, nowMs: Long, type: Type, unit: Dp, 
                 horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (card.controls.previous) Box(
-                    Modifier.size(maxOf(48.dp, unit * 13)).pressable(stringResource(R.string.music_previous)) { onAction(CardAction.Previous) },
+                    Modifier.size(maxOf(48.dp, unit * 13)).actionSurface(stringResource(R.string.music_previous), fill = ButtonTone.Tonal.fill) { onAction(CardAction.Previous) },
                     contentAlignment = Alignment.Center,
                 ) { Transport(Transport.Previous, unit * 5.6f, Light) }
                 if (card.controls.toggle) Box(
-                    Modifier.size(maxOf(48.dp, unit * 13)).background(Play, CircleShape)
-                        .pressable(stringResource(if (card.playing) R.string.music_pause else R.string.music_play)) { onAction(CardAction.PlayPause) },
+                    Modifier.size(maxOf(48.dp, unit * 13))
+                        .actionSurface(fill = Play, selected = card.playing, label = stringResource(if (card.playing) R.string.music_pause else R.string.music_play)) { onAction(CardAction.PlayPause) },
                     contentAlignment = Alignment.Center,
                 ) { Transport(if (card.playing) Transport.Pause else Transport.Play, unit * 4.8f, Color.Black) }
                 if (card.controls.next) Box(
-                    Modifier.size(maxOf(48.dp, unit * 13)).pressable(stringResource(R.string.music_next)) { onAction(CardAction.Next) },
+                    Modifier.size(maxOf(48.dp, unit * 13)).actionSurface(stringResource(R.string.music_next), fill = ButtonTone.Tonal.fill) { onAction(CardAction.Next) },
                     contentAlignment = Alignment.Center,
                 ) { Transport(Transport.Next, unit * 5.6f, Light) }
             }
@@ -375,7 +378,7 @@ private fun ReminderBody(card: ReminderCard, now: ZonedDateTime, h24: Boolean, t
         CardDivider(Modifier.padding(top = unit * 3.6f, bottom = unit * 3f).rise(reveal, 3))
         Row(Modifier.fillMaxWidth().rise(reveal, 3), horizontalArrangement = Arrangement.SpaceBetween) {
             Pill(stringResource(if (card.done) R.string.undo else R.string.done), type, unit) { onAction(CardAction.Done) }
-            if (!card.done && !card.snoozed) Pill(stringResource(R.string.reminder_later, SNOOZE_MIN), type, unit) { onAction(CardAction.Later(SNOOZE_MIN)) }
+            if (!card.done && !card.snoozed) Pill(stringResource(R.string.reminder_later, SNOOZE_MIN), type, unit, tone = ButtonTone.Tonal) { onAction(CardAction.Later(SNOOZE_MIN)) }
         }
     }
 }
@@ -781,19 +784,13 @@ private fun Marked(
 }
 
 @Composable
-private fun Pill(text: String, type: Type, unit: Dp, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Box(
-        modifier.heightIn(min = 48.dp)
-            .background(PillFill, RoundedCornerShape(50))
-            .pressable(null, onClick = onClick)
-            .padding(horizontal = unit * 5, vertical = unit * 3.5f),
-        contentAlignment = Alignment.Center,
-    ) { BasicText(text, style = type.body.copy(color = PillInk, textAlign = TextAlign.Center), maxLines = 1) }
+private fun Pill(text: String, type: Type, unit: Dp, modifier: Modifier = Modifier, tone: ButtonTone = ButtonTone.Filled, onClick: () -> Unit) {
+    ActionButton(text, tone, modifier, style = type.body, inset = unit * 5, onClick = onClick)
 }
 
 /** The song's place: drag or tap anywhere along it. Drags here never turn into swipes. */
 @Composable
-private fun Seek(at: Int, length: Int, unit: Dp, modifier: Modifier, onSeek: (Int) -> Unit) {
+private fun Seek(at: Int, length: Int, modifier: Modifier, onSeek: (Int) -> Unit) {
     var dragging by remember { mutableFloatStateOf(-1f) }
     val seek by rememberUpdatedState(onSeek)
     val label = stringResource(R.string.music_seek)
@@ -820,10 +817,17 @@ private fun Seek(at: Int, length: Int, unit: Dp, modifier: Modifier, onSeek: (In
     ) {
         val share = if (dragging >= 0f) dragging else if (length > 0) at.toFloat() / length else 0f
         val y = size.height / 2
-        val track = 3.dp.toPx()
-        drawRoundRect(Ash, Offset(0f, y - track / 2), Size(size.width, track), CornerRadius(track))
-        drawRoundRect(Gold, Offset(0f, y - track / 2), Size(size.width * share, track), CornerRadius(track))
-        drawCircle(Gold, (unit * 2f).toPx(), Offset(size.width * share, y))
+        val track = 12.dp.toPx()
+        val half = (if (dragging >= 0f) 1.dp else 2.dp).toPx()
+        val x = half + (size.width - 2 * half) * share.coerceIn(0f, 1f)
+        val gap = half + 6.dp.toPx()
+        fun segment(start: Float, end: Float, color: Color) {
+            if (end > start) drawRoundRect(color, Offset(start, y - track / 2), Size(end - start, track), CornerRadius(track / 2))
+        }
+        segment(0f, x - gap, Gold)
+        segment(x + gap, size.width, Ash)
+        if (size.width - x > gap + track) drawCircle(Gold, 2.dp.toPx(), Offset(size.width - track / 2, y))
+        drawRoundRect(Gold, Offset(x - half, y - 20.dp.toPx()), Size(half * 2, 40.dp.toPx()), CornerRadius(half))
     }
 }
 
@@ -851,8 +855,12 @@ private fun Transport(kind: Transport, size: Dp, color: Color) {
 
 /** A quiet press: it sinks a little under the finger, with no ripple lighting up the black. */
 @Composable
-internal fun Modifier.pressable(label: String?, enabled: Boolean = true, onClick: () -> Unit): Modifier {
-    val source = remember { MutableInteractionSource() }
+internal fun Modifier.pressable(
+    label: String?,
+    enabled: Boolean = true,
+    source: MutableInteractionSource = remember { MutableInteractionSource() },
+    onClick: () -> Unit,
+): Modifier {
     val pressed by source.collectIsPressedAsState()
     // Sinks and settles on a soft spring rather than snapping, so a quick tap still reads as a press.
     val sink = animateFloatAsState(if (pressed) 0.94f else 1f, spring(dampingRatio = 0.72f, stiffness = 700f), label = "press")
@@ -903,6 +911,4 @@ internal val Light = Scheme.onSurface
 internal val Low = Scheme.onSurfaceVariant
 internal val Gold = Scheme.primary
 internal val Ash = Color(0xFF504337)
-private val PillFill = Color(0xFF261C12)
-private val PillInk = Color(0xFFFFCC91)
 private val Play = Color(0xFFEDBF88)

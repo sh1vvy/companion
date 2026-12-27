@@ -13,9 +13,9 @@
 
     <string name="talk">Talk to Muse</string>
     <string name="wake_label">Hey Muse</string>
-    <string name="wake_off">○ Hey Muse off</string>
+    <string name="wake_off">Hey Muse off</string>
     <string name="wake_starting">… Hey Muse starting</string>
-    <string name="wake_listening">● Hey Muse on</string>
+    <string name="wake_listening">Hey Muse on</string>
     <string name="wake_unavailable">Hey Muse unavailable</string>
     <string name="hang_up">End the call</string>
     <string name="answer">Answer</string>
