@@ -173,6 +173,30 @@ class LinkTest(unittest.TestCase):
             self.assertEqual(phone.run("call.ring", {}), {"ok": True, "payload": {"status": status}})
         self.assertEqual(events.ring.call_args_list, [mock.call(), mock.call()])
 
+    def test_card_sequence_only_forwards_accepted_updates_in_order(self):
+        events = mock.Mock(spec=["showCard", "clearCard"])
+        phone = companion_link.PhoneStatus(events)
+        large = {"text": "a" * 1000}
+        self.assertTrue(phone.run("cards.show", large)["ok"])
+        self.assertFalse(phone.run("cards.show", {"text": "b" * 1001})["ok"])
+        self.assertFalse(phone.run("cards.clear", {"component": "generic"})["ok"])
+        self.assertTrue(phone.run("cards.show", large)["ok"])
+        row = {"title": "Walk"}
+        today = {"component": "today", "events": [row] * 24}
+        self.assertTrue(phone.run("cards.show", today)["ok"])
+        today["events"].append(row)
+        self.assertFalse(phone.run("cards.show", today)["ok"])
+        for _ in range(2):
+            self.assertTrue(phone.run("cards.clear", {})["ok"])
+        self.assertTrue(phone.run("cards.show", {"text": "Next"})["ok"])
+
+        clipped = {"component": "generic", "text": "a" * 159 + "…"}
+        self.assertEqual([name for name, _, _ in events.mock_calls],
+                         ["showCard", "showCard", "showCard", "clearCard", "clearCard", "showCard"])
+        self.assertEqual([json.loads(call.args[0]) for call in events.showCard.call_args_list],
+                         [clipped, clipped, {"component": "today", "events": [row] * 3},
+                          {"component": "generic", "text": "Next"}])
+
     def test_cards(self):
         events = mock.Mock(spec=["showCard", "clearCard"])
         phone = companion_link.PhoneStatus(events)
