@@ -1,20 +1,28 @@
 package com.sh1vvy.companion.standby
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -22,8 +30,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -32,23 +40,17 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
-import com.sh1vvy.companion.InstrumentSans
 import com.sh1vvy.companion.Palette
 import com.sh1vvy.companion.R
-import com.sh1vvy.companion.cards.Glyph
-import com.sh1vvy.companion.cards.GlyphIcon
-import com.sh1vvy.companion.cards.pressable
 import com.sh1vvy.companion.face.Face
 import com.sh1vvy.companion.face.FacePose
 import kotlin.math.exp
@@ -56,11 +58,11 @@ import kotlin.math.pow
 
 /**
  * Muse calling: the whole screen is about it for up to 30 seconds. The face comes forward, large, and light
- * rings out of it in time with the chime. Answer and Decline are big and far apart; tapping the face answers
- * too. A brush anywhere else does nothing, so a call is never declined by accident. Stateless, so tests can
- * draw it.
+ * rings out of it in time with the chime. Answer and Decline are large, unmissable M3 Expressive stadium
+ * buttons set far apart; tapping the face answers too. A brush anywhere else does nothing, so a call is
+ * never declined by accident. Stateless, so tests can draw it.
  *
- * Lit pixels are few and it never lasts long: the rings are thin, Answer is the one filled shape.
+ * Lit pixels stay restrained on true black and gently dimmed at night.
  *
  * @param since seconds since it started ringing; read while drawing, so the chime and rings stay in step
  * @param night quieter light, for 2am
@@ -83,7 +85,10 @@ fun RingingLayout(
     val answer by rememberUpdatedState(onAnswer)
     val touched by rememberUpdatedState(onTouch)
     BoxWithConstraints(
-        modifier.fillMaxSize().background(Color.Black)
+        modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .displayCutoutPadding()
             .onGloballyPositioned { at.screen = it }
             // Swallows every touch meant for standby underneath. Only the face answers.
             .pointerInput(Unit) {
@@ -98,7 +103,8 @@ fun RingingLayout(
         val wide = maxWidth > maxHeight
         val w = maxWidth
         val h = maxHeight
-        val faceSize = if (wide) min(maxHeight * 0.72f, maxWidth * 0.40f) else min(maxWidth * 0.86f, maxHeight * 0.46f)
+        val faceSize = if (wide) min(h * 0.72f, w * 0.39f) else min(w * 0.84f, h * 0.44f)
+        val panelWidth = if (wide) min(w * 0.48f, 440.dp) else w - 40.dp
         val answerLabel = stringResource(R.string.answer)
         val face = @Composable {
             Box(Modifier.size(faceSize).drawBehind { drawRipples(since(), glow) }) {
@@ -111,29 +117,32 @@ fun RingingLayout(
                 )
             }
         }
-        val title = @Composable { Title(name, if (wide) 52.sp else 58.sp) }
-        val buttons = @Composable { gap: Dp -> Buttons(since, glow, gap, onAnswer, onDecline) }
+        val title = @Composable { Title(name, wide, panelWidth, glow) }
+        val buttons = @Composable { gap: Dp -> ExpressiveCallActions(since, glow, wide, gap, onAnswer, onDecline) }
 
         if (wide) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 face()
-                Spacer(Modifier.width(w * 0.08f))
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Spacer(Modifier.width(w * 0.06f))
+                Column(Modifier.widthIn(max = panelWidth), horizontalAlignment = Alignment.CenterHorizontally) {
                     title()
-                    Spacer(Modifier.height(min(54.dp, h * 0.13f)))
-                    buttons(w * 0.08f)
+                    Spacer(Modifier.height(min(48.dp, h * 0.11f)))
+                    buttons(min(44.dp, w * 0.05f))
                 }
             }
         } else {
-            Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Spacer(Modifier.weight(0.9f))
+            Column(
+                Modifier.fillMaxSize().padding(horizontal = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Spacer(Modifier.weight(0.85f))
                 title()
-                Spacer(Modifier.weight(0.5f))
+                Spacer(Modifier.weight(0.45f))
                 face()
-                Spacer(Modifier.weight(0.9f))
-                buttons(w * 0.26f)
+                Spacer(Modifier.weight(0.85f))
+                buttons(min(44.dp, w * 0.12f))
                 // Thumb height on a phone stood up on a desk, clear of the bottom edge.
-                Spacer(Modifier.height(min(96.dp, h * 0.1f)))
+                Spacer(Modifier.height(min(84.dp, h * 0.09f)))
             }
         }
     }
@@ -145,67 +154,153 @@ private class Places {
 }
 
 @Composable
-private fun Title(name: String, size: androidx.compose.ui.unit.TextUnit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+private fun Title(name: String, wide: Boolean, maxWidth: Dp, glow: Float) {
+    val inkAlpha = lerp(0.76f, 1f, glow)
+    Column(Modifier.widthIn(max = maxWidth), horizontalAlignment = Alignment.CenterHorizontally) {
         BasicText(
             name,
-            style = TextStyle(
-                color = RingInk, fontFamily = InstrumentSans, fontSize = size, lineHeight = size,
-                letterSpacing = (-0.035).em, textAlign = TextAlign.Center,
-            ),
+            style = RingCallType.displayCaller(if (wide) 52.sp else 58.sp)
+                .copy(color = RingCallColors.OnSurface.copy(alpha = inkAlpha)),
+            autoSize = fitLine(34, if (wide) 52 else 58),
             maxLines = 1,
         )
-        Spacer(Modifier.height(10.dp))
-        BasicText(
-            stringResource(R.string.ring_calling),
-            style = TextStyle(color = RingLine, fontFamily = InstrumentSans, fontSize = 19.sp, lineHeight = 24.sp, textAlign = TextAlign.Center),
-            maxLines = 1,
-        )
+        Spacer(Modifier.height(14.dp))
+        Row(
+            Modifier
+                .clip(RingCallShapes.Pill)
+                .background(RingCallColors.PrimaryContainer.copy(alpha = lerp(0.65f, 1f, glow)))
+                .border(1.dp, RingCallColors.Primary.copy(alpha = 0.30f * glow), RingCallShapes.Pill)
+                .padding(horizontal = 18.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Canvas(Modifier.size(8.dp)) {
+                drawCircle(RingCallColors.Primary.copy(alpha = inkAlpha))
+            }
+            Spacer(Modifier.width(9.dp))
+            BasicText(
+                stringResource(R.string.ring_calling),
+                style = RingCallType.LabelLarge.copy(
+                    color = RingCallColors.OnPrimaryContainer.copy(alpha = inkAlpha),
+                    fontSize = 16.sp,
+                    lineHeight = 20.sp,
+                ),
+                autoSize = fitLine(13, 16),
+                maxLines = 1,
+            )
+        }
     }
 }
 
 @Composable
-private fun Buttons(since: () -> Double, glow: Float, gap: Dp, onAnswer: () -> Unit, onDecline: () -> Unit) {
+private fun ExpressiveCallActions(
+    since: () -> Double,
+    glow: Float,
+    wide: Boolean,
+    gap: Dp,
+    onAnswer: () -> Unit,
+    onDecline: () -> Unit,
+) {
+    val buttonWidth = if (wide) 124.dp else 132.dp
+    val buttonHeight = if (wide) 80.dp else 84.dp
     Row(horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.Top) {
-        RoundButton(stringResource(R.string.decline), onDecline) {
-            Box(
-                Modifier.size(BUTTON).border(1.5.dp, DeclineInk.copy(alpha = 0.9f), CircleShape),
-                contentAlignment = Alignment.Center,
-            ) { GlyphIcon(Glyph.Phone, 32.dp, DeclineInk, Modifier.graphicsLayer { rotationZ = 135f }) }
-        }
-        RoundButton(stringResource(R.string.answer), onAnswer) {
-            Box(
-                Modifier.size(BUTTON)
-                    // Swells a little with each chime, and a soft light spills round it.
-                    .drawBehind {
-                        val swell = answerSwell(since())
-                        val r = size.minDimension / 2
-                        drawCircle(
-                            Brush.radialGradient(
-                                0f to Palette.Glow.copy(alpha = 0.30f * glow * (0.5f + swell)),
-                                1f to Color.Transparent,
-                                center = center, radius = r * 1.9f,
-                            ),
-                            radius = r * 1.9f,
-                        )
-                    }
-                    .graphicsLayer { val s = 1f + 0.06f * answerSwell(since()); scaleX = s; scaleY = s }
-                    .background(AnswerFill.copy(alpha = lerp(0.7f, 1f, glow)), CircleShape),
-                contentAlignment = Alignment.Center,
-            ) { GlyphIcon(Glyph.Phone, 32.dp, AnswerInk) }
-        }
+        StadiumActionButton(
+            label = stringResource(R.string.decline),
+            symbol = CallSymbol.CallEnd,
+            container = RingCallColors.Error.copy(alpha = lerp(0.68f, 1f, glow)),
+            content = RingCallColors.OnError.copy(alpha = lerp(0.82f, 1f, glow)),
+            rim = RingCallColors.OnError.copy(alpha = 0.14f * glow),
+            width = buttonWidth,
+            height = buttonHeight,
+            glow = glow,
+            pulse = null,
+            onClick = onDecline,
+        )
+        StadiumActionButton(
+            label = stringResource(R.string.answer),
+            symbol = CallSymbol.Call,
+            container = RingCallColors.Primary.copy(alpha = lerp(0.70f, 1f, glow)),
+            content = RingCallColors.OnPrimary,
+            rim = Palette.Light.copy(alpha = 0.25f * glow),
+            width = buttonWidth,
+            height = buttonHeight,
+            glow = glow,
+            pulse = since,
+            onClick = onAnswer,
+        )
     }
 }
 
 @Composable
-private fun RoundButton(label: String, onClick: () -> Unit, circle: @Composable () -> Unit) {
+private fun StadiumActionButton(
+    label: String,
+    symbol: CallSymbol,
+    container: Color,
+    content: Color,
+    rim: Color,
+    width: Dp,
+    height: Dp,
+    glow: Float,
+    pulse: (() -> Double)?,
+    onClick: () -> Unit,
+) {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(if (pressed) 0.93f else 1f, RingCallMotion.fastSpatial(), label = "ringPress")
+    val restingRadius = height / 2
+    val radius by animateDpAsState(morphedRadius(pressed, restingRadius, 24.dp), RingCallMotion.fastSpatial(), label = "ringCorner")
+    val shape = RoundedCornerShape(radius)
+    val labelAlpha = lerp(0.68f, 0.88f, glow)
+
     Column(
-        Modifier.pressable(label, onClick = onClick),
+        Modifier
+            .widthIn(min = width, max = width + 24.dp)
+            .clickable(source, indication = null, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        circle()
+        Box(
+            Modifier
+                .size(width, height)
+                .then(
+                    if (pulse != null) {
+                        Modifier
+                            // Swells with each chime while warm light blooms softly around the pill.
+                            .drawBehind {
+                                val swell = answerSwell(pulse())
+                                val r = size.maxDimension * 0.88f
+                                drawCircle(
+                                    Brush.radialGradient(
+                                        0f to Palette.Glow.copy(alpha = 0.30f * glow * (0.5f + swell)),
+                                        1f to Color.Transparent,
+                                        center = center,
+                                        radius = r,
+                                    ),
+                                    radius = r,
+                                )
+                            }
+                            .graphicsLayer {
+                                val s = pressScale * (1f + 0.055f * answerSwell(pulse()))
+                                scaleX = s
+                                scaleY = s
+                            }
+                    } else {
+                        Modifier.graphicsLayer { scaleX = pressScale; scaleY = pressScale }
+                    },
+                )
+                .clip(shape)
+                .background(container)
+                .border(1.dp, rim, shape),
+            contentAlignment = Alignment.Center,
+        ) {
+            CallSymbolIcon(symbol, 34.dp, content)
+        }
         Spacer(Modifier.height(14.dp))
-        BasicText(label, style = TextStyle(color = RingLine, fontFamily = InstrumentSans, fontSize = 17.sp, lineHeight = 22.sp))
+        BasicText(
+            label,
+            style = RingCallType.LabelLarge.copy(color = RingCallColors.OnSurface.copy(alpha = labelAlpha)),
+            autoSize = fitLine(14, 17),
+            maxLines = 1,
+        )
     }
 }
 
@@ -218,11 +313,11 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawRipples(since: 
         val fade = (1f - p).pow(1.6f)
         // A wide soft band under a crisp line, so it reads as light and not as a drawn circle.
         drawCircle(
-            Palette.Glow.copy(alpha = 0.10f * fade * glow),
+            Palette.Glow.copy(alpha = 0.11f * fade * glow),
             radius = radius, center = center, style = Stroke(lerp(18.dp.toPx(), 34.dp.toPx(), p)),
         )
         drawCircle(
-            Palette.Light.copy(alpha = 0.55f * fade * glow),
+            Palette.Light.copy(alpha = 0.56f * fade * glow),
             radius = radius, center = center, style = Stroke(lerp(2.5.dp.toPx(), 1.dp.toPx(), p)),
         )
     }
@@ -258,10 +353,3 @@ private const val RIPPLE_REACH = 0.85f
 /** The face's body radius as a share of its canvas, as Face draws it awake. */
 private const val BODY = 0.36f * 1.05f * 1.04f
 private const val NIGHT_GLOW = 0.6f
-private val BUTTON = 80.dp
-
-private val RingInk = Color(0xFFF4E4CC)
-private val RingLine = RingInk.copy(alpha = 0.72f)
-private val AnswerFill = Color(0xFFEDBF88)
-private val AnswerInk = Color(0xFF1A120A)
-private val DeclineInk = Color(0xFFE0907E)

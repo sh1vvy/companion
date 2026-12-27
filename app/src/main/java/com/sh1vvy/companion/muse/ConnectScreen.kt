@@ -13,11 +13,15 @@ import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,6 +31,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.displayCutoutPadding
@@ -39,7 +45,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -61,24 +67,26 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
-import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
-import com.sh1vvy.companion.Palette
-import com.sh1vvy.companion.InstrumentSans
 import com.sh1vvy.companion.R
 import com.sh1vvy.companion.face.Face
 import com.sh1vvy.companion.face.FacePose
 import com.sh1vvy.companion.face.poseAt
+import com.sh1vvy.companion.standby.CallSymbol
+import com.sh1vvy.companion.standby.CallSymbolIcon
 import com.sh1vvy.companion.standby.Pace
+import com.sh1vvy.companion.standby.RingCallColors
+import com.sh1vvy.companion.standby.RingCallMotion
+import com.sh1vvy.companion.standby.RingCallShapes
+import com.sh1vvy.companion.standby.RingCallType
+import com.sh1vvy.companion.standby.morphedRadius
 import com.sh1vvy.companion.standby.rememberDrift
 import com.sh1vvy.companion.standby.rememberFaceClock
 import com.sh1vvy.companion.standby.rememberMoment
@@ -125,7 +133,7 @@ fun ConnectScreen(muse: Muse, onClose: () -> Unit) {
             events.collect { if (moving) back.snapTo(it.progress) }
             close()
         } catch (cancelled: CancellationException) {
-            scope.launch { back.animateTo(0f, spring(0.85f, 500f)) }
+            scope.launch { back.animateTo(0f, RingCallMotion.defaultSpatial()) }
             throw cancelled
         }
     }
@@ -163,6 +171,7 @@ fun ConnectScreen(muse: Muse, onClose: () -> Unit) {
 }
 
 /** Stateless, so tests can draw every step. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ConnectLayout(
     pairing: Pairing,
@@ -178,78 +187,36 @@ fun ConnectLayout(
     onDone: () -> Unit = {},
 ) {
     val face = @Composable { size: Dp -> Face(pose, lightAngle = (-PI * 0.62).toFloat(), Modifier.size(size)) }
-    val step = @Composable {
-        Crossfade(pairing to connected, animationSpec = tween(350), label = "step") { (at, online) ->
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                when (at) {
-                    Pairing.NeedsKey, Pairing.WrongKey -> {
-                        val wrong = at == Pairing.WrongKey
-                        Words(
-                            stringResource(if (wrong) R.string.key_wrong_title else R.string.key_title),
-                            stringResource(if (wrong) R.string.key_wrong_body else R.string.key_body),
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Pill(R.string.key_open, quiet = true, onOpenKeys)
-                            Pill(R.string.key_paste, onClick = onPaste)
-                        }
-                    }
-                    Pairing.Ready -> {
-                        Words(stringResource(R.string.ready_title), stringResource(R.string.ready_body))
-                        Pill(R.string.ready_start, onClick = onPair)
-                    }
-                    Pairing.Opening -> {
-                        Words(stringResource(R.string.opening_title), stringResource(R.string.opening_body))
-                        Pill(R.string.stop, quiet = true, onStop)
-                    }
-                    is Pairing.Waiting -> {
-                        Words(at.name, stringResource(R.string.waiting_body))
-                        Pill(R.string.stop, quiet = true, onStop)
-                    }
-                    Pairing.Paired -> {
-                        Words(
-                            stringResource(if (online) R.string.paired_title else R.string.connecting_title),
-                            stringResource(if (online) R.string.paired_body else R.string.connecting_body),
-                        )
-                        Pill(R.string.done, quiet = !online, onDone)
-                    }
-                    is Pairing.Failed -> {
-                        val why = when (at.why) {
-                            Pairing.Why.Offline -> stringResource(R.string.failed_offline)
-                            Pairing.Why.BluetoothOff -> stringResource(R.string.failed_bluetooth)
-                            Pairing.Why.NoPermission -> stringResource(R.string.failed_permission)
-                            Pairing.Why.TimedOut -> stringResource(R.string.failed_timeout)
-                            Pairing.Why.Other -> stringResource(R.string.failed_other)
-                        }
-                        Words(stringResource(R.string.failed_title), why)
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            if (at.why == Pairing.Why.Offline) Pill(R.string.app_info, quiet = true, onAppInfo)
-                            Pill(R.string.again, onClick = onPair)
-                        }
-                    }
-                }
-            }
-        }
-    }
     BoxWithConstraints(modifier.fillMaxSize().background(Color.Black).displayCutoutPadding(), Alignment.Center) {
         val wide = maxWidth > maxHeight
-        val faceSize = if (wide) min(maxHeight * 0.7f, maxWidth * 0.36f) else 200.dp
-        val wordsWidth = min(maxWidth * 0.46f, 420.dp)
+        val faceSize = if (wide) min(maxHeight * 0.64f, maxWidth * 0.32f) else 188.dp
+        val wordsWidth = min(maxWidth * 0.58f, 520.dp)
         val drifting = Modifier.graphicsLayer {
             translationX = drift().x * 14.dp.toPx()
             translationY = drift().y * (if (wide) 10.dp else 28.dp).toPx()
         }
+        val step = @Composable { StepCard(pairing, connected, wide, onOpenKeys, onAppInfo, onPaste, onPair, onStop, onDone) }
         if (wide) {
-            Row(drifting, Arrangement.spacedBy(28.dp), Alignment.CenterVertically) {
+            Row(
+                drifting.padding(horizontal = 24.dp),
+                Arrangement.spacedBy(24.dp),
+                Alignment.CenterVertically,
+            ) {
                 face(faceSize)
-                Box(Modifier.width(wordsWidth).verticalScroll(rememberScrollState()).padding(vertical = 16.dp)) { step() }
+                Box(Modifier.width(wordsWidth).verticalScroll(rememberScrollState()).padding(vertical = 12.dp)) {
+                    step()
+                }
             }
         } else {
             Column(
-                drifting.verticalScroll(rememberScrollState()).widthIn(max = 420.dp).padding(horizontal = 36.dp, vertical = 40.dp),
+                drifting
+                    .verticalScroll(rememberScrollState())
+                    .widthIn(max = 460.dp)
+                    .padding(horizontal = 24.dp, vertical = 32.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 face(faceSize)
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(14.dp))
                 step()
             }
         }
@@ -257,38 +224,237 @@ fun ConnectLayout(
 }
 
 @Composable
-private fun Words(title: String, body: String) {
-    BasicText(
-        title,
-        Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite },
-        style = TextStyle(Palette.Time, 28.sp, fontFamily = InstrumentSans, lineHeight = 34.sp, textAlign = TextAlign.Center),
+private fun StepCard(
+    pairing: Pairing,
+    connected: Boolean,
+    wide: Boolean,
+    onOpenKeys: () -> Unit,
+    onAppInfo: () -> Unit,
+    onPaste: () -> Unit,
+    onPair: () -> Unit,
+    onStop: () -> Unit,
+    onDone: () -> Unit,
+) {
+    AnimatedContent(
+        targetState = pairing to connected,
+        transitionSpec = {
+            (fadeIn(tween(240)) + scaleIn(RingCallMotion.defaultSpatial(), initialScale = 0.96f))
+                .togetherWith(fadeOut(tween(180)))
+        },
+        label = "step",
+    ) { (at, online) ->
+        val tone = stepTone(at, online)
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RingCallShapes.ExtraLarge)
+                .background(RingCallColors.SurfaceContainerLow)
+                .border(1.dp, RingCallColors.OutlineVariant.copy(alpha = 0.45f), RingCallShapes.ExtraLarge)
+                .padding(horizontal = 24.dp, vertical = if (wide) 18.dp else 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            StepHeader(tone, wide)
+            Spacer(Modifier.height(if (wide) 12.dp else 18.dp))
+            when (at) {
+                Pairing.NeedsKey, Pairing.WrongKey -> {
+                    val wrong = at == Pairing.WrongKey
+                    Words(
+                        stringResource(if (wrong) R.string.key_wrong_title else R.string.key_title),
+                        stringResource(if (wrong) R.string.key_wrong_body else R.string.key_body),
+                        wide,
+                    )
+                    ActionRow {
+                        ExpressiveActionButton(R.string.key_open, CallSymbol.OpenInNew, ButtonTone.Tonal, onOpenKeys)
+                        ExpressiveActionButton(R.string.key_paste, CallSymbol.ContentPaste, ButtonTone.Filled, onPaste)
+                    }
+                }
+                Pairing.Ready -> {
+                    Words(stringResource(R.string.ready_title), stringResource(R.string.ready_body), wide)
+                    ActionRow {
+                        ExpressiveActionButton(R.string.ready_start, CallSymbol.Bluetooth, ButtonTone.Filled, onPair)
+                    }
+                }
+                Pairing.Opening -> {
+                    Words(stringResource(R.string.opening_title), stringResource(R.string.opening_body), wide)
+                    ActionRow {
+                        ExpressiveActionButton(R.string.stop, CallSymbol.Close, ButtonTone.Tonal, onStop)
+                    }
+                }
+                is Pairing.Waiting -> {
+                    Words(at.name, stringResource(R.string.waiting_body), wide)
+                    ActionRow {
+                        ExpressiveActionButton(R.string.stop, CallSymbol.Close, ButtonTone.Tonal, onStop)
+                    }
+                }
+                Pairing.Paired -> {
+                    Words(
+                        stringResource(if (online) R.string.paired_title else R.string.connecting_title),
+                        stringResource(if (online) R.string.paired_body else R.string.connecting_body),
+                        wide,
+                    )
+                    ActionRow {
+                        ExpressiveActionButton(
+                            R.string.done,
+                            if (online) CallSymbol.CheckCircle else null,
+                            if (online) ButtonTone.Filled else ButtonTone.Tonal,
+                            onDone,
+                        )
+                    }
+                }
+                is Pairing.Failed -> {
+                    val why = when (at.why) {
+                        Pairing.Why.Offline -> stringResource(R.string.failed_offline)
+                        Pairing.Why.BluetoothOff -> stringResource(R.string.failed_bluetooth)
+                        Pairing.Why.NoPermission -> stringResource(R.string.failed_permission)
+                        Pairing.Why.TimedOut -> stringResource(R.string.failed_timeout)
+                        Pairing.Why.Other -> stringResource(R.string.failed_other)
+                    }
+                    Words(stringResource(R.string.failed_title), why, wide)
+                    ActionRow {
+                        if (at.why == Pairing.Why.Offline) {
+                            ExpressiveActionButton(R.string.app_info, CallSymbol.Settings, ButtonTone.Tonal, onAppInfo)
+                        }
+                        ExpressiveActionButton(R.string.again, CallSymbol.Refresh, ButtonTone.Filled, onPair)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private enum class ButtonTone { Filled, Tonal }
+
+private data class StepTone(
+    val stepIndex: Int,
+    val symbol: CallSymbol,
+    val container: Color,
+    val iconColor: Color,
+)
+
+private fun stepTone(pairing: Pairing, connected: Boolean): StepTone = when (pairing) {
+    Pairing.NeedsKey -> StepTone(0, CallSymbol.Key, RingCallColors.PrimaryContainer, RingCallColors.OnPrimaryContainer)
+    Pairing.WrongKey -> StepTone(0, CallSymbol.Error, RingCallColors.ErrorContainer, RingCallColors.OnErrorContainer)
+    Pairing.Ready -> StepTone(1, CallSymbol.Bluetooth, RingCallColors.PrimaryContainer, RingCallColors.OnPrimaryContainer)
+    Pairing.Opening, is Pairing.Waiting -> StepTone(1, CallSymbol.Bluetooth, RingCallColors.SecondaryContainer, RingCallColors.Primary)
+    Pairing.Paired -> if (connected) {
+        StepTone(2, CallSymbol.CheckCircle, RingCallColors.TertiaryContainer, RingCallColors.OnTertiaryContainer)
+    } else {
+        StepTone(2, CallSymbol.Bluetooth, RingCallColors.SecondaryContainer, RingCallColors.Primary)
+    }
+    is Pairing.Failed -> StepTone(
+        stepIndex = 1,
+        symbol = if (pairing.why == Pairing.Why.Offline) CallSymbol.WifiOff else CallSymbol.Error,
+        container = RingCallColors.ErrorContainer,
+        iconColor = RingCallColors.OnErrorContainer,
     )
-    Spacer(Modifier.height(14.dp))
-    BasicText(
-        body,
-        style = TextStyle(Palette.Line, 17.sp, fontFamily = InstrumentSans, lineHeight = 25.sp, textAlign = TextAlign.Center),
-    )
-    Spacer(Modifier.height(36.dp))
 }
 
 @Composable
-private fun Pill(@StringRes label: Int, quiet: Boolean = false, onClick: () -> Unit) {
+private fun StepHeader(tone: StepTone, wide: Boolean) {
+    val badge = @Composable {
+        Box(
+            Modifier
+                .size(if (wide) 42.dp else 52.dp)
+                .clip(RingCallShapes.Medium)
+                .background(tone.container),
+            contentAlignment = Alignment.Center,
+        ) {
+            CallSymbolIcon(tone.symbol, if (wide) 22.dp else 26.dp, tone.iconColor)
+        }
+    }
+    val dots = @Composable {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            for (i in 0..2) {
+                val active = i == tone.stepIndex
+                val done = i < tone.stepIndex
+                val dotColor = when {
+                    active -> RingCallColors.Primary
+                    done -> RingCallColors.Primary.copy(alpha = 0.50f)
+                    else -> RingCallColors.OutlineVariant
+                }
+                Box(
+                    Modifier
+                        .size(width = if (active) 22.dp else 7.dp, height = 7.dp)
+                        .clip(RingCallShapes.Pill)
+                        .background(dotColor),
+                )
+            }
+        }
+    }
+    if (wide) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            badge()
+            dots()
+        }
+    } else {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            badge()
+            Spacer(Modifier.height(14.dp))
+            dots()
+        }
+    }
+}
+
+@Composable
+private fun Words(title: String, body: String, wide: Boolean) {
+    BasicText(
+        title,
+        Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite },
+        style = RingCallType.HeadlineMedium,
+    )
+    Spacer(Modifier.height(if (wide) 8.dp else 12.dp))
+    BasicText(
+        body,
+        style = RingCallType.BodyLarge,
+    )
+    Spacer(Modifier.height(if (wide) 20.dp else 28.dp))
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ActionRow(content: @Composable () -> Unit) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun ExpressiveActionButton(
+    @StringRes label: Int,
+    symbol: CallSymbol?,
+    tone: ButtonTone,
+    onClick: () -> Unit,
+) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale = animateFloatAsState(if (pressed) 0.96f else 1f, spring(0.72f, 700f), label = "pill")
-    Box(
+    val scale by animateFloatAsState(if (pressed) 0.95f else 1f, RingCallMotion.fastSpatial(), label = "pillScale")
+    val radius by animateDpAsState(morphedRadius(pressed, 28.dp, 16.dp), RingCallMotion.fastSpatial(), label = "pillCorner")
+    val shape = RoundedCornerShape(radius)
+    val filled = tone == ButtonTone.Filled
+    val container = if (filled) RingCallColors.Primary else RingCallColors.SurfaceContainerHigh
+    val contentColor = if (filled) RingCallColors.OnPrimary else RingCallColors.OnSurface
+    Row(
         Modifier
-            .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
-            .heightIn(min = 52.dp)
-            .clip(CircleShape)
-            .then(if (quiet) Modifier.border(1.dp, Palette.Line.copy(alpha = 0.4f), CircleShape) else Modifier.background(Palette.Glow))
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .heightIn(min = 56.dp)
+            .clip(shape)
+            .background(container)
+            .then(if (filled) Modifier else Modifier.border(1.dp, RingCallColors.OutlineVariant.copy(alpha = 0.7f), shape))
             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 26.dp, vertical = 14.dp),
-        Alignment.Center,
+            .padding(horizontal = 24.dp, vertical = 14.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (symbol != null) {
+            CallSymbolIcon(symbol, 20.dp, contentColor)
+            Spacer(Modifier.width(9.dp))
+        }
         BasicText(
             stringResource(label),
-            style = TextStyle(if (quiet) Palette.Time else Color.Black, 17.sp, fontFamily = InstrumentSans),
+            style = RingCallType.LabelLarge.copy(color = contentColor),
         )
     }
 }
