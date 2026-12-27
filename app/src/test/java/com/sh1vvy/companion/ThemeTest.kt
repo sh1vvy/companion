@@ -61,7 +61,7 @@ class ThemeTest {
         assertEquals(18, fonts.size)
         // Each family ships its licence.
         listOf("google_sans_flex", "inter_tight", "space_grotesk").forEach {
-            assertTrue(it, File("src/main/assets/licenses/_OFL.txt").isFile)
+            assertTrue(it, File("src/main/assets/licenses/${it}_OFL.txt").isFile)
         }
         fonts.forEach { file ->
             assertTrue(file.name, file.name.endsWith(".ttf"))
