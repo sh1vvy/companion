@@ -100,6 +100,11 @@
     <string name="alarm_skip">Skip it</string>
     <string name="alarm_restore">Keep it after all</string>
     <string name="alarm_skipped">%1$s · skipped</string>
+    <string name="playback_listener">Companion music controls</string>
+    <string name="live_music">Follow phone playback</string>
+    <string name="music_privacy">Show what’s playing, even during calls. Android grants notification access. Companion uses only media sessions and keeps song details on this phone.</string>
+    <string name="music_allow">Allow notification access</string>
+    <string name="music_manage">Manage notification access</string>
     <string name="music_previous">Previous song</string>
     <string name="music_next">Next song</string>
     <string name="music_play">Play</string>

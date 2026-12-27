@@ -51,6 +51,8 @@ fun Customize(
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
     onTouch: () -> Unit = {},
+    musicAccess: Boolean = false,
+    onMusicSettings: () -> Unit = {},
 ) {
     Box(
         modifier.fillMaxSize().background(Color.Black)
@@ -73,8 +75,21 @@ fun Customize(
             BasicText(stringResource(R.string.customize_about), Modifier.padding(top = 14.dp, bottom = 10.dp), style = Note)
             CardKind.entries.forEach { kind ->
                 Switch(stringResource(kind.label), kind in prefs.shown) { on ->
-                    onChange(prefs.copy(shown = if (on) prefs.shown + kind else prefs.shown - kind))
+                    onChange(prefs.copy(
+                        shown = if (on) prefs.shown + kind else prefs.shown - kind,
+                        liveMusic = prefs.liveMusic && (kind != CardKind.Playback || on),
+                    ))
                 }
+            }
+            Switch(stringResource(R.string.live_music), prefs.liveMusic) { on ->
+                onChange(prefs.copy(liveMusic = on, shown = if (on) prefs.shown + CardKind.Playback else prefs.shown))
+            }
+            BasicText(stringResource(R.string.music_privacy), style = Note)
+            if (prefs.liveMusic || musicAccess) {
+                BasicText(
+                    stringResource(if (musicAccess) R.string.music_manage else R.string.music_allow),
+                    Modifier.pressable(null, onMusicSettings).padding(vertical = 15.dp), style = Body,
+                )
             }
             Spacer(Modifier.padding(vertical = 10.dp).fillMaxWidth().height(1.dp).background(Rule))
             Switch(stringResource(R.string.customize_24h), h24) { onChange(prefs.copy(clock24 = it)) }

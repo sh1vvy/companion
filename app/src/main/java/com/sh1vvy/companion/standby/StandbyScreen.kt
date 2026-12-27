@@ -60,6 +60,9 @@ import com.sh1vvy.companion.cards.CardStage
 import com.sh1vvy.companion.cards.Customize
 import com.sh1vvy.companion.cards.KeepCardsFresh
 import com.sh1vvy.companion.cards.PlaybackCard
+import com.sh1vvy.companion.cards.LOCAL_PLAYBACK
+import com.sh1vvy.companion.cards.rememberPlayback
+import com.sh1vvy.companion.cards.showDuringTalk
 import com.sh1vvy.companion.cards.PrefsStore
 import com.sh1vvy.companion.cards.Shelf
 import com.sh1vvy.companion.cards.Swipe
@@ -123,10 +126,20 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
     KeepCardsFresh(shelf)
     val shelved by shelf.cards.collectAsStateWithLifecycle()
     val push by Cards.pushed.collectAsStateWithLifecycle()
-    val places = remember(shelved, moment, prefs, push) {
-        deckOf(withPhoneAlarm(shelved, moment.nextAlarm, moment.now) + listOfNotNull(push?.card), prefs)
+    val playback = rememberPlayback(prefs)
+    val song = playback.card
+    val places = remember(shelved, moment, prefs, push, song) {
+        deckOf(withPhoneAlarm(shelved, moment.nextAlarm, moment.now) + listOfNotNull(push?.card, song), prefs)
     }
     val deck = rememberDeck(shelf, places, prefs, engaged, push, ring != null)
+    // Only on entering a conversation or starting playback. Voice turns and song updates leave dismissal alone.
+    val talking = call is Call.On
+    var offered by remember(talking) { mutableStateOf(false) }
+    LaunchedEffect(talking, song?.playing) {
+        val playing = song?.playing == true
+        if (showDuringTalk(playing, talking, deck.showing, deck.customizing, offered)) deck.show(song)
+        if (talking && playing) offered = true
+    }
     val h24 = prefs.clock24 ?: DateFormat.is24HourFormat(context)
     BackHandler(deck.customizing || deck.showing != null) {
         if (deck.customizing) deck.customizing = false else deck.close()
@@ -289,7 +302,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
                 turnedAt = SystemClock.uptimeMillis()
                 muse.decline(ring)
             }
-        } else if (!inCall && deck.showing != null) {
+        } else if (!inCall && (deck.showing != null || places.isEmpty() && !onFace)) {
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
             deck.customizing = true
         } else if (!inCall) {
@@ -317,11 +330,13 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
     val standbyLabel = stringResource(R.string.card_close)
     // A song's clock ticks only while one is up and playing.
     val ticking = deck.showing != null && (deck.last as? PlaybackCard)?.playing == true
-    val nowMs by produceState(System.currentTimeMillis(), ticking) {
-        value = System.currentTimeMillis()
+    val local = deck.last?.id == LOCAL_PLAYBACK
+    fun playbackClock() = if (local) SystemClock.elapsedRealtime() else System.currentTimeMillis()
+    val nowMs by produceState(playbackClock(), ticking, local) {
+        value = playbackClock()
         while (ticking) {
             delay(1_000 - value % 1_000)
-            value = System.currentTimeMillis()
+            value = playbackClock()
         }
     }
     val alarmSoon = moment.nextAlarm?.takeIf { prefs.showAlarm && it.isAfter(moment.now) && Duration.between(moment.now, it) <= ALARM_CARD_WITHIN }
@@ -387,7 +402,12 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
                 places, card, moment.now, nowMs, h24, unit,
                 reveal = { deck.compact.value }, ink = cardInk,
                 slide = { if (deck.showing != null) deck.slide.value else 0f }, drop = { deck.drop.value },
-                onAction = { action -> deck.touched(); haptics.performHapticFeedback(HapticFeedbackType.ContextClick); shelf.act(card, action) },
+                onAction = { action ->
+                    deck.touched()
+                    haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                    if (card is PlaybackCard && card.id == LOCAL_PLAYBACK) playback.act(card, action)
+                    else shelf.act(card, action)
+                },
                 onClose = deck::close,
                 onGo = { to ->
                     val from = places.indexOfFirst { it.id == deck.showing }
@@ -470,7 +490,10 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
         )
     }
     AnimatedVisibility(deck.customizing, enter = fadeIn(tween(220)), exit = fadeOut(tween(320))) {
-        Customize(prefs, h24, onChange = { next -> store.update { next } }, onDone = { deck.customizing = false }, onTouch = deck::touched)
+        Customize(
+            prefs, h24, onChange = { next -> store.update { next } }, onDone = { deck.customizing = false },
+            onTouch = deck::touched, musicAccess = playback.granted, onMusicSettings = playback::settings,
+        )
     }
     }
 }

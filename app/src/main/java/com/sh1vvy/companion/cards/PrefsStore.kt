@@ -17,6 +17,7 @@ class PrefsStore(context: Context) {
         file.edit()
             .putStringSet(SHOWN, next.shown.mapTo(HashSet()) { it.name })
             .putInt(CLOCK, when (next.clock24) { null -> 0; true -> 24; false -> 12 })
+            .putBoolean(MUSIC, next.liveMusic)
             .putBoolean(ALARM, next.showAlarm)
             .putInt(RECEDE, next.recedeAfterS)
             .putString(RING, next.ringAlert.name)
@@ -30,6 +31,7 @@ class PrefsStore(context: Context) {
         return CardPrefs(
             shown = shown ?: defaults.shown,
             clock24 = when (file.getInt(CLOCK, 0)) { 24 -> true; 12 -> false; else -> null },
+            liveMusic = file.getBoolean(MUSIC, false),
             showAlarm = file.getBoolean(ALARM, defaults.showAlarm),
             recedeAfterS = file.getInt(RECEDE, defaults.recedeAfterS).takeIf { it in CardPrefs.RecedeChoices }
                 ?: defaults.recedeAfterS,
@@ -41,6 +43,7 @@ class PrefsStore(context: Context) {
     private companion object {
         const val SHOWN = "shown"
         const val CLOCK = "clock"
+        const val MUSIC = "live_music"
         const val ALARM = "alarm"
         const val RECEDE = "recede"
         const val RING = "ring"
