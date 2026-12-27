@@ -164,6 +164,24 @@ class DeckStateTest {
         assertEquals(listOf(false, true), prior)
     }
 
+    @Test fun keptPushExpiryRestoresThePhoneReminderBesideTheAlarm() = withDeck {
+        val now = java.time.ZonedDateTime.parse("2026-12-27T12:00Z")
+        val reminder = ReminderCard("phone-reminder", "Walk", now.plusHours(1))
+        val alarm = AlarmCard(PHONE_ALARM, reminder.at)
+        val push = reminder.copy(id = MUSE_SLOT, kept = true)
+        val phone = withPhoneAlarm(listOf(reminder), alarm.at, now)
+        deck.keepUp(deckOf(withPush(phone, push), CardPrefs()))
+        assertEquals(listOf(alarm, push), deck.places)
+        deck.show(push)
+        settled(push)
+        deck.keepUp(deckOf(withPush(phone, null), CardPrefs()))
+        assertEquals(null, deck.showing)
+        deck.released(Swipe.Back)
+        settled(reminder)
+        deck.released(Swipe.Back)
+        settled(alarm)
+    }
+
     // Start each launch immediately and advance only on explicit frames. Child failures fail the test.
     private fun withDeck(test: Fixture.() -> Unit) = runBlocking {
         val clock = BroadcastFrameClock()

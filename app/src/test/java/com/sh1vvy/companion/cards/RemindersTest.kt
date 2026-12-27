@@ -170,4 +170,27 @@ class RemindersTest {
         val secondEvent = listOf(AgendaItem("Standup", at(11).toInstant(), false))
         assertNull(tick(at(11).toInstant(), secondEvent))
     }
+
+    @Test fun fadingKeepCannotRestoreAnExpiredReminderOrReplaceAnAlarm() {
+        val reminder = ReminderCard(MUSE_SLOT, "Walk", now.plusHours(1))
+        val alarm = AlarmCard(MUSE_SLOT, now.plusHours(2))
+        val saved = mutableListOf<Reminder>()
+        fun keep() = Cards.keep(reminder, CardAction.Keep, now, saved::add)
+        try {
+            Cards.show(reminder)
+            Cards.expire(Cards.pushed.value!!)
+            keep()
+            assertNull(Cards.pushed.value)
+            Cards.show(alarm)
+            keep()
+            assertEquals(alarm, Cards.pushed.value?.card)
+            assertTrue(saved.isEmpty())
+            Cards.show(reminder)
+            repeat(2) { keep() }
+            assertEquals(reminder.copy(kept = true), Cards.pushed.value?.card)
+            assertEquals(1, saved.size)
+        } finally {
+            Cards.clear()
+        }
+    }
 }

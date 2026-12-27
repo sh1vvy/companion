@@ -161,4 +161,27 @@ class FeedTest {
         assertEquals(listOf(reminder, WeatherCard(WEATHER_CARD, "Contai", 21, "Rain")), shelf.cards.value)
         assertNull(shelf.arrival.value)
     }
+
+    @Test fun rapidLaterAndDoneAgreeWithStorageBeforeAndAfterRefill() {
+        val phone = Phone(Reminder("Walk", at(9)))
+        val feed = feed(phone)
+        val shelf = Shelf().apply { onAction = feed::acted }
+        fun refill() = shelf.stock(feed.cards(phone.data(day), zone))
+        refill()
+        val original = shelf.cards.value.single() as ReminderCard
+        repeat(2) { shelf.act(original, CardAction.Later(15)) }
+        val later = original.copy(at = original.at.plusMinutes(30), snoozed = true)
+        assertEquals(setOf(Reminder("Walk", later.at.toInstant())), phone.store)
+        assertEquals(later, shelf.cards.value.single())
+        shelf.act(original, CardAction.Done)
+        shelf.act(original, CardAction.Later(15))
+        assertTrue(phone.store.isEmpty())
+        assertEquals(later.copy(done = true), shelf.cards.value.single())
+        refill()
+        assertEquals(later.copy(done = true), shelf.cards.value.single())
+        shelf.act(original, CardAction.Done)
+        refill()
+        assertEquals(later, shelf.cards.value.single())
+        assertEquals(setOf(Reminder("Walk", later.at.toInstant())), phone.store)
+    }
 }
