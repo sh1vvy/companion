@@ -242,4 +242,19 @@ class CardsPictures {
     @Test fun customize() = paparazzi.snapshot("customize") {
         Customize(CardPrefs(shown = CardKind.entries.toSet() - CardKind.Delivery), h24 = false, onChange = {}, onDone = {})
     }
+
+    // Every group at once, on a screen tall enough to need no scrolling, so the whole of it can be checked.
+    @Test fun customizeWhole() {
+        paparazzi.unsafeUpdateConfig(onePlus7.copy(screenHeight = 4100))
+        paparazzi.snapshot("customizeWhole") {
+            Customize(CardPrefs(shown = CardKind.entries.toSet() - CardKind.Delivery, liveMusic = true), h24 = false, onChange = {}, onDone = {})
+        }
+    }
+
+    @Test fun dockedCustomizeWhole() {
+        paparazzi.unsafeUpdateConfig(docked.copy(screenHeight = 2250))
+        paparazzi.snapshot("dockedCustomizeWhole") {
+            Customize(CardPrefs(shown = CardKind.entries.toSet() - CardKind.Delivery, liveMusic = true), h24 = false, onChange = {}, onDone = {})
+        }
+    }
 }

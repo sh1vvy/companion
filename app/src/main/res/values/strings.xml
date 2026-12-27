@@ -127,6 +127,7 @@
     <string name="undo">Undo</string>
     <string name="customize">Customize</string>
     <string name="customize_about">Choose what appears when you swipe.</string>
+    <string name="customize_cards">Cards</string>
     <string name="customize_24h">24-hour clock</string>
     <string name="customize_alarm">Show next alarm</string>
     <string name="customize_recede">Back to standby after</string>

@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -104,7 +106,7 @@ fun CardView(
                 Modifier.weight(1f), style = type.label, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             Box(
-                Modifier.size(44.dp).pressable(stringResource(R.string.card_close), onClose),
+                Modifier.size(48.dp).pressable(stringResource(R.string.card_close), onClose),
                 contentAlignment = Alignment.Center,
             ) { GlyphIcon(Glyph.Close, unit * 4.4f, Quiet) }
         }
@@ -549,8 +551,10 @@ private fun Transport(kind: Transport, size: Dp, color: Color) {
 internal fun Modifier.pressable(label: String?, onClick: () -> Unit): Modifier {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
+    // Sinks and settles on a soft spring rather than snapping, so a quick tap still reads as a press.
+    val sink = animateFloatAsState(if (pressed) 0.94f else 1f, spring(dampingRatio = 0.72f, stiffness = 700f), label = "press")
     return this
-        .graphicsLayer { val s = if (pressed) 0.94f else 1f; scaleX = s; scaleY = s }
+        .graphicsLayer { val s = sink.value; scaleX = s; scaleY = s }
         .clickable(source, indication = null, role = Role.Button, onClickLabel = label, onClick = onClick)
         .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier)
 }
@@ -591,7 +595,8 @@ private const val SNOOZE_MIN = 15
 internal val Light = Color(0xFFF4E4CC)
 internal val Low = Color(0xFFAD9E8D)
 internal val Gold = Color(0xFFFFB35C)
-internal val Quiet = Color(0xFF938574)
+// Readable as a mark (3:1) even when a card is dimmed to 0.6 at night.
+internal val Quiet = Color(0xFFA29382)
 private val Ember = Color(0xFFCD8947)
 internal val Ash = Color(0xFF504337)
 private val PillFill = Color(0xFF261C12)

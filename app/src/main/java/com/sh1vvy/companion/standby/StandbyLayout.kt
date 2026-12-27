@@ -3,6 +3,7 @@ package com.sh1vvy.companion.standby
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.sh1vvy.companion.cards.pressable
@@ -313,7 +314,9 @@ private fun WakeSwitch(wakeWord: Wake, onWakeWord: (Boolean) -> Unit, ink: () ->
     val on = wakeWord == Wake.Listening || wakeWord == Wake.Starting
     Box(
         Modifier.graphicsLayer { alpha = ink() }
-            .toggleable(on, role = Role.Switch, onValueChange = onWakeWord)
+            // A full finger's height, though the words are small; no grey flash on the black.
+            .heightIn(min = 48.dp)
+            .toggleable(on, remember { MutableInteractionSource() }, null, role = Role.Switch, onValueChange = onWakeWord)
             .padding(start = 12.dp),
         contentAlignment = Alignment.Center,
     ) {

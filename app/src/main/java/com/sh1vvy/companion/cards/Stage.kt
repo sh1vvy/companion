@@ -1,5 +1,8 @@
 package com.sh1vvy.companion.cards
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -7,13 +10,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp as mix
+import androidx.compose.ui.util.lerp
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
@@ -84,13 +91,17 @@ private fun Rail(places: List<Card>, at: String, unit: Dp, ink: () -> Float, rev
     Row(Modifier.padding(top = unit * 5).rise(reveal, 4).graphicsLayer { alpha = ink() }) {
         (listOf<Card?>(null) + places).forEach { place ->
             val on = place?.id == at
+            // The dash stretches and warms as its card arrives, instead of jumping between dots.
+            val stretch by animateFloatAsState(if (on) 1f else 0f, tween(RAIL_MS, easing = FastOutSlowInEasing), label = "rail")
             Box(
-                Modifier.size(unit * 8, unit * 11).pressable(place?.kind?.label?.let { stringResource(it) } ?: standby) { onGo(place) },
+                // A finger's height to aim at, however small the dots are drawn.
+                Modifier.size(maxOf(unit * 8, RAIL_MIN_W), maxOf(unit * 11, 48.dp))
+                    .pressable(place?.kind?.label?.let { stringResource(it) } ?: standby) { onGo(place) },
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
-                    Modifier.size(if (on) unit * 5 else unit * 1.5f, unit * 1.5f).drawBehind {
-                        drawRoundRect(if (on) Gold else Ash, Offset.Zero, Size(size.width, size.height), CornerRadius(size.height / 2))
+                    Modifier.size(unit * lerp(1.5f, 5f, stretch), unit * 1.5f).drawBehind {
+                        drawRoundRect(mix(RailRest, Gold, stretch), Offset.Zero, Size(size.width, size.height), CornerRadius(size.height / 2))
                     },
                 )
             }
@@ -125,6 +136,11 @@ fun Modifier.fold(vertical: Boolean = true, share: () -> Float): Modifier = layo
         if (s > 0f) p.placeWithLayer(0, 0) { alpha = s }
     }
 }
+
+private const val RAIL_MS = 260
+private val RAIL_MIN_W = 36.dp
+/** A dot not on show: quiet, but still findable (3:1) at daytime card brightness. */
+private val RailRest = Color(0xFF6E5F50)
 
 /** The card area's unit for a screen this size: a hundredth of the phone's width, upright. */
 fun cardUnit(width: Dp, height: Dp): Dp =

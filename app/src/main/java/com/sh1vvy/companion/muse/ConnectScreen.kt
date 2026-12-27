@@ -280,7 +280,7 @@ private fun Pill(@StringRes label: Int, quiet: Boolean = false, onClick: () -> U
             .heightIn(min = 52.dp)
             .clip(CircleShape)
             .then(if (quiet) Modifier.border(1.dp, Palette.Line.copy(alpha = 0.4f), CircleShape) else Modifier.background(Palette.Glow))
-            .clickable(interactionSource = interaction, role = Role.Button, onClick = onClick)
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
             .padding(horizontal = 26.dp, vertical = 14.dp),
         Alignment.Center,
     ) {
