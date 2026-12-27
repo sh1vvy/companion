@@ -35,10 +35,12 @@ import com.sh1vvy.companion.standby.CallStrip
 import com.sh1vvy.companion.standby.HomeDial
 import com.sh1vvy.companion.standby.HomeLine
 import com.sh1vvy.companion.standby.Listening
+import com.sh1vvy.companion.standby.Pace
 import com.sh1vvy.companion.standby.StandbyLayout
 import com.sh1vvy.companion.standby.digitShift
 import com.sh1vvy.companion.standby.displayInk
 import com.sh1vvy.companion.standby.lightAngleAt
+import com.sh1vvy.companion.standby.rememberFaceClock
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -400,6 +402,31 @@ class BurnInAuditTest {
         checkOrientation("portrait")
         paparazzi.unsafeUpdateConfig(docked)
         checkOrientation("landscape")
+    }
+
+    @Test
+    fun stillFaceDimsByDayAndKeepsTheNightLook() {
+        fun draw(sleep: Float, care: Float) = render {
+            val clock = rememberFaceClock(Pace.Still)
+            StandbyLayout(
+                time = "16:40", line = "", faceLabel = "Face", lightAngle = 0f,
+                pose = { poseAt(clock.doubleValue, wake = 1f, sleep).talking(clock.doubleValue, 1f, 0f, 0f, 0f) },
+                drift = { Offset.Zero }, ink = { 0.6f }, displayInk = { lerp(care, 1f, sleep) },
+            )
+        }
+
+        val day = draw(0f, 1f)
+        val face = day.nodes.boundsOfDescription("Face")
+        for (care in listOf(
+            displayInk(300_000, idleDim = false, microDim = true),
+            displayInk(1_800_000, idleDim = true, microDim = false),
+            displayInk(1_800_000, idleDim = true, microDim = true),
+        )) {
+            val dimmed = draw(0f, care)
+            assertTrueBlackCorners(dimmed.image)
+            assertDims("still face", day.image, dimmed.image, face, care)
+        }
+        assertImagesIdentical(draw(1f, 1f).image, draw(1f, 0.84f * 0.93f).image)
     }
 
     @Test
