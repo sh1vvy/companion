@@ -102,7 +102,7 @@ fun ConnectScreen(muse: Muse, onClose: () -> Unit) {
     val busy = pairing == Pairing.Opening || pairing is Pairing.Waiting
 
     val askNearby = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { answers ->
-        if (answers.values.all { it }) muse.pair() else muse.fail(Pairing.Why.NoPermission)
+        if (grantedNearby(Nearby, answers)) muse.pair() else muse.fail(Pairing.Why.NoPermission)
     }
     fun pair() {
         val allowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
@@ -110,7 +110,7 @@ fun ConnectScreen(muse: Muse, onClose: () -> Unit) {
         if (allowed) muse.pair() else askNearby.launch(Nearby)
     }
     fun leave() {
-        if (busy) muse.cancelPairing() else muse.reset()
+        muse.leavePairing()
         onClose()
     }
     val close by rememberUpdatedState(::leave)

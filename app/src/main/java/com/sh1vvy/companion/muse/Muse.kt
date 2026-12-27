@@ -50,9 +50,8 @@ private val SdkKey = Regex("mgst_[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]")
 
 /** This phone's connection to Muse. Python, and everything that waits, stays off the main thread. */
 class Muse private constructor(private val context: Context) {
-    private val state = File(context.filesDir, "musegadget")
-    private val key = File(state, "sdk_token")
-    private val paired get() = File(state, "pairing.json").isFile
+    private val setup = PairingUi(File(context.filesDir, "musegadget"))
+    private val paired get() = setup.paired
 
     private val pairWorker = Executors.newSingleThreadExecutor { Thread(it, "muse-pair") }
     private val linkWorker = Executors.newSingleThreadExecutor { Thread(it, "muse-link") }
@@ -64,74 +63,39 @@ class Muse private constructor(private val context: Context) {
     private val backoff = Backoff()
     private val nudge = Object()
     private var nudges = 0   // guarded by nudge
-    @Volatile private var pairingAttempt: PairingAttempt? = null
-
     private val _link = MutableStateFlow(if (paired) Link.Connecting else Link.Unpaired)
     val link: StateFlow<Link> = _link
 
-    private val _pairing = MutableStateFlow(start())
-    val pairing: StateFlow<Pairing> = _pairing
+    val pairing: StateFlow<Pairing> = setup.state
 
     init {
         // In case the app stopped halfway through pairing last time.
         stopper.execute { MuseRadio.returnName(context) }
     }
 
-    private fun start(): Pairing = when {
-        paired -> Pairing.Paired
-        key.isFile -> Pairing.Ready
-        else -> Pairing.NeedsKey
-    }
+    fun saveKey(text: String) = setup.saveKey(text)
 
-    /** Keeps the key in the app's private files. It's never shown, logged or backed up. */
-    fun saveKey(text: String): Boolean {
-        val good = isSdkKey(text)
-        if (good) {
-            state.mkdirs()
-            key.writeText(text.trim())
-        }
-        _pairing.value = if (good) Pairing.Ready else Pairing.WrongKey
-        return good
-    }
-
-    fun fail(why: Pairing.Why) { _pairing.value = Pairing.Failed(why) }
+    fun fail(why: Pairing.Why) = setup.fail(why)
 
     /** Needs the Bluetooth permissions. Ends in [Pairing.Paired] or [Pairing.Failed]. */
     fun pair() {
-        if (_pairing.value == Pairing.Opening || _pairing.value is Pairing.Waiting) return
         val attempt = PairingAttempt(stopper) { if (Python.isStarted()) quietly("cancel_pairing") }
-        pairingAttempt = attempt
-        _pairing.value = Pairing.Opening
+        if (!setup.begin(attempt)) return
         pairWorker.execute {
             val end = runCatching {
                 python().callAttr("pair", context.filesDir.path, MuseRadio(context), PairEvents(attempt)).toString()
             }.getOrElse { Log.w(TAG, "pairing failed (${it.javaClass.simpleName})"); "error:${it.javaClass.simpleName}" }
             attempt.finish()
-            pairingAttempt = null
-            _pairing.value = when {
-                end == "paired" -> Pairing.Paired
-                attempt.cancelled -> start()
-                end == "offline" -> Pairing.Failed(Pairing.Why.Offline)
-                end == "window_closed" -> Pairing.Failed(Pairing.Why.TimedOut)
-                end == "invalid_sdk_token" -> Pairing.WrongKey
-                end == "bluetooth:${MuseRadio.OFF}" -> Pairing.Failed(Pairing.Why.BluetoothOff)
-                else -> Pairing.Failed(Pairing.Why.Other)
-            }
-            if (end == "paired") {
+            if (setup.finish(attempt, end)) {
                 updateLink(Link.Connecting)
                 startLink()
             }
         }
     }
 
-    fun cancelPairing() {
-        pairingAttempt?.cancel()
-    }
+    fun cancelPairing() = setup.cancel()
 
-    /** Leaves the last result behind, for the next time the screen opens. */
-    fun reset() {
-        if (_pairing.value != Pairing.Opening && _pairing.value !is Pairing.Waiting) _pairing.value = start()
-    }
+    fun leavePairing() = setup.leave()
 
     /**
      * Connects if this phone is paired, and stays connected for as long as anyone holds it: the screen while it's
@@ -193,7 +157,7 @@ class Muse private constructor(private val context: Context) {
             updateLink(if (paired) Link.Connecting else Link.Unpaired)
             when (val next = afterLink(end, wanted, paired, backoff)) {
                 AfterLink.Stop -> break
-                AfterLink.Unpaired -> { _pairing.value = start(); break }
+                AfterLink.Unpaired -> break
                 // Held again, or the network came back, since it started: no reason to wait.
                 is AfterLink.Retry -> synchronized(nudge) {
                     if (wanted && nudges == before) {
@@ -203,6 +167,7 @@ class Muse private constructor(private val context: Context) {
                 }
             }
         }
+        setup.linkEnded()
         updateLink(if (paired) Link.Connecting else Link.Unpaired)
     }
 
@@ -490,7 +455,7 @@ class Muse private constructor(private val context: Context) {
 
     /** Called from Python by name. */
     @Keep inner class PairEvents internal constructor(private val attempt: PairingAttempt) {
-        fun onOpen(name: String) { if (!attempt.cancelled) _pairing.value = Pairing.Waiting(name) else attempt.cancel() }
+        fun onOpen(name: String) = setup.opened(attempt, name)
     }
 
     @Keep inner class LinkEvents {
