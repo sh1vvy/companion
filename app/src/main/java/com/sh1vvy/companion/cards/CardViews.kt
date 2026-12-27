@@ -1,8 +1,13 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package com.sh1vvy.companion.cards
 
 import com.sh1vvy.companion.ActionButton
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconButtonShapes
 import com.sh1vvy.companion.ButtonTone
-import com.sh1vvy.companion.actionSurface
 import android.content.res.Configuration
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -31,10 +36,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -123,11 +128,17 @@ fun CardView(
                 },
                 Modifier.weight(1f).semantics { heading() }, style = type.label, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            Box(
-                Modifier.size(48.dp).pressable(stringResource(R.string.card_close), onClick = onClose)
-                    .padding(5.dp).background(Scheme.surfaceContainerHigh, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) { GlyphIcon(Glyph.Close, unit * 4.4f, Scheme.onSurfaceVariant) }
+            // The real Material 3 Expressive icon button: a 38 dp tonal circle in a full 48 dp target.
+            val closeLabel = stringResource(R.string.card_close)
+            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                FilledTonalIconButton(
+                    onClose, modifier = Modifier.size(38.dp).semantics { contentDescription = closeLabel },
+                    shapes = IconButtonDefaults.shapes(),
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = Scheme.surfaceContainerHigh, contentColor = Scheme.onSurfaceVariant,
+                    ),
+                ) { GlyphIcon(Glyph.Close, unit * 4.4f, Scheme.onSurfaceVariant) }
+            }
         }
         when (card) {
             is Brief -> Column(Modifier.cardPanel(unit, reveal)) {
@@ -313,19 +324,33 @@ private fun PlaybackBody(card: PlaybackCard, nowMs: Long, type: Type, unit: Dp, 
                 Modifier.fillMaxWidth().rise(reveal, 3),
                 horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (card.controls.previous) Box(
-                    Modifier.size(maxOf(48.dp, unit * 13)).actionSurface(stringResource(R.string.music_previous), fill = ButtonTone.Tonal.fill) { onAction(CardAction.Previous) },
-                    contentAlignment = Alignment.Center,
-                ) { Transport(Transport.Previous, unit * 5.6f, Light) }
-                if (card.controls.toggle) Box(
-                    Modifier.size(maxOf(48.dp, unit * 13))
-                        .actionSurface(fill = Play, selected = card.playing, label = stringResource(if (card.playing) R.string.music_pause else R.string.music_play)) { onAction(CardAction.PlayPause) },
-                    contentAlignment = Alignment.Center,
-                ) { Transport(if (card.playing) Transport.Pause else Transport.Play, unit * 4.8f, Color.Black) }
-                if (card.controls.next) Box(
-                    Modifier.size(maxOf(48.dp, unit * 13)).actionSurface(stringResource(R.string.music_next), fill = ButtonTone.Tonal.fill) { onAction(CardAction.Next) },
-                    contentAlignment = Alignment.Center,
-                ) { Transport(Transport.Next, unit * 5.6f, Light) }
+                // The real Material 3 Expressive icon buttons; play/pause morphs round to squircle as it toggles.
+                val side = maxOf(48.dp, unit * 13)
+                val tonal = IconButtonDefaults.filledTonalIconButtonColors(containerColor = ButtonTone.Tonal.fill, contentColor = Light)
+                if (card.controls.previous) {
+                    val label = stringResource(R.string.music_previous)
+                    FilledTonalIconButton(
+                        { onAction(CardAction.Previous) }, modifier = Modifier.size(side).semantics { contentDescription = label },
+                        shapes = IconButtonDefaults.shapes(), colors = tonal,
+                    ) { Transport(Transport.Previous, unit * 5.6f, Light) }
+                }
+                if (card.controls.toggle) {
+                    val label = stringResource(if (card.playing) R.string.music_pause else R.string.music_play)
+                    FilledIconButton(
+                        { onAction(CardAction.PlayPause) }, modifier = Modifier.size(side).semantics { contentDescription = label },
+                        shapes = IconButtonShapes(
+                            if (card.playing) RoundedCornerShape(32) else CircleShape, RoundedCornerShape(30),
+                        ),
+                        colors = IconButtonDefaults.filledIconButtonColors(containerColor = Play, contentColor = Color.Black),
+                    ) { Transport(if (card.playing) Transport.Pause else Transport.Play, unit * 4.8f, Color.Black) }
+                }
+                if (card.controls.next) {
+                    val label = stringResource(R.string.music_next)
+                    FilledTonalIconButton(
+                        { onAction(CardAction.Next) }, modifier = Modifier.size(side).semantics { contentDescription = label },
+                        shapes = IconButtonDefaults.shapes(), colors = tonal,
+                    ) { Transport(Transport.Next, unit * 5.6f, Light) }
+                }
             }
         }
     }

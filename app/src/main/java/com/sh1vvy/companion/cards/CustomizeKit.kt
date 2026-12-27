@@ -1,16 +1,35 @@
 package com.sh1vvy.companion.cards
 
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonDefaults
+import androidx.compose.material3.ToggleButtonShapes
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,17 +37,13 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,7 +62,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -55,7 +69,8 @@ import com.sh1vvy.companion.InstrumentSans
 
 /*
  * Material 3 Expressive pieces for Customize and the journal page: tonal colour roles over true black, the expressive
- * shape scale, an emphasised type scale, springy contained motion. Built on foundation only, like the rest of the app.
+ * shape scale, an emphasised type scale, springy contained motion. Switches, buttons, the connected group and dividers
+ * are the real androidx Material 3 Expressive components; the roles here colour them.
  */
 
 /**
@@ -151,33 +166,20 @@ internal fun SwitchItem(
     }
 }
 
-/** The M3 switch: the thumb grows as it turns on and shows a check; pressing swells it. */
+/**
+ * The real Material 3 switch: the thumb grows as it turns on and shows a check; pressing swells it. The item row owns
+ * the toggle semantics and touch target and shares [source] so the press still reaches the thumb.
+ */
 @Composable
 internal fun M3Switch(on: Boolean, source: MutableInteractionSource) {
-    val pressed by source.collectIsPressedAsState()
-    val at by animateFloatAsState(if (on) 1f else 0f, Springs.fastSpatial(), label = "thumbAt")
-    val thumb by animateDpAsState(
-        when { pressed -> SWITCH_THUMB_PRESSED; on -> SWITCH_THUMB_ON; else -> SWITCH_THUMB_OFF }, Springs.fastSpatial(), label = "thumb",
+    Switch(
+        checked = on, onCheckedChange = null, modifier = Modifier.clearAndSetSemantics {}, interactionSource = source,
+        thumbContent = if (on) { { CheckMark(Roles.Primary, Modifier.size(SwitchDefaults.IconSize)) } } else null,
+        colors = SwitchDefaults.colors(
+            checkedThumbColor = Roles.OnPrimary, checkedTrackColor = Roles.Primary, checkedBorderColor = Roles.Primary,
+            uncheckedThumbColor = Roles.Outline, uncheckedTrackColor = Roles.SurfaceContainerHighest, uncheckedBorderColor = Roles.Outline,
+        ),
     )
-    val track by animateColorAsState(if (on) Roles.Primary else Roles.SurfaceContainerHighest, Springs.defaultEffect(), label = "track")
-    val edge by animateColorAsState(if (on) Roles.Primary else Roles.Outline, Springs.defaultEffect(), label = "edge")
-    val ink by animateColorAsState(if (on) Roles.OnPrimary else Roles.Outline, Springs.defaultEffect(), label = "thumbInk")
-    val check by animateFloatAsState(if (on) 1f else 0f, Springs.fastEffect(), label = "check")
-    Box(
-        Modifier.size(SWITCH_W, SWITCH_H).background(track, CircleShape).border(2.dp, edge, CircleShape),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        Box(
-            Modifier.offset {
-                // Thumb centre slides from the left slot to the right slot; its size changes around that centre.
-                val centre = (SWITCH_H / 2) + (SWITCH_W - SWITCH_H) * at
-                IntOffset((centre - thumb / 2).roundToPx(), 0)
-            }.size(thumb).background(ink, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (check > 0f) CheckMark(Roles.Primary.copy(alpha = check), Modifier.size(14.dp))
-        }
-    }
 }
 
 /** A Material Symbols-style check, drawn so nothing extra is bundled. */
@@ -196,32 +198,38 @@ internal fun CheckMark(color: Color, modifier: Modifier = Modifier) {
 
 internal enum class ButtonKind { Filled, Tonal, Outlined, Text }
 
-/** An M3 button: full round at rest, morphing squarer while pressed, on a quick spring. */
+/** The real Material 3 Expressive buttons: full round at rest, morphing squarer while pressed, in the Customize roles. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun M3Button(
     text: String, kind: ButtonKind, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit,
 ) {
-    val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
-    val corner by animateDpAsState(if (pressed && enabled) Shapes.Medium else BUTTON_H / 2, Springs.fastSpatial(), label = "corner")
-    val shape = RoundedCornerShape(corner)
-    val (fill, ink) = when {
-        !enabled && kind != ButtonKind.Text && kind != ButtonKind.Outlined -> Roles.Disabled to Roles.OnDisabled
-        !enabled -> Color.Transparent to Roles.OnDisabled
-        kind == ButtonKind.Filled -> Roles.Primary to Roles.OnPrimary
-        kind == ButtonKind.Tonal -> Roles.SecondaryContainer to Roles.OnSecondaryContainer
-        kind == ButtonKind.Outlined -> Color.Transparent to Roles.OnSurface
-        else -> Color.Transparent to Roles.Primary
+    val (fill, ink) = when (kind) {
+        ButtonKind.Filled -> Roles.Primary to Roles.OnPrimary
+        ButtonKind.Tonal -> Roles.SecondaryContainer to Roles.OnSecondaryContainer
+        ButtonKind.Outlined -> Color.Transparent to Roles.OnSurface
+        ButtonKind.Text -> Color.Transparent to Roles.Primary
     }
-    val fillAnim by animateColorAsState(fill, Springs.defaultEffect(), label = "fill")
-    val inkAnim by animateColorAsState(ink, Springs.defaultEffect(), label = "ink")
-    Box(
-        modifier.heightIn(min = BUTTON_H).clip(shape).background(fillAnim)
-            .then(if (kind == ButtonKind.Outlined) Modifier.border(1.dp, if (enabled) Roles.Outline else Roles.Disabled, shape) else Modifier)
-            .clickable(source, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = if (kind == ButtonKind.Text) 12.dp else 24.dp, vertical = 12.dp),
-        contentAlignment = Alignment.Center,
-    ) { BasicText(text, style = M3Type.Label.copy(color = inkAnim, textAlign = TextAlign.Center)) }
+    val colors = ButtonDefaults.buttonColors(
+        containerColor = fill, contentColor = ink,
+        disabledContainerColor = if (kind == ButtonKind.Filled || kind == ButtonKind.Tonal) Roles.Disabled else Color.Transparent,
+        disabledContentColor = Roles.OnDisabled,
+    )
+    val sized = modifier.heightIn(min = BUTTON_H)
+    val padding = PaddingValues(horizontal = if (kind == ButtonKind.Text) 12.dp else 24.dp, vertical = 12.dp)
+    val label: @Composable RowScope.() -> Unit = {
+        Text(text, style = M3Type.Label.copy(color = LocalContentColor.current, textAlign = TextAlign.Center))
+    }
+    val shapes = ButtonDefaults.shapes()
+    when (kind) {
+        ButtonKind.Filled -> Button(onClick, shapes, sized, enabled, colors = colors, contentPadding = padding, content = label)
+        ButtonKind.Tonal -> FilledTonalButton(onClick, shapes, sized, enabled, colors = colors, contentPadding = padding, content = label)
+        ButtonKind.Outlined -> OutlinedButton(
+            onClick, shapes, sized, enabled, colors = colors,
+            border = BorderStroke(1.dp, if (enabled) Roles.Outline else Roles.Disabled), contentPadding = padding, content = label,
+        )
+        ButtonKind.Text -> TextButton(onClick, shapes, sized, enabled, colors = colors, contentPadding = padding, content = label)
+    }
 }
 
 /**
@@ -251,44 +259,58 @@ internal fun <T> ConnectedChoices(
     }
 }
 
+/**
+ * One member of the group, as the real Material 3 Expressive [ToggleButton] with the library's connected-group shapes.
+ * It keeps radio semantics for TalkBack.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ChoiceButton(
     on: Boolean, text: String, vertical: Boolean, first: Boolean, last: Boolean, mark: Boolean, modifier: Modifier, onClick: () -> Unit,
 ) {
-    val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
-    val outer = BUTTON_H / 2
-    val inner = if (pressed) Shapes.Small / 2 else Shapes.Small
-    // Leading edge, trailing edge: full on the group's ends, small between neighbours, full all round once chosen.
-    val lead by animateDpAsState(if (on || first) outer else inner, Springs.fastSpatial(), label = "lead")
-    val trail by animateDpAsState(if (on || last) outer else inner, Springs.fastSpatial(), label = "trail")
-    val shape = if (vertical) RoundedCornerShape(lead, lead, trail, trail) else RoundedCornerShape(lead, trail, trail, lead)
-    val fill by animateColorAsState(if (on) Roles.Primary else Roles.SurfaceContainerHighest, Springs.defaultEffect(), label = "fill")
-    val ink by animateColorAsState(if (on) Roles.OnPrimary else Roles.OnSurface, Springs.defaultEffect(), label = "ink")
-    Row(
-        modifier.heightIn(min = BUTTON_H).clip(shape).background(fill)
-            .selectable(on, source, null, role = Role.RadioButton, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = if (vertical) 8.dp else 4.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
+    val shapes = when {
+        // Stacked for large text: the same connected rule turned on its side, full round once chosen.
+        vertical -> {
+            fun column(inner: Dp) = RoundedCornerShape(
+                topStart = if (first) BUTTON_H / 2 else inner, topEnd = if (first) BUTTON_H / 2 else inner,
+                bottomEnd = if (last) BUTTON_H / 2 else inner, bottomStart = if (last) BUTTON_H / 2 else inner,
+            )
+            ToggleButtonShapes(column(Shapes.Small), column(Shapes.Small / 2), RoundedCornerShape(BUTTON_H / 2))
+        }
+        first -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+        last -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+        else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+    }
+    // The group is a radio group to TalkBack, as before: one node per choice, selected or not, that chooses on click.
+    Box(
+        modifier.clearAndSetSemantics {
+            role = Role.RadioButton; selected = on; this.text = AnnotatedString(text)
+            onClick { onClick(); true }
+        },
+    ) {
+    ToggleButton(
+        checked = on, onCheckedChange = { onClick() },
+        modifier = Modifier.fillMaxWidth().heightIn(min = BUTTON_H),
+        shapes = shapes,
+        colors = ToggleButtonDefaults.colors(
+            containerColor = Roles.SurfaceContainerHighest, contentColor = Roles.OnSurface,
+            checkedContainerColor = Roles.Primary, checkedContentColor = Roles.OnPrimary,
+        ),
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = if (vertical) 8.dp else 4.dp),
     ) {
         if (on && mark) {
-            CheckMark(ink, Modifier.padding(end = 6.dp).size(16.dp))
+            CheckMark(LocalContentColor.current, Modifier.padding(end = 6.dp).size(16.dp))
         }
-        BasicText(text, style = M3Type.Label.copy(color = ink, textAlign = TextAlign.Center))
+        Text(text, style = M3Type.Label.copy(color = LocalContentColor.current, textAlign = TextAlign.Center))
+    }
     }
 }
 
 /** A thin rule in the container, between sub-parts of one section. */
 @Composable
 internal fun ItemDivider(modifier: Modifier = Modifier) {
-    Box(modifier.padding(vertical = 8.dp).fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(Roles.OutlineVariant))
+    HorizontalDivider(modifier.padding(vertical = 8.dp), color = Roles.OutlineVariant)
 }
 
 internal val BUTTON_H: Dp = 48.dp
 private val CONNECTED_GAP = 2.dp
-private val SWITCH_W = 52.dp
-private val SWITCH_H = 32.dp
-private val SWITCH_THUMB_OFF = 16.dp
-private val SWITCH_THUMB_ON = 24.dp
-private val SWITCH_THUMB_PRESSED = 28.dp

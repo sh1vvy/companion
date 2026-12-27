@@ -32,7 +32,7 @@ class CallPictures {
     @get:Rule val paparazzi = Paparazzi(deviceConfig = onePlus7, theme = "android:Theme.Material.NoActionBar")
 
     /** [since] seconds into ringing: 0.6 has both rings of a chime out, 0.05 the first just leaving. */
-    private fun ring(name: String, at: LocalTime, since: Double, sleep: Float = 0f) = paparazzi.snapshot(name) {
+    private fun ring(name: String, at: LocalTime, since: Double, sleep: Float = 0f) = paparazzi.hearth(name) {
         RingingLayout(
             "Muse", "", lightAngleAt(at),
             { poseAt(5.2, 1f, sleep * 0.25f).talking(since, 0f, 0f, 0f, 0f, ringing = 1f) },
@@ -67,7 +67,7 @@ class CallPictures {
         time: String = "8:42",
         listening: Listening? = null,
     ) =
-        paparazzi.snapshot(name) {
+        paparazzi.hearth(name) {
             StandbyLayout(
                 time, line, "", lightAngleAt(at), { pose }, { drift }, { 0.6f }, lineInk = { 0.85f },
                 listening = listening,
@@ -121,7 +121,7 @@ class CallPictures {
         inCall("callDocked", "I’m listening", FacePose(wake = 1f).talking(1.2, 1f, 0f, 0f, 0f), "1:07")
     }
 
-    @Test fun missed() = paparazzi.snapshot("missed") {
+    @Test fun missed() = paparazzi.hearth("missed") {
         StandbyLayout(
             "9:14", "Muse called · Tap my face to call back", "", lightAngleAt(LocalTime.of(9, 14)),
             { FacePose() }, { Offset(-1f, -1f) }, { 0.82f },
@@ -140,7 +140,7 @@ class CallPictures {
 
     @Test fun missedDocked() {
         paparazzi.unsafeUpdateConfig(docked)
-        paparazzi.snapshot("missedDocked") {
+        paparazzi.hearth("missedDocked") {
             StandbyLayout(
                 "20:08", stringResource(R.string.call_missed), "", lightAngleAt(LocalTime.of(20, 8)),
                 { FacePose() }, { Offset(1f, -1f) }, { 0.82f }, wakeWord = Wake.Off,
@@ -148,7 +148,7 @@ class CallPictures {
         }
     }
 
-    @Test fun missedAtNight() = paparazzi.snapshot("missedAtNight") {
+    @Test fun missedAtNight() = paparazzi.hearth("missedAtNight") {
         StandbyLayout(
             "2:16", stringResource(R.string.call_missed), "", lightAngleAt(LocalTime.of(2, 16)),
             { FacePose(eyeOpen = 0f, sleep = 1f) }, { Offset(-1f, -1f) }, { 0.64f },
@@ -157,7 +157,7 @@ class CallPictures {
 
     @Test fun missedDockedAtNight() {
         paparazzi.unsafeUpdateConfig(docked)
-        paparazzi.snapshot("missedDockedAtNight") {
+        paparazzi.hearth("missedDockedAtNight") {
             StandbyLayout(
                 "2:16", stringResource(R.string.call_missed), "", lightAngleAt(LocalTime.of(2, 16)),
                 { FacePose(eyeOpen = 0f, sleep = 1f) }, { Offset(1f, -1f) }, { 0.64f }, wakeWord = Wake.Off,

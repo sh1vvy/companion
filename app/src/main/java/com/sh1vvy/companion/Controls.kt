@@ -1,27 +1,34 @@
 package com.sh1vvy.companion
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.size
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -41,6 +48,8 @@ internal enum class ButtonTone(val fill: Color, val ink: Color) {
     Outlined(Color.Transparent, Palette.Light),
 }
 
+/** Hearth's pill buttons, as the real Material 3 Expressive buttons: shape morphs on press, Hearth colours kept. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun ActionButton(
     text: String,
@@ -51,21 +60,29 @@ internal fun ActionButton(
     inset: Dp = 20.dp,
     onClick: () -> Unit,
 ) {
-    Box(
-        modifier.heightIn(min = 48.dp)
-            .actionSurface(
-                fill = if (enabled) tone.fill else Palette.Light.copy(alpha = 0.12f),
-                outline = if (enabled && tone == ButtonTone.Outlined) Palette.Line else null,
-                enabled = enabled, onClick = onClick,
-            ).padding(horizontal = inset, vertical = 10.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        BasicText(
+    val colors = ButtonDefaults.buttonColors(
+        containerColor = tone.fill, contentColor = tone.ink,
+        disabledContainerColor = if (tone == ButtonTone.Outlined) Color.Transparent else Palette.Light.copy(alpha = 0.12f),
+        disabledContentColor = Palette.Light.copy(alpha = 0.38f),
+    )
+    val padding = PaddingValues(horizontal = inset, vertical = 10.dp)
+    val sized = modifier.heightIn(min = 48.dp)
+    val label: @Composable RowScope.() -> Unit = {
+        Text(
             text, maxLines = 1,
-            style = style.copy(
-                color = if (enabled) tone.ink else Palette.Light.copy(alpha = 0.38f),
-                fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
-            ),
+            style = style.copy(color = LocalContentColor.current, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center),
+        )
+    }
+    when (tone) {
+        ButtonTone.Outlined -> OutlinedButton(
+            onClick, ButtonDefaults.shapes(), sized, enabled, colors = colors,
+            border = if (enabled) BorderStroke(1.dp, Palette.Line) else null, contentPadding = padding, content = label,
+        )
+        ButtonTone.Tonal -> FilledTonalButton(
+            onClick, ButtonDefaults.shapes(), sized, enabled, colors = colors, contentPadding = padding, content = label,
+        )
+        ButtonTone.Filled -> Button(
+            onClick, ButtonDefaults.shapes(), sized, enabled, colors = colors, contentPadding = padding, content = label,
         )
     }
 }
@@ -95,18 +112,25 @@ internal fun Modifier.actionSurface(
         .background(Color.White.copy(alpha = 0.12f * amount.coerceIn(0f, 1f)), shape)
 }
 
-/** The containing row owns the switch semantics and the full touch target. */
+/**
+ * The real Material 3 switch, drawn in one ink so it dims and drifts with the face. On the standby face it is scaled to
+ * the old 36 x 22 dp footprint so it lights no more of the panel than before. The containing row owns the switch
+ * semantics and the full touch target, so this one is display-only.
+ */
 @Composable
 internal fun SwitchIndicator(on: Boolean, ink: Color) {
-    val position = animateFloatAsState(if (on) 1f else 0f, spring(0.85f, 750f), label = "switch")
-    Canvas(Modifier.size(36.dp, 22.dp)) {
-        val radius = size.height / 2
-        val fraction = position.value.coerceIn(0f, 1f)
-        val progress = if (layoutDirection == LayoutDirection.Rtl) 1f - fraction else fraction
-        val thumb = Offset(radius + progress * (size.width - size.height), radius)
-        val corners = CornerRadius(radius)
-        if (on) drawRoundRect(ink, cornerRadius = corners)
-        else drawRoundRect(ink, cornerRadius = corners, style = Stroke(1.5.dp.toPx()))
-        drawCircle(if (on) Color.Black else ink, (5.5f + 3 * fraction).dp.toPx(), thumb)
+    Box(Modifier.size(36.dp, 22.dp), contentAlignment = Alignment.Center) {
+        Switch(
+            checked = on, onCheckedChange = null,
+            modifier = Modifier.requiredSize(52.dp, 32.dp)
+                .graphicsLayer { scaleX = STANDBY_SWITCH_SCALE; scaleY = STANDBY_SWITCH_SCALE }
+                .clearAndSetSemantics {},
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.Black, checkedTrackColor = ink, checkedBorderColor = ink,
+                uncheckedThumbColor = ink, uncheckedTrackColor = Color.Transparent, uncheckedBorderColor = ink,
+            ),
+        )
     }
 }
+
+private const val STANDBY_SWITCH_SCALE = 36f / 52f

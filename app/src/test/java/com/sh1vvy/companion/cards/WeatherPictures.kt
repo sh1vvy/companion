@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
+import com.sh1vvy.companion.hearth
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -24,7 +25,7 @@ class WeatherPictures {
             dailyHighs = mapOf(today to 26, today.plusDays(1) to 24))
         val summaries = listOf("Clear", "Partly cloudy", "Cloudy", "Foggy", "Drizzle", "Rain", "Snow", "Thunderstorms", "")
         assertEquals(Sky.entries, summaries.map(::skyFor))
-        paparazzi.snapshot("daily") {
+        paparazzi.hearth("daily") {
             Column(Modifier.fillMaxSize().background(Color.Black).padding(16.dp)) {
                 WeatherBody(card, today, true, rememberType(4.dp), 4.dp) { 1f }
                 Row(Modifier.fillMaxWidth().padding(top = 16.dp)) {

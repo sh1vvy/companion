@@ -113,7 +113,7 @@ class CardsPictures {
         name: String, card: Card, at: ZonedDateTime = morning, compact: Float = 1f, h24: Boolean = false,
         pose: FacePose = FacePose(), ink: Float = 0.82f, cardInk: Float = 0.92f, drift: Offset = Offset.Zero, places: List<Card> = all,
         probe: SemanticsProbe? = null, active: Boolean = true,
-    ) = paparazzi.snapshot(name) {
+    ) = paparazzi.hearth(name) {
         StandbyLayout(
             time = clock(at, h24), line = "Sunday, 27 December", faceLabel = "", lightAngle = lightAngleAt(at.toLocalTime()),
             pose = { pose }, drift = { drift }, ink = { ink },
@@ -127,7 +127,7 @@ class CardsPictures {
     private fun clock(at: ZonedDateTime, h24: Boolean) =
         if (h24) "%02d:%02d".format(at.hour, at.minute) else "${(at.hour + 11) % 12 + 1}:%02d".format(at.minute)
 
-    private fun talking(name: String, card: Card) = paparazzi.snapshot(name) {
+    private fun talking(name: String, card: Card) = paparazzi.hearth(name) {
         StandbyLayout(
             call = CallStrip("1:25") {},
             time = "9:10", line = "Speaking", keepLine = true, faceLabel = "", lightAngle = lightAngleAt(morning.toLocalTime()),
@@ -177,7 +177,7 @@ class CardsPictures {
         card("morning", dawn, start, places = all + dawn, drift = Offset(1f, 1f))
         card("windDown", evening, end, pose = poseAt(5.2, wake = 0f, sleep = 1f),
             ink = 0.6f, cardInk = 0.6f, places = all + evening, drift = Offset(-1f, -1f))
-        paparazzi.snapshot("tomorrow") {
+        paparazzi.hearth("tomorrow") {
             StandbyLayout(time = "10:31", line = "Tomorrow · ${evening.line}", faceLabel = "",
                 lightAngle = lightAngleAt(end.toLocalTime()), pose = { poseAt(5.2, wake = 0f, sleep = 1f) },
                 drift = { Offset(1f, 1f) }, ink = { 0.6f })
@@ -335,7 +335,7 @@ class CardsPictures {
     }
 
     // Standby, filled in: today's temperature beside the date, and the next alarm below.
-    @Test fun standbyFilled() = paparazzi.snapshot("standbyFilled") {
+    @Test fun standbyFilled() = paparazzi.hearth("standbyFilled") {
         StandbyLayout(
             "9:10", "Sun, 27 December", "", lightAngleAt(LocalTime.of(9, 10)), { FacePose() }, { Offset.Zero }, { 0.82f },
             lineInk = { 0.82f }, weather = "23°", alarm = "5:00 am",
@@ -349,7 +349,7 @@ class CardsPictures {
         filledNight("dockedStandbyFilledNight")
     }
 
-    private fun filledNight(name: String) = paparazzi.snapshot(name) {
+    private fun filledNight(name: String) = paparazzi.hearth(name) {
         StandbyLayout(
             "11:18", "Sunday, 27 December", "", lightAngleAt(LocalTime.of(23, 18)), { FacePose(eyeOpen = 0f, sleep = 1f) },
             { Offset(1f, 1f) }, { 0.64f }, alarm = "5:00 am",
@@ -379,7 +379,7 @@ class CardsPictures {
     @Test fun dockedCustomize() {
         paparazzi.unsafeUpdateConfig(docked)
         val probe = SemanticsProbe()
-        paparazzi.snapshot("customize") {
+        paparazzi.hearth("customize") {
             Customize(CardPrefs(shown = CardKind.entries.toSet() - CardKind.Delivery), h24 = false,
                 onChange = {}, onDone = {}, modifier = Modifier.captureSemantics(probe))
         }
@@ -398,7 +398,7 @@ class CardsPictures {
     @Test fun phoneDeckAlarm() = card("phoneDeckAlarm", phoneDeck[2], places = phoneDeck)
     @Test fun phoneReminder() = card("phoneReminder", phoneDeck[3], places = phoneDeck)
 
-    @Test fun updateAvailable() = paparazzi.snapshot("update") {
+    @Test fun updateAvailable() = paparazzi.hearth("update") {
         Box(Modifier.fillMaxSize().background(Color.Black).padding(28.dp)) {
             com.sh1vvy.companion.cards.ReleaseCard("v0.0.2", "", downloading = false, ready = false) {}
         }
@@ -406,33 +406,33 @@ class CardsPictures {
 
     @Test fun customizeDisplay() {
         paparazzi.unsafeUpdateConfig(onePlus7.copy(screenHeight = 4000))
-        paparazzi.snapshot("display") {
+        paparazzi.hearth("display") {
             Customize(CardPrefs(), h24 = false, onChange = {}, onDone = {})
         }
     }
 
-    @Test fun customize() = paparazzi.snapshot("customize") {
+    @Test fun customize() = paparazzi.hearth("customize") {
         Customize(CardPrefs(shown = CardKind.entries.toSet() - CardKind.Delivery), h24 = false, onChange = {}, onDone = {})
     }
 
     // Every group at once, on a screen tall enough to need no scrolling, so the whole of it can be checked.
     @Test fun customizeWhole() {
         paparazzi.unsafeUpdateConfig(onePlus7.copy(screenHeight = 4100))
-        paparazzi.snapshot("customizeWhole") {
+        paparazzi.hearth("customizeWhole") {
             Customize(CardPrefs(shown = CardKind.entries.toSet() - CardKind.Delivery, liveMusic = true), h24 = false, onChange = {}, onDone = {})
         }
     }
 
     @Test fun dockedCustomizeWhole() {
         paparazzi.unsafeUpdateConfig(docked.copy(screenHeight = 2250))
-        paparazzi.snapshot("dockedCustomizeWhole") {
+        paparazzi.hearth("dockedCustomizeWhole") {
             Customize(CardPrefs(shown = CardKind.entries.toSet() - CardKind.Delivery, liveMusic = true), h24 = false, onChange = {}, onDone = {})
         }
     }
 
     @Test fun largeText() {
         paparazzi.unsafeUpdateConfig(onePlus7.copy(fontScale = 2f))
-        paparazzi.snapshot("settings") {
+        paparazzi.hearth("settings") {
             Customize(CardPrefs(), h24 = false, onChange = {}, onDone = {})
         }
         talking("playback", song)
@@ -442,7 +442,7 @@ class CardsPictures {
 
     @Test fun customizeGroups() {
         // Extend the viewport through the update controls and night note.
-        fun snapshot(name: String) = paparazzi.snapshot(name) {
+        fun snapshot(name: String) = paparazzi.hearth(name) {
             Customize(CardPrefs(clock24 = true, liveMusic = true), h24 = true, onChange = {}, onDone = {}, musicAccess = true)
         }
         paparazzi.unsafeUpdateConfig(onePlus7.copy(screenHeight = 7400))
