@@ -57,6 +57,17 @@ class BriefTest {
             null, false)!!.rows.isEmpty())
     }
 
+    @Test fun forecastAcrossKolkataMidnight() {
+        val midnight = ZonedDateTime.parse("2027-01-01T00:00+05:30[Asia/Kolkata]")
+        val data = parseWeather(City.Contai, """{"timezone":"Asia/Kolkata","utc_offset_seconds":19800,
+            "current":{"time":"2026-12-31T23:45","temperature_2m":19,"weather_code":0},
+            "daily":{"time":["2026-12-31","2027-01-01"],"temperature_2m_max":[30,26]}}""")
+        val forecast = listOf(weatherCard(data) { "Clear" })
+        for (now in listOf(midnight.minusSeconds(1), midnight)) {
+            assertEquals("Contai · High of 26°", brief(now, prefs, forecast, null, false)?.line)
+        }
+    }
+
     @Test fun datedForecast() {
         assertEquals(City.Contai, CardPrefs().weatherCity)
         val data = parseWeather(City.Contai, """{"current":{"temperature_2m":19,"weather_code":0},
