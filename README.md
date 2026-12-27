@@ -23,6 +23,8 @@ While Customize or the journal page is open, taps, holds and swipes don't reach 
 closes both; during a call, a Muse card already showing stays up.
 
 With TalkBack, the face is read first. Opening Customize or a card announces its name, not the card's contents.
+When several cards share a name, each is numbered, such as "Reminder 1 of 2", in its title and on the dots below it.
+A card, Customize or the journal page that is closing stops being read straight away, even while it fades.
 During a call or a ring, the line under the face is read out when it changes, and so are update messages in Customize.
 
 **Talking:** tap the face and speak. You can speak over Muse to interrupt a reply. While Muse is talking, the phone
@@ -167,7 +169,7 @@ PYTHONDONTWRITEBYTECODE=1 uv run -q --no-project --python 3.11 --with 'cryptogra
   --with 'websockets==17.2' app/src/test/python/test_companion_link.py
 ```
 
-On `main` at 444c065 that is 509 Gradle unit tests and 93 Python tests, all passing. Lint reports seven warnings:
+On `main` at b64f03c that is 516 Gradle unit tests and 99 Python tests, all passing. Lint reports seven warnings:
 a newer Gradle, four newer library versions, no x86_64 build for ChromeOS, and a newer coroutines BOM. The BOM
 is a test-only pin that keeps Paparazzi's coroutines at the app's 1.8.1, so recheck it whenever the app's
 coroutines version changes. All seven are left in place on purpose.
