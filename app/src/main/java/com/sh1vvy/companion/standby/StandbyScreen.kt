@@ -2,7 +2,13 @@ package com.sh1vvy.companion.standby
 
 import android.Manifest
 import android.animation.ValueAnimator
+import android.app.NotificationManager
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import android.os.SystemClock
 import android.text.format.DateFormat
 import androidx.activity.compose.LocalActivity
@@ -48,6 +54,7 @@ import androidx.compose.ui.util.lerp
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -103,9 +110,15 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
     val connect by rememberUpdatedState(onConnect)
 
     val call by muse.call.collectAsStateWithLifecycle()
-    DisposableEffect(muse) {
+    // Seen only while started: with the screen off or the app behind something, a ring is the notification's.
+    var started by remember { mutableStateOf(false) }
+    LifecycleStartEffect(muse) {
+        started = true
         muse.standbyVisible(true)
-        onDispose { muse.standbyVisible(false) }
+        onStopOrDispose {
+            started = false
+            muse.standbyVisible(false)
+        }
     }
     val wakeWord by muse.wakeWord.collectAsStateWithLifecycle()
     LifecycleResumeEffect(muse) {
@@ -196,11 +209,11 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
 
     MatchTheRoom(night, awake, ringing = ring != null)
 
-    // The chime and buzz, while it rings and the app is in front.
+    // The chime and buzz, while it rings and the app is in front. Behind, RingNotice sounds them instead.
     val ringer = remember { Ringer(context) }
     val alert = prefs.ringAlert
-    DisposableEffect(ring, alert) {
-        if (ring != null) ringer.start(alert, night)
+    DisposableEffect(ring, alert, started) {
+        if (ring != null && started) ringer.start(alert, night)
         onDispose { ringer.stop() }
     }
     // Rings and chime count from the same moment.
@@ -263,6 +276,23 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
         if (allowed) muse.enableWakeWord(true)
         else muse.failCall(if (activity?.shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO) == true)
             Call.Why.NoMicrophone else Call.Why.MicrophoneBlocked)
+    }
+    // Ringing while closed needs notifications. Full-screen alerts make it light the screen; without them it's
+    // a banner with sound, so it's only offered, in Android's own settings.
+    val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        if (allowed) {
+            store.update { it.copy(ringAway = true) }
+            offerFullScreen(context)
+        }
+    }
+    val allowRingAway = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
+        else {
+            store.update { it.copy(ringAway = true) }
+            offerFullScreen(context)
+        }
     }
     var turnedAt by remember { mutableLongStateOf(-DOUBLE_TAP_MS) }
     val tapped by rememberUpdatedState { onFace: Boolean, wasAwake: Boolean ->
@@ -428,19 +458,27 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
                 )
             },
     )
-    if (ring != null || ringShown.value > 0f) {
-        val answer = {
-            val now = SystemClock.uptimeMillis()
-            if (ring != null && now - turnedAt >= DOUBLE_TAP_MS) {
-                turnedAt = now
-                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) muse.talk(ring)
-                else {
-                    pending = ring
-                    askMicrophone.launch(Manifest.permission.RECORD_AUDIO)
-                }
+    val answer = {
+        val now = SystemClock.uptimeMillis()
+        if (ring != null && now - turnedAt >= DOUBLE_TAP_MS) {
+            turnedAt = now
+            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+            if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) muse.talk(ring)
+            else {
+                pending = ring
+                askMicrophone.launch(Manifest.permission.RECORD_AUDIO)
             }
         }
+    }
+    // Answer pressed in the notification: answered here, where the microphone may open, as if tapped.
+    val answering by muse.answering.collectAsStateWithLifecycle()
+    LaunchedEffect(answering, ring) {
+        if (answering != null && answering === ring) {
+            muse.answeringHandled()
+            answer()
+        }
+    }
+    if (ring != null || ringShown.value > 0f) {
         RingingLayout(
             name = stringResource(R.string.ring_name),
             faceLabel = stringResource(R.string.face_ringing),
@@ -470,8 +508,25 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
         )
     }
     AnimatedVisibility(deck.customizing, enter = fadeIn(tween(220)), exit = fadeOut(tween(320))) {
-        Customize(prefs, h24, onChange = { next -> store.update { next } }, onDone = { deck.customizing = false }, onTouch = deck::touched)
+        Customize(
+            prefs, h24,
+            onChange = { next ->
+                if (next.ringAway && !prefs.ringAway) allowRingAway() else store.update { next }
+            },
+            onDone = { deck.customizing = false }, onTouch = deck::touched,
+        )
     }
+    }
+}
+
+/** Opens Android's switch for full-screen alerts if it's off (Android 14 and later ask for it separately). */
+private fun offerFullScreen(context: Context) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
+    if (context.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()) return
+    runCatching {
+        context.startActivity(
+            Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.fromParts("package", context.packageName, null)),
+        )
     }
 }
 

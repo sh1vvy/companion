@@ -23,8 +23,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!-- Never asked for: without it the one quiet line lives in the task manager instead of the shade. -->
+    <!-- Asked for only when "Ring when I'm closed" is switched on. Without it the one quiet line lives in the task
+         manager instead of the shade. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Only with "Ring when I'm closed" on in Customize: Muse calling lights the screen, like a phone call. -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
 
     <application
         android:allowBackup="false"
@@ -46,5 +49,8 @@
             android:name=".muse.LinkService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
+        <receiver
+            android:name=".muse.DeclineReceiver"
+            android:exported="false" />
     </application>
 </manifest>

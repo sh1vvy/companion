@@ -21,19 +21,22 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 /**
  * Keeps Muse's link up while the app is behind something else or the screen is off. The screen holds the link
  * too, so if this can't start, the app behaves as it did before: connected while it's in front.
  *
- * It never listens: calls still end when the screen goes. Its only sign is one quiet line in the shade.
+ * It never listens: calls still end when the screen goes. Its only sign is one quiet line in the shade, and,
+ * if shivvy allowed it, Muse ringing while standby isn't on screen ([RingNotice]).
  */
 class LinkService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val muse by lazy { Muse.get(this) }
     private var shown: Link? = null
     private var holding = false
+    private val notice by lazy { RingNotice(this) }
 
     private val network = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) = muse.retryNow()
@@ -56,12 +59,16 @@ class LinkService : Service() {
                     if (!keepsService(link)) stopSelf() else show(link)
                 }
             }
+            scope.launch {
+                combine(muse.call, muse.standbyShown, ::Pair).collect { (call, standby) -> notice.update(call, standby) }
+            }
         }
         return START_STICKY
     }
 
     override fun onDestroy() {
         scope.cancel()
+        notice.stop()
         if (holding) {
             runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network) }
             muse.release(Holder.Service)

@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /** Keeps [CardPrefs] on the phone. Only choices live here, never card contents. */
 class PrefsStore(context: Context) {
-    private val file = context.applicationContext.getSharedPreferences("cards", Context.MODE_PRIVATE)
+    private val file = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
     private val _prefs = MutableStateFlow(read())
     val prefs: StateFlow<CardPrefs> = _prefs.asStateFlow()
 
@@ -20,6 +20,7 @@ class PrefsStore(context: Context) {
             .putBoolean(ALARM, next.showAlarm)
             .putInt(RECEDE, next.recedeAfterS)
             .putString(RING, next.ringAlert.name)
+            .putBoolean(RING_AWAY, next.ringAway)
             .apply()
     }
 
@@ -35,14 +36,24 @@ class PrefsStore(context: Context) {
                 ?: defaults.recedeAfterS,
             ringAlert = file.getString(RING, null)?.let { name -> RingAlert.entries.firstOrNull { it.name == name } }
                 ?: defaults.ringAlert,
+            ringAway = file.getBoolean(RING_AWAY, defaults.ringAway),
         )
     }
 
-    private companion object {
-        const val SHOWN = "shown"
-        const val CLOCK = "clock"
-        const val ALARM = "alarm"
-        const val RECEDE = "recede"
-        const val RING = "ring"
+    companion object {
+        private const val FILE = "cards"
+        private const val RING_AWAY = "ring_away"
+
+        /**
+         * The choices as they are now, for code with no screen (the service, a ring arriving). Android shares one
+         * copy of the file per process, so this sees a change the moment Customize makes it.
+         */
+        fun now(context: Context): CardPrefs = PrefsStore(context).prefs.value
+
+        private const val SHOWN = "shown"
+        private const val CLOCK = "clock"
+        private const val ALARM = "alarm"
+        private const val RECEDE = "recede"
+        private const val RING = "ring"
     }
 }

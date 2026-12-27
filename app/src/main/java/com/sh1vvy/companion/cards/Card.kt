@@ -114,6 +114,11 @@ data class CardPrefs(
     val recedeAfterS: Int = 30,
     /** How Muse calling is announced, besides the screen. */
     val ringAlert: RingAlert = RingAlert.Sound,
+    /**
+     * Muse may ring with the app closed or behind something, as a full-screen notification. Off until chosen:
+     * it lights the screen and shows over the lock screen, though only to say Muse is calling.
+     */
+    val ringAway: Boolean = false,
 ) {
     companion object {
         val RecedeChoices = listOf(10, 30, 60)
