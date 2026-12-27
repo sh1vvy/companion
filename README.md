@@ -14,7 +14,7 @@ a line that rotates each minute among available events, music and deliveries. Ni
 Swipe down on standby or hold a card to open **Customize**. Room brightness follows the light sensor
 by default. You can also wake the face briefly with a nearby hand or by moving the phone. Both options
 start off and need the corresponding sensor. Readings stay on the phone and are never saved or logged.
-A proximity reading outside the sensor's own range is ignored. A sensor wake leaves the two-tap night gesture intact. The daytime clock shifts a few extra pixels
+A light or proximity reading outside the sensor's own range is ignored. A sensor wake leaves the two-tap night gesture intact. The daytime clock shifts a few extra pixels
 each minute. The face, clock, line, cards, call row, Hey Muse switch and listening glow dim briefly every
 five quiet minutes and further after half an hour. These three burn-in options are on by default and can be
 switched off in Customize. Customize also chooses a 24-hour clock (follows the phone by default) and whether the next alarm shows (on).
@@ -66,7 +66,8 @@ no speech in the first five seconds of captured audio. Tap the face to hang up a
 **Cards** appear alongside the face, even during a conversation. Paired Muse can use `cards.show`
 for city weather, today’s events, an alarm, playback, a reminder, a delivery, a movie or a short message.
 A movie card shows one screening as a ticket stub or up to four showtimes. Leave out booking codes.
-The device guide lists each component and its fields. A new card replaces the last Muse card.
+The device guide lists each component and its fields. A new card replaces the last Muse card,
+so the deck never holds two, and swiping past it still returns to standby.
 It fades on dismissal, `cards.clear`, call end or expiry after 30 seconds. Customize can hide a
 kind, and **Back to standby after** sets how long an untouched card stays (10, 30 or 60 seconds; 30 by default).
 A Muse weather card whose high is below its low shows neither the high nor the low. Ringing takes priority.
@@ -181,7 +182,7 @@ PYTHONDONTWRITEBYTECODE=1 uv run -q --no-project --python 3.11 --with 'cryptogra
   --with 'websockets==17.2' app/src/test/python/test_companion_link.py
 ```
 
-On `main` at 462936c that is 588 Gradle unit tests and 119 Python tests, all passing. Lint reports seven warnings:
+On `main` at 1ae1c62 that is 598 Gradle unit tests and 131 Python tests, all passing. Lint reports seven warnings:
 a newer Gradle, four newer library versions, no x86_64 build for ChromeOS, and a newer coroutines BOM. The BOM
 is a test-only pin that keeps Paparazzi's coroutines at the app's 1.8.1, so recheck it whenever the app's
 coroutines version changes. All seven are left in place on purpose.
