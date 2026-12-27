@@ -1,5 +1,11 @@
 package com.sh1vvy.companion.cards
 
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.progressSemantics
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -259,7 +265,7 @@ private fun UpdateItems(
         }
     }
     val ready = apk
-    ReleaseCard(release?.tag, message?.let { stringResource(it) }.orEmpty(), downloading, ready != null) {
+    ReleaseCard(release?.tag, message?.let { stringResource(it) }.orEmpty(), downloading, ready != null, checking = message == R.string.update_checking) {
         if (ready == null) {
             message = R.string.update_downloading
             downloading = true
@@ -275,7 +281,7 @@ private fun UpdateItems(
 }
 
 @Composable
-internal fun ReleaseCard(tag: String?, message: String, downloading: Boolean, ready: Boolean, onTap: () -> Unit) {
+internal fun ReleaseCard(tag: String?, message: String, downloading: Boolean, ready: Boolean, checking: Boolean = false, onTap: () -> Unit) {
     Column(
         Modifier.padding(top = 4.dp, bottom = 12.dp).fillMaxWidth().clip(RoundedCornerShape(Shapes.LargeIncreased))
             .background(Roles.SurfaceContainerHigh).padding(16.dp),
@@ -289,8 +295,32 @@ internal fun ReleaseCard(tag: String?, message: String, downloading: Boolean, re
                 )
             }
         }
+        if (checking || downloading) UpdateProgress()
         if (message.isNotEmpty()) {
             BasicText(message, Modifier.padding(top = if (tag != null) 8.dp else 0.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = M3Type.Supporting)
         }
+    }
+}
+
+@Composable
+private fun UpdateProgress() {
+    val motion = rememberInfiniteTransition(label = "Update")
+    val phase by motion.animateFloat(
+        0f, 1f, infiniteRepeatable(tween(1200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "Update progress",
+    )
+    Canvas(Modifier.fillMaxWidth().padding(vertical = 8.dp).height(6.dp).progressSemantics()) {
+        val r = size.height / 2
+        val span = (size.width - 2 * r).coerceAtLeast(0f)
+        val start = r + phase * span * 0.7f
+        val end = start + span * 0.3f
+        val gap = size.height + 4.dp.toPx()
+        fun segment(a: Float, b: Float, active: Boolean = false) {
+            if (b > a) drawLine(if (active) Roles.Primary else Roles.OutlineVariant,
+                Offset(a, r), Offset(b, r), size.height, StrokeCap.Round)
+        }
+        segment(r, start - gap)
+        segment(start, end, true)
+        segment(end + gap, r + span)
     }
 }

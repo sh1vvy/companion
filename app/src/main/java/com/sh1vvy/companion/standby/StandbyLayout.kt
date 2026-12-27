@@ -276,6 +276,15 @@ internal fun fitLine(low: Int, high: Int): TextAutoSize {
     }
 }
 
+// Convert the physical cap through the current font scale, then fit the actual glyphs to the drift-safe lane.
+@Composable
+internal fun fitClock(size: Dp): TextAutoSize {
+    val density = LocalDensity.current
+    return remember(size, density) {
+        with(density) { TextAutoSize.StepBased((size * .5f).toSp(), size.toSp(), 1.sp) }
+    }
+}
+
 @Composable
 private fun Words(
     time: String, line: String, clockSize: Dp, lineWidth: Dp, ink: () -> Float, lineInk: () -> Float,
@@ -283,19 +292,16 @@ private fun Words(
     weather: String?, alarm: String?, compact: () -> Float, keepLine: Boolean, digitOffset: Offset, wide: Boolean,
 ) {
     // The clock fits the screen, not the font setting. The line under it does follow the setting.
-    val clock = with(LocalDensity.current) { clockSize.toSp() }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         BasicText(
             time,
-            Modifier.shrink { lerp(1f, CLOCK_COMPACT, compact()) }.graphicsLayer {
+            Modifier.widthIn(max = lineWidth).shrink { lerp(1f, CLOCK_COMPACT, compact()) }.graphicsLayer {
                 alpha = ink()
                 translationX = digitOffset.x
                 translationY = digitOffset.y
             },
-            style = TextStyle(
-                color = HearthInk, fontFamily = GoogleSansFlexClock, fontSize = clock, lineHeight = clock,
-                textAlign = TextAlign.Center, letterSpacing = (-0.045).em, fontFeatureSettings = "tnum",
-            ),
+            style = dialStyle,
+            autoSize = fitClock(clockSize),
             maxLines = 1,
         )
         // Keep the call status and hang-up hint readable alongside a card.
@@ -411,3 +417,8 @@ private val DRIFT_Y = 96.dp
 private val DRIFT_Y_WIDE = 20.dp
 /** How far down the stack may drift while listening, as a share of [DRIFT_Y]. */
 private const val LISTENING_LOWEST = 0.2f
+
+internal val dialStyle = TextStyle(
+    fontFamily = GoogleSansFlexClock, color = HearthInk, lineHeight = 1.em,
+    textAlign = TextAlign.Center, letterSpacing = (-0.045).em, fontFeatureSettings = "tnum",
+)

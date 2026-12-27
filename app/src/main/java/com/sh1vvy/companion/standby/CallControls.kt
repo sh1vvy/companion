@@ -39,7 +39,6 @@ import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.PathParser
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -240,25 +239,16 @@ internal fun CallWords(
     digitOffset: Offset,
     wide: Boolean,
 ) {
-    val clock = with(LocalDensity.current) { clockSize.toSp() }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         BasicText(
             time,
-            Modifier.shrink { lerp(1f, CALL_CLOCK_COMPACT, compact()) }.graphicsLayer {
+            Modifier.widthIn(max = lineWidth).shrink { lerp(1f, CALL_CLOCK_COMPACT, compact()) }.graphicsLayer {
                 alpha = ink()
                 translationX = digitOffset.x
                 translationY = digitOffset.y
             },
-            style = TextStyle(
-                color = RingCallColors.OnSurface,
-                fontFamily = RingCallType.Family,
-                fontWeight = FontWeight.Medium,
-                fontSize = clock,
-                lineHeight = clock,
-                textAlign = TextAlign.Center,
-                letterSpacing = (-0.045).em,
-                fontFeatureSettings = "tnum",
-            ),
+            style = dialStyle.copy(color = RingCallColors.OnSurface, fontWeight = FontWeight.Medium),
+            autoSize = fitClock(clockSize),
             maxLines = 1,
         )
         Column(

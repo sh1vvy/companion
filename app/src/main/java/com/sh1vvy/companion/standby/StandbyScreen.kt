@@ -106,9 +106,7 @@ import com.sh1vvy.companion.cards.withEvening
 import com.sh1vvy.companion.cards.fullOn
 import com.sh1vvy.companion.cards.writeJournal
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import com.sh1vvy.companion.ExpressiveSheet
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -647,8 +645,8 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
             },
         )
     }
-    AnimatedVisibility(
-        deck.customizing, enter = fadeIn(tween(220)), exit = fadeOut(tween(320)),
+    ExpressiveSheet(
+        deck.customizing,
         modifier = if (deck.customizing) Modifier else Modifier.clearAndSetSemantics {},
     ) {
         Customize(
@@ -662,8 +660,8 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
             musicAccess = playback.granted, onMusicSettings = { if (deck.customizing) playback.settings() },
         )
     }
-    AnimatedVisibility(
-        deck.writing, enter = fadeIn(tween(220)), exit = fadeOut(tween(320)),
+    ExpressiveSheet(
+        deck.writing,
         modifier = if (deck.writing) Modifier else Modifier.clearAndSetSemantics {},
     ) {
         val full = shelved.any { it is JournalCard && it.fullOn(now.toLocalDate()) }
