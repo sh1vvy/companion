@@ -276,6 +276,23 @@ class PrefsStoreTest {
         assertEquals(expected.copy(clock24 = true), PrefsStore(file).prefs.value)
     }
 
+    @Test fun partialAlarmPreferencesKeepClockLineAndCardVisibilityIndependent() {
+        val file = MemoryPrefs()
+        file.values["hidden"] = setOf("Alarm", "Unknown")
+        file.values["alarm"] = "false"
+        file.values["future_alarm"] = 42
+        val partial = PrefsStore(file)
+        assertEquals(CardPrefs().showAlarm, partial.prefs.value.showAlarm)
+        assertFalse(CardKind.Alarm in partial.prefs.value.shown)
+
+        partial.update { it.copy(showAlarm = false) }
+        file.values.remove("hidden") // Only the legacy visibility list survived.
+        val reopened = PrefsStore(file).prefs.value
+        assertFalse(reopened.showAlarm)
+        assertFalse(CardKind.Alarm in reopened.shown)
+        assertEquals(42, file.values["future_alarm"])
+    }
+
     @Test fun partialLegacySaveKeepsUnknownKeysAndDefaultsForNewerChoices() {
         val file = MemoryPrefs()
         file.values["shown"] = emptySet<String>()
