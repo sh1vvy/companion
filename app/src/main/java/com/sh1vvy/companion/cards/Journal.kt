@@ -3,6 +3,7 @@ package com.sh1vvy.companion.cards
 import android.content.Context
 import org.json.JSONObject
 import java.io.File
+import java.io.Reader
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -42,16 +43,35 @@ internal fun JournalEntry.line(): String = JSONObject()
     .put("at", at.toEpochMilli()).put("title", title).apply { body?.let { put("body", it) } }
     .apply { if (byMuse) put("muse", true) }.toString()
 
-/** A day's file back into entries, skipping any line that doesn't read (a torn write). */
-internal fun entriesOf(text: String): List<JournalEntry> = text.lineSequence().mapNotNull { raw ->
-    if (raw.isBlank()) return@mapNotNull null
-    runCatching {
-        with(JSONObject(raw)) {
-            JournalEntry(Instant.ofEpochMilli(getLong("at")), getString("title"),
-                optString("body").takeIf { has("body") && it.isNotEmpty() }, optBoolean("muse"))
+private fun storedEntry(raw: String): JournalEntry? = runCatching {
+    val json = JSONObject(raw)
+    val millis = json.opt("at")
+    if (millis !is Long && millis !is Int) return null
+    val title = json.opt("title") as? String ?: return null
+    val body = if (json.isNull("body")) null else json.opt("body") as? String ?: return null
+    journalEntry(title, body, Instant.ofEpochMilli(json.getLong("at")), json.optBoolean("muse"))
+}.getOrNull()
+
+private data class Page(val entries: List<JournalEntry>, val needsNewline: Boolean)
+
+/** Drain oversized rows without buffering their tails. Keep even a torn last row separate from the next save. */
+private fun Reader.readPage(): Page {
+    val entries = mutableListOf<JournalEntry>()
+    val line = StringBuilder()
+    while (true) {
+        val c = read()
+        if (c == -1 || c == '\n'.code || c == '\r'.code) {
+            if (line.length in 1..MAX_LINE_CHARS) storedEntry(line.toString())?.let(entries::add)
+            if (c == -1) break
+            line.clear()
+        } else if (line.length <= MAX_LINE_CHARS) {
+            line.append(c.toChar())
         }
-    }.getOrNull()
-}.sortedBy { it.at }.toList()
+    }
+    return Page(entries.sortedBy { it.at }, line.isNotEmpty())
+}
+
+internal fun entriesOf(text: String): List<JournalEntry> = text.reader().readPage().entries
 
 /**
  * The journal on disk: one JSON line per entry, one file per local day. Add-only from everywhere, including the
@@ -60,16 +80,22 @@ internal fun entriesOf(text: String): List<JournalEntry> = text.lineSequence().m
 class JournalBook(private val dir: File) {
     private fun file(day: LocalDate) = File(dir, "$day.jsonl")
 
+    private fun File.page() = if (exists()) bufferedReader().use { it.readPage() } else Page(emptyList(), false)
+
     @Synchronized fun day(day: LocalDate): List<JournalEntry> =
-        runCatching { file(day).takeIf { it.isFile }?.readText()?.let(::entriesOf) }.getOrNull().orEmpty()
+        runCatching { file(day).page().entries }.getOrNull().orEmpty()
 
     /** Saves [entry] on its own day, unless that day is full. True once it's on disk. */
     @Synchronized fun add(entry: JournalEntry, zone: ZoneId): Boolean {
+        val valid = journalEntry(entry.title, entry.body, entry.at, entry.byMuse) ?: return false
         val date = entry.at.atZone(zone).toLocalDate()
-        if (day(date).size >= JOURNAL_PER_DAY) return false
         return runCatching {
             if (!dir.isDirectory && !dir.mkdirs()) return false
-            file(date).appendText(entry.line() + "\n")
+            val file = file(date)
+            val page = file.page()
+            if (page.entries.size >= JOURNAL_PER_DAY) return false
+            val separator = if (page.needsNewline) "\n" else ""
+            file.appendText(separator + valid.line() + "\n")
             true
         }.getOrDefault(false)
     }
@@ -133,3 +159,6 @@ internal const val JOURNAL_PER_DAY = 40
 val EVENING_FROM: LocalTime = LocalTime.of(22, 0)
 /** Night, when the screen settles to its dim face. */
 val EVENING_UNTIL: LocalTime = LocalTime.of(22, 30)
+
+// Even escaping every UTF-16 unit as \uXXXX leaves room for the fields and timestamp.
+private const val MAX_LINE_CHARS = 6 * (JOURNAL_TITLE_CHARS + JOURNAL_BODY_CHARS) + 128
