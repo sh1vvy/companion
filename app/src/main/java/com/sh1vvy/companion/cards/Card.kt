@@ -183,7 +183,7 @@ fun deckOf(cards: List<Card>, prefs: CardPrefs): List<Card> =
 fun withPhoneAlarm(cards: List<Card>, nextAlarm: ZonedDateTime?, now: ZonedDateTime): List<Card> {
     if (nextAlarm == null || !nextAlarm.isAfter(now) || Duration.between(now, nextAlarm) > ALARM_CARD_WITHIN) return cards
     if (cards.any { it is AlarmCard }) return cards
-    return cards + AlarmCard(PHONE_ALARM, nextAlarm)
+    return cards + AlarmCard(PHONE_ALARM, nextAlarm.withZoneSameInstant(now.zone))
 }
 
 /**

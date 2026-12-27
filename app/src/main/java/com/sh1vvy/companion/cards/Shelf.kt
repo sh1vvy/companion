@@ -72,7 +72,7 @@ class Shelf {
 fun applied(card: Card, action: CardAction, nowMs: Long): Card = when {
     card is ReminderCard && action == CardAction.Done -> card.copy(done = !card.done)
     card is ReminderCard && action == CardAction.Keep -> card.copy(kept = true)
-    card is ReminderCard && action is CardAction.Later && !card.done ->
+    card is ReminderCard && action is CardAction.Later && !card.done && action.minutes > 0 ->
         card.copy(at = card.at.plusMinutes(action.minutes.toLong()), snoozed = true)
     card is AlarmCard && action == CardAction.Skip && card.canSkip -> card.copy(skipped = !card.skipped)
     card is PlaybackCard && action == CardAction.PlayPause ->

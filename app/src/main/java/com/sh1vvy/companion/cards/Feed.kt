@@ -54,10 +54,14 @@ class CardFeed(
         data.weather?.let { cards += weatherCard(it, words) }
         data.events?.let { cards += todayCard(data.today, it, zone) }
         val reminders = data.reminders.map { it to false } + done.filter { it !in data.reminders }.map { it to true }
+        val byId = LinkedHashMap<String, Pair<Reminder, Boolean>>()
+        for (entry in reminders.sortedBy { it.first.due }) {
+            val id = moved[entry.first] ?: reminderId(entry.first)
+            if (id !in byId || entry.first in moved) byId[id] = entry
+        }
         val ids = mutableMapOf<String, Reminder>()
-        for ((item, ticked) in reminders.sortedBy { it.first.due }) {
-            val id = moved[item] ?: reminderId(item)
-            if (id in ids) continue
+        for ((id, entry) in byId.entries.sortedBy { it.value.first.due }) {
+            val (item, ticked) = entry
             ids[id] = item
             cards += ReminderCard(id, cardText(item.text, 160), item.due.atZone(zone), done = ticked, snoozed = item in moved)
         }
@@ -87,10 +91,11 @@ class CardFeed(
             // Each change keeps the card on the shelf the whole way through, so it never blinks out.
             action == CardAction.Done && !card.done -> { done += item; remove(item) }
             action == CardAction.Done -> { save(item); done -= item }
-            action is CardAction.Later && !card.done -> {
+            action is CardAction.Later && !card.done && action.minutes > 0 -> {
                 val later = item.copy(due = item.due.plusSeconds(action.minutes * 60L))
                 moved.remove(item)
                 moved[later] = card.id
+                shown = shown + (card.id to later)
                 save(later)
                 remove(item)
             }

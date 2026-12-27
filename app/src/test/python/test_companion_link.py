@@ -566,6 +566,71 @@ class LinkTest(unittest.TestCase):
             {"ok": False, "error": "unsupported command"},
         )
 
+    def test_alarm_and_reminder_time_parsing_edges(self):
+        # Midnight, noon, 23:59, and leap day are accepted across cards.show and reminders.add.
+        for ok_card in (
+            {"component": "alarm", "at": "00:00"},
+            {"component": "alarm", "at": "12:00"},
+            {"component": "alarm", "at": "23:59", "date": "2028-02-29"},
+            {"component": "reminder", "title": "Midnight", "at": "00:00"},
+            {"component": "reminder", "title": "Noon", "at": "12:00", "date": "2026-12-31"},
+            {"component": "today", "events": [{"title": "Midnight", "at": "00:00"}, {"title": "Noon", "at": "12:00"}]},
+            {"component": "weather", "city": "Contai", "now_c": 23, "summary": "Clear",
+             "hours": [{"at": "00:00", "c": 20}, {"at": "12:00", "c": 26}, {"at": "23:59", "c": 19}]},
+            {"component": "movie", "title": "Past Lives", "timings": ["00:00", "12:00", "23:59"]},
+        ):
+            self.assertIsNotNone(card_components.normalize(ok_card), ok_card)
+
+        for ok_rem in (
+            {"title": "Midnight", "at": "00:00"},
+            {"title": "Noon", "at": "12:00"},
+            {"title": "End", "at": "23:59", "date": "2026-12-31"},
+        ):
+            self.assertTrue(phone_reminders.valid(ok_rem), ok_rem)
+
+        # Malformed clock strings, Unicode digits, seconds, whitespace, and non-strings are rejected.
+        bad_clocks = (
+            "24:00", "23:60", "09:60", "-1:00", "9:00", "09:0",
+            "09:00:00", "09:00\n", " 09:00", "09:00 ", "09:00Z", "12:00 pm",
+            "٠٩:٣٠", "", "   ", 900, None, True, ["09:00"],
+        )
+        for bad_at in bad_clocks:
+            self.assertFalse(card_components.clock(bad_at), repr(bad_at))
+            self.assertIsNone(card_components.normalize({"component": "alarm", "at": bad_at}), repr(bad_at))
+            self.assertIsNone(
+                card_components.normalize({"component": "reminder", "title": "Walk", "at": bad_at}),
+                repr(bad_at),
+            )
+            self.assertFalse(phone_reminders.valid({"title": "Walk", "at": bad_at}), repr(bad_at))
+
+        # Malformed dates (including ISO week dates, Unicode digits, invalid leap day, non-strings) are rejected.
+        bad_dates = (
+            "2026-02-29", "2026-13-01", "2026-12-32", "0000-01-01",
+            "2026-W01-1", "٢٠٢٦-١٢-٢٧", "2026-1-1", "2026-12-28T09:00",
+            "2026-12-28\n", "", 20261228, True,
+        )
+        for bad_date in bad_dates:
+            self.assertFalse(card_components.day(bad_date), repr(bad_date))
+            self.assertIsNone(
+                card_components.normalize({"component": "alarm", "at": "07:00", "date": bad_date}),
+                repr(bad_date),
+            )
+            self.assertFalse(
+                phone_reminders.valid({"title": "Walk", "at": "07:00", "date": bad_date}),
+                repr(bad_date),
+            )
+
+        # reminders.add strictly rejects None optional fields and non-int in_min.
+        for bad_rem in (
+            {"title": "Walk", "at": "07:00", "date": None},
+            {"title": "Walk", "at": "07:00", "in_min": None},
+            {"title": "Walk", "in_min": 10.0},
+            {"title": "Walk", "in_min": 10.5},
+            {"title": "Walk", "in_min": "10"},
+            {"title": "Walk", "in_min": False},
+        ):
+            self.assertFalse(phone_reminders.valid(bad_rem), repr(bad_rem))
+
 
 class FakeAudio:
     """Kotlin's CallAudio: a quiet microphone, and a speaker that plays at once."""

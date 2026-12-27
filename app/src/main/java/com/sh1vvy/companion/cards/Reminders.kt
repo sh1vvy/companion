@@ -7,6 +7,8 @@ import java.time.LocalTime
 import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
 
+private val CLOCK_TIME = Regex("""(?:[01][0-9]|2[0-3]):[0-5][0-9]""")
+
 /**
  * A reminder Muse asked to set, as `reminders.add` sends it (already checked in Python): a title and either a
  * local time, with an optional date, or minutes from now. Null for one that's already past or more than six days
@@ -14,13 +16,31 @@ import java.time.temporal.ChronoUnit
  */
 internal fun reminderFrom(json: String, now: ZonedDateTime): Reminder? = runCatching {
     with(JSONObject(json)) {
-        val title = getString("title").trim()
-        val due = if (has("in_min")) {
-            now.plusMinutes(getInt("in_min").toLong()).truncatedTo(ChronoUnit.MINUTES)
+        val title = (opt("title") as? String)?.trim() ?: return@runCatching null
+        val hasInMin = has("in_min")
+        val hasAt = has("at")
+        val hasDate = has("date")
+        if (hasInMin == hasAt || (hasDate && !hasAt)) return@runCatching null
+        val due = if (hasInMin) {
+            val raw = opt("in_min")
+            val mins = (raw as? Int) ?: (raw as? Long)?.takeIf { it in Int.MIN_VALUE..Int.MAX_VALUE }?.toInt()
+                ?: return@runCatching null
+            now.plusMinutes(mins.toLong()).truncatedTo(ChronoUnit.MINUTES)
         } else {
-            val time = LocalTime.parse(getString("at"))
-            if (has("date")) LocalDate.parse(getString("date")).atTime(time).atZone(now.zone)
-            else now.toLocalDate().atTime(time).atZone(now.zone).let { if (it.isAfter(now)) it else it.plusDays(1) }
+            val rawTime = opt("at") as? String ?: return@runCatching null
+            if (!CLOCK_TIME.matches(rawTime)) return@runCatching null
+            val time = LocalTime.parse(rawTime)
+            if (hasDate) {
+                val rawDate = opt("date") as? String ?: return@runCatching null
+                if (rawDate.length != 10) return@runCatching null
+                LocalDate.parse(rawDate).atTime(time).atZone(now.zone).let {
+                    if (it.isAfter(now)) it else it.withLaterOffsetAtOverlap()
+                }
+            } else {
+                now.toLocalDate().atTime(time).atZone(now.zone)
+                    .let { if (it.isAfter(now)) it else it.withLaterOffsetAtOverlap() }
+                    .let { if (it.isAfter(now)) it else it.plusDays(1) }
+            }
         }
         Reminder(title, due.toInstant()).takeIf {
             title.isNotEmpty() && title.length <= REMINDER_CHARS && due.isAfter(now) &&
@@ -31,8 +51,9 @@ internal fun reminderFrom(json: String, now: ZonedDateTime): Reminder? = runCatc
 
 /** What a tap on Keep asks the phone to remember, if anything: only Muse's reminder card, not yet kept or past. */
 internal fun keptReminder(card: Card, action: CardAction, now: ZonedDateTime): Reminder? =
-    (card as? ReminderCard)?.takeIf { action == CardAction.Keep && it.id == MUSE_SLOT && !it.kept && it.at.isAfter(now) }
-        ?.let { Reminder(it.title.trim(), it.at.toInstant()) }
+    (card as? ReminderCard)?.takeIf {
+        action == CardAction.Keep && it.id == MUSE_SLOT && !it.kept && it.at.isAfter(now) && it.title.isNotBlank()
+    }?.let { Reminder(it.title.trim(), it.at.toInstant()) }
 
 /**
  * Sets the reminder Muse asked for, and shows it, kept, in Muse's card so shivvy sees it went in. Even during a
