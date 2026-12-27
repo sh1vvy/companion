@@ -37,3 +37,23 @@ fun shortDate(day: LocalDate, today: LocalDate, todayWord: String, tomorrowWord:
     today.plusDays(1) -> tomorrowWord
     else -> day.format(DateTimeFormatter.ofPattern("EEE, d MMM", locale))
 }
+
+// Keep joiners and variation selectors used by emoji and scripts. Drop directional overrides
+// and isolates so a field cannot reorder the time or another field on a shared line.
+private val directionControls = Regex("[\u202A-\u202E\u2066-\u2069]")
+private val breaks = Regex("[\\p{Cc}\\p{Zl}\\p{Zp}]+")
+
+internal fun cardText(raw: String, limit: Int = 200): String =
+    clipText(raw.replace(directionControls, "").replace(breaks, " ").trim(), limit)
+
+internal fun clipText(text: String, limit: Int): String {
+    if (text.length <= limit) return text
+    val trimmed = text.trim()
+    if (trimmed.length <= limit) return trimmed
+    val end = limit - 1
+    val cut = trimmed.substring(0, if (end > 0 && trimmed[end - 1].isHighSurrogate()) end - 1 else end)
+    val space = cut.lastIndexOf(' ')
+    val chosen = if (space >= limit * 3 / 5) cut.substring(0, space) else cut
+    val clean = chosen.trimEnd(' ', ',', ';', ':', '-').ifEmpty { cut }
+    return "$clean…"
+}
