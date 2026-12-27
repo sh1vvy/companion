@@ -147,7 +147,7 @@ fun ConnectScreen(muse: Muse, onClose: () -> Unit) {
         drift = rememberDrift(moment.now, clock, moving),
         pairing = pairing,
         connected = link == Link.Connected,
-        pose = { poseAt(clock.value, wake = 0.8f, sleep = 0f) },
+        pose = { poseAt(clock.doubleValue, wake = 0.8f, sleep = 0f) },
         onOpenKeys = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, KEYS_PAGE.toUri())) } },
         onAppInfo = {
             val page = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri())
