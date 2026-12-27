@@ -15,9 +15,10 @@ Swipe down on standby or hold a card to open **Customize**. Room brightness foll
 by default. You can also wake the face briefly with a nearby hand or by moving the phone. Both options
 start off and need the corresponding sensor. Readings stay on the phone and are never saved or logged.
 A sensor wake leaves the two-tap night gesture intact. The daytime clock shifts a few extra pixels
-each minute. The face and clock dim briefly every five quiet minutes and further after half an hour.
-These three burn-in options are on by default and can be switched off in Customize. Customize also
+each minute. The face, clock and Hey Muse switch dim briefly every five quiet minutes and further after half
+an hour. These three burn-in options are on by default and can be switched off in Customize. Customize also
 chooses a 24-hour clock (follows the phone by default) and whether the next alarm shows (on).
+If a saved setting is damaged, it falls back to its default, and card kinds you hid stay hidden.
 
 **Talking:** tap the face and speak. You can speak over Muse to interrupt a reply. While Muse is talking, the phone
 keeps the microphone to itself and only cuts in after about a third of a second of real speech, so its own voice,
@@ -39,7 +40,10 @@ standby. Android’s full-screen alert setting controls whether a call can light
 **Hey Muse** is off by default. Once paired, tap **Hey Muse off** beside the date or alarm to enable it.
 The filled dot and **Hey Muse on** mean the microphone is listening continuously, including at night.
 Tap the same switch to stop. The choice survives restarts. Detection pauses when standby loses focus,
-during pairing, while ringing and on calls. The background link service never uses the microphone.
+during pairing, while ringing and on calls, and resumes afterwards without changing your choice. If the
+microphone permission is gone, it switches itself off. If the detector fails after it started listening, it
+retries up to three times within a few seconds. If it still fails, or can't start at all, it switches off
+and shows **Hey Muse unavailable**. The background link service never uses the microphone.
 
 Detection runs on the phone. Standby frames are discarded. A detection starts a Muse call and audio
 from then on can reach Muse, including up to ten seconds buffered in memory while connecting.
@@ -54,17 +58,20 @@ It fades on dismissal, `cards.clear`, call end or expiry after 30 seconds. Custo
 kind, and **Back to standby after** sets how long an untouched card stays (10, 30 or 60 seconds; 30 by default).
 Ringing takes priority.
 
-Anyone nearby can read the display. Send public information only. Keep secrets, codes and transcripts
-out of cards. Showing a card alone never schedules anything or controls playback.
+Card text has line breaks and text-direction controls removed, and long text is shortened with an ellipsis.
+This applies to Muse cards, calendar titles, reminders, journal previews and music titles. Calendar events
+with no title are left out. Anyone nearby can read the display. Send public information only. Keep secrets,
+codes and transcripts out of cards. Showing a card alone never schedules anything or controls playback.
 Tap **Remind me** on a future reminder card to save it locally. When you ask Muse to remind you,
 `reminders.add` can save one directly, up to six days ahead, by local time or minutes from now.
 Mark it done or snooze it on the phone. It appears in Companion’s deck, so use Clock for an alarm.
 Muse gets no calendar, alarm, playback or reminder data.
 
-**Journal** is a card of its own. Tap **Write** to add a line and, if you like, a few more. Entries stay on
-the phone and are never sent anywhere. Two Customize switches, both off by default: **Evening question**
-brings the journal forward once at 10pm to ask what got in the way today, and **Muse can add entries** lets
-Muse use `journal.add` when you ask it to. Muse can only add. It can't read, list or delete entries.
+**Journal** is a card of its own. Tap **Write** to add a line and, if you like, a few more. The card previews each
+entry's title and first line; the saved entry stays whole. Entries stay on the phone and are never sent
+anywhere. Two Customize switches, both off by default: **Evening question** brings the journal forward
+once at 10pm to ask what got in the way today, and **Muse can add entries** lets Muse use `journal.add`
+when you ask it to. Muse can only add. It can't read, list or delete entries.
 
 **Wind down** is on by default. At bedtime (10:30pm unless you choose 8pm to 11:30pm) standby dims for the night
 and a short card shows tomorrow's alarm and the expected high. At 5am a morning brief shows the weather.
@@ -136,7 +143,7 @@ PYTHONDONTWRITEBYTECODE=1 uv run -q --no-project --python 3.11 --with 'cryptogra
   --with 'websockets==17.2' app/src/test/python/test_companion_link.py
 ```
 
-On `main` at 9022181 that is 358 Gradle unit tests and 48 Python tests, all passing. Lint reports seven warnings:
+On `main` at 6f0a5ec that is 377 Gradle unit tests and 55 Python tests, all passing. Lint reports seven warnings:
 a newer Gradle, four newer library versions, no x86_64 build for ChromeOS, and a newer coroutines BOM. The BOM
 is a test-only pin that keeps Paparazzi's coroutines at the app's 1.8.1, so recheck it whenever the app's
 coroutines version changes. All seven are left in place on purpose.
