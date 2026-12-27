@@ -1,6 +1,7 @@
 package com.sh1vvy.companion.standby
 
 import android.os.SystemClock
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -10,16 +11,15 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.*
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
-import com.sh1vvy.companion.GoogleSansFlexClock
-import com.sh1vvy.companion.InstrumentSans
+import com.sh1vvy.companion.Scheme
+import com.sh1vvy.companion.Shapes
+import com.sh1vvy.companion.GoogleSansFlex
 import com.sh1vvy.companion.R
 import com.sh1vvy.companion.cards.*
 import java.time.ZonedDateTime
@@ -62,30 +62,37 @@ internal fun homeLine(
 private val Apricot = Color(0xFFECA66E)
 private val Linen = Color(0xFFC6BBAA)
 
+// Read-only summaries share the clock's dim layer. Leave the date and rotating line on black.
+private fun Modifier.summaryChip() = background(Scheme.surfaceContainerLow, Shapes.full)
+    .padding(horizontal = 10.dp, vertical = 4.dp)
+
 @Composable
 internal fun DayClock(
     time: String, date: String, home: HomeDial, alarm: String?, width: Dp, size: Dp,
     ink: () -> Float, compact: () -> Float, digitOffset: Offset = Offset.Zero, wake: @Composable () -> Unit,
 ) {
-    val type = TextStyle(fontFamily = InstrumentSans, color = Linen, fontSize = 16.sp, lineHeight = 22.sp)
+    val dateStyle = TextStyle(fontFamily = GoogleSansFlex, color = Linen, fontSize = 16.sp, lineHeight = 22.sp)
     val fit = fitLine(12, 17)
     val details = Modifier.fold(vertical = false) { 1f - compact() }.fold { 1f - compact() }.graphicsLayer { alpha = ink() }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Row(details.widthIn(max = width), verticalAlignment = Alignment.CenterVertically) {
-            BasicText(date, Modifier.weight(1f, fill = false), style = type, maxLines = 1, autoSize = fit, overflow = TextOverflow.Ellipsis)
+            BasicText(date, Modifier.weight(1f, fill = false), style = dateStyle, maxLines = 1, autoSize = fit, overflow = TextOverflow.Ellipsis)
             home.weather?.let {
-                Spacer(Modifier.width(18.dp))
-                BasicText(it, Modifier.widthIn(max = width * .46f), style = type.copy(color = Apricot), autoSize = fitLine(12, 16), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.width(10.dp))
+                BasicText(
+                    it, Modifier.widthIn(max = width * .39f).summaryChip(),
+                    style = dateStyle.copy(color = Apricot),
+                    autoSize = fitLine(12, 16), maxLines = 1, overflow = TextOverflow.StartEllipsis,
+                )
             }
         }
-        val clock = with(LocalDensity.current) { size.toSp() }
         BasicText(
             buildAnnotatedString {
                 append(time.substringBefore(':'))
                 withStyle(SpanStyle(color = Apricot)) { append(":") }
                 append(time.substringAfter(':'))
             },
-            Modifier.shrink { 1f - .58f * compact() }.graphicsLayer {
+            Modifier.widthIn(max = width).shrink { 1f - .58f * compact() }.graphicsLayer {
                 alpha = ink()
                 translationX = digitOffset.x
                 translationY = digitOffset.y
@@ -95,26 +102,36 @@ internal fun DayClock(
                     val y = this.size.height * .515f
                     drawLine(Color.Black, Offset(0f, y), Offset(this.size.width, y), 1.25.dp.toPx())
                 },
-            style = type.copy(fontFamily = GoogleSansFlexClock, color = HearthInk, fontSize = clock, lineHeight = clock,
-                letterSpacing = (-.045).em, fontFeatureSettings = "tnum", textAlign = TextAlign.Center),
+            style = dialStyle,
+            autoSize = fitClock(size),
             maxLines = 1,
         )
         Column(Modifier.fold(vertical = false) { 1f - compact() }.fold { 1f - compact() }.widthIn(max = width), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (alarm != null) {
-                    Row(Modifier.graphicsLayer { alpha = ink() }, verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier.widthIn(max = width * .5f).graphicsLayer { alpha = ink() }.summaryChip(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         GlyphIcon(Glyph.Alarm, 18.dp, Apricot)
                         Spacer(Modifier.width(6.dp))
-                        BasicText(alarm, Modifier.widthIn(max = width * .45f).alarmLabel(alarm), style = type.copy(color = Apricot), autoSize = fitLine(12, 16), maxLines = 1)
+                        BasicText(
+                            alarm, Modifier.alarmLabel(alarm),
+                            style = dateStyle.copy(color = Apricot, fontFeatureSettings = "tnum"),
+                            autoSize = fitLine(12, 16), maxLines = 1,
+                        )
                     }
                 }
                 wake()
             }
             home.line?.let {
-                Row(Modifier.padding(top = 14.dp).graphicsLayer { alpha = ink() }, verticalAlignment = Alignment.CenterVertically) {
-                    GlyphIcon(it.icon, 17.dp, Linen)
+                Row(Modifier.padding(top = 8.dp).graphicsLayer { alpha = ink() }, verticalAlignment = Alignment.CenterVertically) {
+                    GlyphIcon(it.icon, 18.dp, Apricot)
                     Spacer(Modifier.width(8.dp))
-                    BasicText(it.text, style = type, autoSize = fit, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    BasicText(
+                        it.text, style = dateStyle,
+                        autoSize = fit, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }

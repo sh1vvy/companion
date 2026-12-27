@@ -41,12 +41,6 @@ internal val GoogleSansFlexClock = FontFamily(
 internal const val CLOCK_WIDTH = 88f
 
 /**
- * Old name kept so every screen picks up Google Sans Flex without touching it.
- * New code should say [GoogleSansFlex] or use a [Type] role.
- */
-internal val InstrumentSans = GoogleSansFlex
-
-/**
  * The Material 3 type scale in Google Sans Flex, plus the Expressive "emphasized" set (one weight step up)
  * for the line that matters most on a screen. Colour is left unset: pick a [Scheme] role at the call site.
  */

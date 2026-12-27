@@ -48,7 +48,8 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
-import com.sh1vvy.companion.InstrumentSans
+import com.sh1vvy.companion.GoogleSansFlexClock
+import com.sh1vvy.companion.GoogleSansFlex
 import com.sh1vvy.companion.R
 import com.sh1vvy.companion.cards.CardStage
 import com.sh1vvy.companion.cards.Glyph
@@ -247,6 +248,15 @@ internal fun fitLine(low: Int, high: Int): TextAutoSize {
     }
 }
 
+// Convert the physical cap through the current font scale, then fit the actual glyphs to the drift-safe lane.
+@Composable
+internal fun fitClock(size: Dp): TextAutoSize {
+    val density = LocalDensity.current
+    return remember(size, density) {
+        with(density) { TextAutoSize.StepBased((size * .5f).toSp(), size.toSp(), 1.sp) }
+    }
+}
+
 @Composable
 private fun Words(
     time: String, line: String, clockSize: Dp, lineWidth: Dp, ink: () -> Float, lineInk: () -> Float,
@@ -254,19 +264,16 @@ private fun Words(
     weather: String?, alarm: String?, compact: () -> Float, keepLine: Boolean, digitOffset: Offset,
 ) {
     // The clock fits the screen, not the font setting. The line under it does follow the setting.
-    val clock = with(LocalDensity.current) { clockSize.toSp() }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         BasicText(
             time,
-            Modifier.shrink { lerp(1f, CLOCK_COMPACT, compact()) }.graphicsLayer {
+            Modifier.widthIn(max = lineWidth).shrink { lerp(1f, CLOCK_COMPACT, compact()) }.graphicsLayer {
                 alpha = ink()
                 translationX = digitOffset.x
                 translationY = digitOffset.y
             },
-            style = TextStyle(
-                color = HearthInk, fontFamily = InstrumentSans, fontSize = clock, lineHeight = clock,
-                textAlign = TextAlign.Center, letterSpacing = (-0.045).em, fontFeatureSettings = "tnum",
-            ),
+            style = dialStyle,
+            autoSize = fitClock(clockSize),
             maxLines = 1,
         )
         // Keep the call status and hang-up hint readable alongside a card.
@@ -280,7 +287,7 @@ private fun Words(
                     if (keepLine) liveRegion = LiveRegionMode.Polite
                 },
                 style = TextStyle(
-                    color = HearthLine, fontFamily = InstrumentSans, fontSize = 17.sp, lineHeight = 24.sp,
+                    color = HearthLine, fontFamily = GoogleSansFlex, fontSize = 17.sp, lineHeight = 24.sp,
                     textAlign = TextAlign.Center,
                 ),
                 autoSize = fitLine(13, 17),
@@ -297,7 +304,7 @@ private fun Words(
                 BasicText(
                     "$weather  ·  ",
                     Modifier.graphicsLayer { alpha = lineInk() },
-                    style = TextStyle(color = HearthLine, fontFamily = InstrumentSans, fontSize = 17.sp, lineHeight = 24.sp),
+                    style = TextStyle(color = HearthLine, fontFamily = GoogleSansFlex, fontSize = 17.sp, lineHeight = 24.sp),
                     maxLines = 1,
                 )
                 caption(Modifier.weight(1f, fill = false))
@@ -315,7 +322,7 @@ private fun Words(
             ) {
                 GlyphIcon(Glyph.Alarm, 18.dp, AlarmInk)
                 Spacer(Modifier.width(7.dp))
-                BasicText(alarm, style = TextStyle(color = AlarmInk, fontFamily = InstrumentSans, fontSize = 17.sp, lineHeight = 24.sp), autoSize = fitLine(13, 17), maxLines = 1)
+                BasicText(alarm, style = TextStyle(color = AlarmInk, fontFamily = GoogleSansFlex, fontSize = 17.sp, lineHeight = 24.sp), autoSize = fitLine(13, 17), maxLines = 1)
             }
         }
         }
@@ -348,7 +355,7 @@ private fun WakeSwitch(wakeWord: Wake, onWakeWord: (Boolean) -> Unit, ink: () ->
                 else -> label
             },
             Modifier.clearAndSetSemantics {},
-            style = TextStyle(color = if (on) HearthInk else HearthLine, fontFamily = InstrumentSans,
+            style = TextStyle(color = if (on) HearthInk else HearthLine, fontFamily = GoogleSansFlex,
                 fontSize = 14.sp, lineHeight = 24.sp),
             autoSize = fitLine(12, 14), maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
@@ -374,3 +381,8 @@ private val DRIFT_Y = 96.dp
 private val DRIFT_Y_WIDE = 20.dp
 /** How far down the stack may drift while listening, as a share of [DRIFT_Y]. */
 private const val LISTENING_LOWEST = 0.2f
+
+internal val dialStyle = TextStyle(
+    fontFamily = GoogleSansFlexClock, color = HearthInk, lineHeight = 1.em,
+    textAlign = TextAlign.Center, letterSpacing = (-0.045).em, fontFeatureSettings = "tnum",
+)

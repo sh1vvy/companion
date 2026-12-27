@@ -51,18 +51,14 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import com.sh1vvy.companion.InstrumentSans
+import com.sh1vvy.companion.GoogleSansFlex
 
 /*
  * Material 3 Expressive pieces for Customize and the journal page: tonal colour roles over true black, the expressive
  * shape scale, an emphasised type scale, springy contained motion. Built on foundation only, like the rest of the app.
  */
 
-/**
- * The one place these screens take their typeface from. Meant to be the theme's Google Sans Flex; until the theme
- * bundles it this is the app's current family, so swapping it here (or in the theme alias) changes nothing else.
- */
-internal val ExpressiveFamily: FontFamily = InstrumentSans
+internal val ExpressiveFamily: FontFamily = GoogleSansFlex
 
 /** Dark tonal roles from the lamplight seed. Surface stays unlit black; containers are low, warm and small. */
 internal object Roles {

@@ -180,7 +180,7 @@ class CustomizePictures {
     @Test fun releaseStatesPortrait() = paparazzi.snapshot("releaseStatesPortrait") {
         Box(Modifier.fillMaxSize().background(Color.Black).padding(28.dp)) {
             Column {
-                ReleaseCard(null, stringResource(R.string.update_checking), downloading = false, ready = false) {}
+                ReleaseCard(null, stringResource(R.string.update_checking), downloading = false, ready = false, checking = true) {}
                 ReleaseCard("v0.0.2", "", downloading = false, ready = false) {}
                 ReleaseCard("v0.0.2", stringResource(R.string.update_downloading), downloading = true, ready = false) {}
                 ReleaseCard("v0.0.2", stringResource(R.string.update_install_hint), downloading = false, ready = true) {}

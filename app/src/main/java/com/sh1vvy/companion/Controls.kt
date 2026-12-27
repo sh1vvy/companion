@@ -47,7 +47,7 @@ internal fun ActionButton(
     tone: ButtonTone,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    style: TextStyle = TextStyle(fontFamily = InstrumentSans, fontSize = 16.sp, lineHeight = 22.sp),
+    style: TextStyle = TextStyle(fontFamily = GoogleSansFlex, fontSize = 16.sp, lineHeight = 22.sp),
     inset: Dp = 20.dp,
     onClick: () -> Unit,
 ) {

@@ -43,7 +43,6 @@ class ThemeTest {
     }
 
     @Test fun everyScreenGetsGoogleSansFlex() {
-        assertSame(GoogleSansFlex, InstrumentSans)
         listOf(Type.displayLarge, Type.titleMedium, Type.bodyLarge, Type.labelSmall, Type.headlineSmallEmphasized)
             .forEach { assertSame(GoogleSansFlex, it.fontFamily) }
     }

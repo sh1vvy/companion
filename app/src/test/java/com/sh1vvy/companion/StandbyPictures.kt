@@ -274,6 +274,17 @@ class StandbyPictures {
             FacePose(eyeOpen = 0f, sleep = 1f), 0.64f, Offset(-1f, -1f), wakeWord = Wake.Listening)
     }
 
+    @Test fun longWeatherAtFullDrift() {
+        paparazzi.unsafeUpdateConfig(onePlus7.copy(fontScale = 2f))
+        paparazzi.snapshot("day") {
+            StandbyLayout(
+                "20:08", "Wednesday, 30 September", "", lightAngleAt(LocalTime.of(20, 8)),
+                { FacePose() }, { Offset(1f, 1f) }, { 0.82f }, wakeWord = Wake.Off, alarm = "11:59 pm",
+                home = HomeDial("Santiago de Compostela  −12°", HomeLine(Glyph.Calendar, "21:00   Dinner")),
+            )
+        }
+    }
+
     @Test fun largeTextCompact() {
         val compact = DeviceConfig(
             screenWidth = 1080, screenHeight = 1920, xdpi = 480, ydpi = 480, density = Density.XXHIGH,
