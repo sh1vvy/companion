@@ -209,7 +209,7 @@ fun swipeMeans(dx: Float, dy: Float, ms: Long): Swipe {
     val ax = kotlin.math.abs(dx)
     val ay = kotlin.math.abs(dy)
     if (dy > maxOf(DOWN_DP, ax)) return Swipe.Down
-    if (ax > maxOf(ay, minOf(SIDEWAYS_DP, 15f + ms * 0.16f))) return if (dx < 0) Swipe.Forward else Swipe.Back
+    if (ax > maxOf(ay, minOf(SIDEWAYS_DP, 15f + ms.coerceAtLeast(0L) * 0.16f))) return if (dx < 0) Swipe.Forward else Swipe.Back
     return Swipe.None
 }
 

@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -78,15 +80,17 @@ fun RingingLayout(
 ) {
     val at = remember { Places() }
     val glow = if (night) NIGHT_GLOW else 1f
+    val answer by rememberUpdatedState(onAnswer)
+    val touched by rememberUpdatedState(onTouch)
     BoxWithConstraints(
         modifier.fillMaxSize().background(Color.Black)
             .onGloballyPositioned { at.screen = it }
             // Swallows every touch meant for standby underneath. Only the face answers.
-            .pointerInput(onAnswer) {
-                detectTapGestures(onPress = { onTouch() }, onTap = { tap ->
+            .pointerInput(Unit) {
+                detectTapGestures(onPress = { touched() }, onTap = { tap ->
                     val s = at.screen?.takeIf { it.isAttached } ?: return@detectTapGestures
                     val f = at.face?.takeIf { it.isAttached } ?: return@detectTapGestures
-                    if (s.localBoundingBoxOf(f).contains(tap)) onAnswer()
+                    if (s.localBoundingBoxOf(f).contains(tap)) answer()
                 })
             },
         Alignment.Center,

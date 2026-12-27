@@ -1,5 +1,6 @@
 package com.sh1vvy.companion.cards
 
+import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -36,6 +37,7 @@ class DeckState internal constructor(private val scope: CoroutineScope) {
     var last by mutableStateOf<Card?>(null)
         private set
     var customizing by mutableStateOf(false)
+        private set
     /** The journal's writing page is open. It closes after a few quiet minutes; the draft waits here meanwhile. */
     var writing by mutableStateOf(false)
         private set
@@ -94,10 +96,58 @@ class DeckState internal constructor(private val scope: CoroutineScope) {
         show(null)
     }
 
+    /** Opens Customize, cancelling any in-flight drag. Ignored while writing a journal entry. */
+    fun openCustomize() {
+        if (writing) return
+        dragging = false
+        customizing = true
+        touched()
+        settle()
+    }
+
+    fun closeCustomize() {
+        if (!customizing) return
+        customizing = false
+        touched()
+    }
+
+    /** Keeps a ring unobstructed, and closes overlays when a call begins while leaving Muse's card up. */
+    internal fun engage(ringing: Boolean) {
+        if (ringing || showing != MUSE_SLOT) close()
+        else {
+            dragging = false
+            customizing = false
+            writing = false
+            settle()
+        }
+    }
+
+    /** Jumps from the rail to [to], or standby for null. Ignores stale, current, or overlay-covered taps. */
+    fun go(to: Card?) {
+        if (customizing || writing) return
+        if (to == null) {
+            if (showing != null) close() else touched()
+            return
+        }
+        if (to.id == showing) {
+            dragging = false
+            touched()
+            settle()
+            return
+        }
+        val from = places.indexOfFirst { it.id == showing }
+        val target = places.indexOfFirst { it.id == to.id }
+        if (target < 0) return
+        show(places[target], if (target > from) 1 else -1)
+    }
+
     fun write(evening: Boolean) {
+        dragging = false
+        customizing = false
         writingEvening = evening
         writing = true
         touched()
+        settle()
     }
 
     // AnimatedVisibility keeps the fields and buttons alive while the writer fades out.
@@ -131,6 +181,7 @@ class DeckState internal constructor(private val scope: CoroutineScope) {
     }
 
     internal fun startDrag() {
+        if (customizing || writing) return
         dragging = true
         touched()
     }
@@ -141,21 +192,31 @@ class DeckState internal constructor(private val scope: CoroutineScope) {
         released(swipe, customize)
     }
 
-    internal fun dragged(dx: Float, dy: Float) {
+    internal fun cancelDrag() {
         if (!dragging) return
+        dragging = false
+        settle()
+    }
+
+    internal fun dragged(dx: Float, dy: Float) {
+        if (!dragging || customizing || writing) return
         scope.launch {
             if (kotlin.math.abs(dx) >= kotlin.math.abs(dy)) {
                 drop.snapTo(0f)
                 // From standby the whole screen leans a little; a card follows the finger.
                 slide.snapTo(if (showing != null) dx else dx * 0.25f)
-            } else if (showing != null) {
+            } else {
                 slide.snapTo(0f)
-                drop.snapTo(dy.coerceAtLeast(0f))
+                if (showing != null) drop.snapTo(dy.coerceAtLeast(0f))
             }
         }
     }
 
     internal fun released(swipe: Swipe, customize: Boolean = false) {
+        if (customizing || writing) {
+            settle()
+            return
+        }
         when (swipe) {
             Swipe.Forward, Swipe.Back -> {
                 val next = stepFrom(places, showing, swipe == Swipe.Forward)
@@ -163,9 +224,8 @@ class DeckState internal constructor(private val scope: CoroutineScope) {
                 else show(next, if (swipe == Swipe.Forward) 1 else -1)
             }
             Swipe.Down -> if (showing != null) close() else {
-                settle()
                 // Settings must remain reachable even when the shelf is empty, when Customize is allowed.
-                if (customize) customizing = true
+                if (customize) openCustomize() else settle()
             }
             Swipe.None -> settle()
         }
@@ -205,7 +265,7 @@ fun rememberDeck(
     }
     // Keep the invitation unobstructed. A push during ringing can appear on pickup.
     LaunchedEffect(engaged, ringing) {
-        if (engaged && (ringing || state.showing != MUSE_SLOT)) state.close()
+        if (engaged) state.engage(ringing)
     }
     // A single update carries both the arrival and its content. Voice turns never reset the timer.
     LaunchedEffect(push, ringing) {
@@ -222,7 +282,7 @@ fun rememberDeck(
     LaunchedEffect(state.customizing, state.touches) {
         if (!state.customizing) return@LaunchedEffect
         delay(CUSTOMIZE_MS)
-        state.customizing = false
+        state.closeCustomize()
     }
     LaunchedEffect(state.writing, state.touches) {
         if (!state.writing) return@LaunchedEffect
@@ -233,23 +293,35 @@ fun rememberDeck(
 }
 
 /** Swipes sideways between standby and the cards, and down back to standby. Taps pass straight through. */
-fun Modifier.cardSwipes(deck: DeckState, customize: Boolean): Modifier = pointerInput(deck, customize) {
+fun Modifier.cardSwipes(deck: DeckState, customize: () -> Boolean): Modifier = pointerInput(deck) {
     var dx = 0f
     var dy = 0f
     var since = 0L
-    deck.width = size.width.toFloat()
-    detectDragGestures(
-        onDragStart = { dx = 0f; dy = 0f; since = System.currentTimeMillis(); deck.startDrag() },
-        onDragEnd = {
-            val swipe = swipeMeans(dx / density, dy / density, System.currentTimeMillis() - since)
-            deck.finishDrag(swipe, customize)
-        },
-        onDragCancel = { deck.finishDrag(Swipe.None) },
-    ) { change, amount ->
-        change.consume()
-        dx += amount.x
-        dy += amount.y
-        deck.dragged(dx, dy)
+    var startedCustomize = false
+    deck.width = size.width.toFloat().coerceAtLeast(1f)
+    try {
+        detectDragGestures(
+            onDragStart = {
+                dx = 0f
+                dy = 0f
+                since = SystemClock.uptimeMillis()
+                startedCustomize = customize()
+                deck.width = size.width.toFloat().coerceAtLeast(1f)
+                deck.startDrag()
+            },
+            onDragEnd = {
+                val swipe = swipeMeans(dx / density, dy / density, SystemClock.uptimeMillis() - since)
+                deck.finishDrag(swipe, startedCustomize && customize())
+            },
+            onDragCancel = { deck.cancelDrag() },
+        ) { change, amount ->
+            change.consume()
+            dx += amount.x
+            dy += amount.y
+            deck.dragged(dx, dy)
+        }
+    } finally {
+        deck.cancelDrag()
     }
 }
 
