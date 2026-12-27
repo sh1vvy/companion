@@ -84,6 +84,17 @@ fun Customize(
         val music = @Composable { MusicGroup(prefs, musicAccess, onChange, onMusicSettings) }
         val standby = @Composable { StandbyGroup(prefs, h24, onChange) }
         val calls = @Composable { CallsGroup(prefs, onChange) }
+        val display = @Composable {
+            Spacer(Modifier.padding(top = 20.dp, bottom = 6.dp).fillMaxWidth().height(1.dp).background(Rule))
+            BasicText(stringResource(R.string.room_note), Modifier.padding(bottom = 8.dp), style = Note)
+            Switch(stringResource(R.string.customize_room_light), prefs.roomLight) { onChange(prefs.copy(roomLight = it)) }
+            Switch(stringResource(R.string.customize_proximity), prefs.proximity) { onChange(prefs.copy(proximity = it)) }
+            Switch(stringResource(R.string.customize_motion), prefs.motion) { onChange(prefs.copy(motion = it)) }
+            BasicText(stringResource(R.string.care_note), Modifier.padding(top = 18.dp, bottom = 8.dp), style = Note)
+            Switch(stringResource(R.string.customize_shift_clock), prefs.shiftClock) { onChange(prefs.copy(shiftClock = it)) }
+            Switch(stringResource(R.string.customize_micro_dim), prefs.microDim) { onChange(prefs.copy(microDim = it)) }
+            Switch(stringResource(R.string.customize_idle_dim), prefs.idleDim) { onChange(prefs.copy(idleDim = it)) }
+        }
         val journal = @Composable {
             Spacer(Modifier.padding(top = 20.dp, bottom = 6.dp).fillMaxWidth().height(1.dp).background(Rule))
             BasicText(stringResource(R.string.customize_journal), Modifier.padding(top = 12.dp), style = Body.copy(color = Low))
@@ -112,11 +123,11 @@ fun Customize(
             BasicText(stringResource(R.string.customize_about), Modifier.padding(top = 6.dp), style = Note)
             if (wide) {
                 Row(horizontalArrangement = Arrangement.spacedBy(56.dp)) {
-                    Column(Modifier.weight(1f)) { cards(); music() }
+                    Column(Modifier.weight(1f)) { cards(); music(); display() }
                     Column(Modifier.weight(1f)) { standby(); calls(); journal(); UpdateCard(); night() }
                 }
             } else {
-                cards(); music(); standby(); calls(); journal(); UpdateCard(); night()
+                cards(); music(); standby(); display(); calls(); journal(); UpdateCard(); night()
             }
         }
     }

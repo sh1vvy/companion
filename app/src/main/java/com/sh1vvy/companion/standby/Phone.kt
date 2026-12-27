@@ -60,11 +60,37 @@ fun Context.roomLight(): Flow<Float> = callbackFlow {
     val sensor = manager?.getDefaultSensor(Sensor.TYPE_LIGHT)
     val listener = object : SensorEventListener {
         override fun onSensorChanged(event: SensorEvent) {
-            trySend(event.values[0])
+            event.values.firstOrNull()?.takeIf { it.isFinite() && it >= 0 }?.let { trySend(it) }
         }
 
         override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) = Unit
     }
     if (sensor != null) manager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_NORMAL)
     awaitClose { manager?.unregisterListener(listener) }
+}.conflate()
+
+/** Only wake edges reach Compose. No history survives listener disposal. */
+internal fun Context.approaches(proximity: Boolean, motion: Boolean): Flow<Unit> = callbackFlow {
+    val manager = getSystemService(SensorManager::class.java) ?: return@callbackFlow
+    val gate = Approach()
+    val listener = object : SensorEventListener {
+        override fun onSensorChanged(event: SensorEvent) {
+            val ms = event.timestamp / 1_000_000
+            val v = event.values
+            val wake = when (event.sensor.type) {
+                Sensor.TYPE_PROXIMITY -> v.isNotEmpty() && gate.proximity(v[0], event.sensor.maximumRange, ms)
+                Sensor.TYPE_ACCELEROMETER -> v.size >= 3 && gate.motion(v[0], v[1], v[2], ms)
+                else -> false
+            }
+            if (wake) trySend(Unit)
+        }
+
+        override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) = Unit
+    }
+    fun listen(type: Int) {
+        manager.getDefaultSensor(type)?.let { manager.registerListener(listener, it, SensorManager.SENSOR_DELAY_NORMAL) }
+    }
+    if (proximity) listen(Sensor.TYPE_PROXIMITY)
+    if (motion) listen(Sensor.TYPE_ACCELEROMETER)
+    awaitClose { manager.unregisterListener(listener) }
 }.conflate()

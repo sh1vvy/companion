@@ -11,6 +11,12 @@ front, drifting and dimming to reduce burn-in. Turn the phone sideways for a lan
 with the face beside the clock or card. The daytime DayClock can show weather, the next alarm and
 a line that rotates each minute among available events, music and deliveries. Nights stay dim and black.
 
+Swipe down on standby or hold a card to open **Customize**. Room brightness follows the light sensor
+by default. You can also wake the face briefly with a nearby hand or by moving the phone. Both options
+start off and need the corresponding sensor. Readings stay on the phone and are never saved or logged.
+A sensor wake leaves the two-tap night gesture intact. The daytime clock shifts a few extra pixels
+each minute. The face and clock dim briefly every five quiet minutes and further after half an hour.
+
 **Talking:** tap the face and speak. You can speak over Muse to interrupt a reply. While Muse is talking, the phone
 keeps the microphone to itself and only cuts in after about a third of a second of real speech, so its own voice,
 room noise, a cough or a door never stop a reply. Tap the face again to end the call. At night the first tap only wakes it.

@@ -152,6 +152,12 @@ data class CardPrefs(
      * them. Off until chosen, since it widens what Muse can do on the phone.
      */
     val museJournal: Boolean = false,
+    val roomLight: Boolean = true,
+    val proximity: Boolean = false,
+    val motion: Boolean = false,
+    val shiftClock: Boolean = true,
+    val microDim: Boolean = true,
+    val idleDim: Boolean = true,
 ) {
     companion object {
         val RecedeChoices = listOf(10, 30, 60)

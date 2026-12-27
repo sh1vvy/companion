@@ -252,6 +252,13 @@ class CardsPictures {
         }
     }
 
+    @Test fun customizeDisplay() {
+        paparazzi.unsafeUpdateConfig(onePlus7.copy(screenHeight = 4000))
+        paparazzi.snapshot("display") {
+            Customize(CardPrefs(), h24 = false, onChange = {}, onDone = {})
+        }
+    }
+
     @Test fun customize() = paparazzi.snapshot("customize") {
         Customize(CardPrefs(shown = CardKind.entries.toSet() - CardKind.Delivery), h24 = false, onChange = {}, onDone = {})
     }
