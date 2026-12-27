@@ -3289,5 +3289,291 @@ class ReconnectTest(unittest.TestCase):
             self.assertNotIn(secret, text)
 
 
+class CallPathFuzzTest(unittest.TestCase):
+    """Round 3 (pycallval): the call path, fed malformed commands, odd hang-ups and quick start/stop sequences."""
+
+    OUTCOMES = {"ended", "audio", "failed", "unpaired", "refused"}
+    SECRET = "mgst_callval_secret"
+
+    def setUp(self):
+        pairing = {"access_token": "t", "node_id": "node"}
+        who = mock.Mock(paired_node_id=lambda _: "node")
+        vm = {"vm_id": "vm", "vm_auth_token": "a", "is_default": True}
+        self.muse = FakeMuse(stays=True)
+        stack = contextlib.ExitStack()
+        self.addCleanup(stack.close)
+        self.home = stack.enter_context(tempfile.TemporaryDirectory())
+        for target, name, value in [
+            (config, "pairing_state", lambda: (config.VALID, pairing)),
+            (config, "pairing_owner", lambda _: "me"),
+            (identity, "load_or_create", lambda: who),
+            (muse_api, "fetch_vms_with_status", lambda *_: ([vm], 200)),
+            (muse_api, "vm_session_id", lambda _: "vm"),
+            (server_hosts, "noise_host", lambda _: "host"),
+            (link_client, "LinkSession", self.muse),
+        ]:
+            stack.enter_context(mock.patch.object(target, name, value))
+        self.addCleanup(self.assertIsNone, companion_link._call)
+
+    def start(self, number, audio=None, events=None, wake=False):
+        # One fake Muse for every call: its stream stays open only until it has been told goodbye once.
+        self.muse.ended = 0
+        audio, events, result = audio or FakeAudio(), events or CallEvents(), []
+        thread = threading.Thread(target=lambda: result.append(
+            companion_link.talk(self.home, number, audio, events, wake)), daemon=True)
+        thread.start()
+        return thread, result, audio, events
+
+    def finish(self, thread, result, within=8):
+        thread.join(within)
+        self.assertFalse(thread.is_alive(), "the call never returned")
+        self.assertEqual(len(result), 1)
+        self.assertIn(result[0], self.OUTCOMES)
+        return result[0]
+
+    def wait_current(self, number, timeout=5):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            with companion_link._guard:
+                if companion_link._call is not None and companion_link._call[0] == number:
+                    return
+            time.sleep(0.005)
+        self.fail(f"call {number} never became current")
+
+    def test_hang_up_with_wrong_numbers_never_raises_or_ends_the_call(self):
+        thread, result, _, events = self.start(7)
+        self.assertTrue(events.ready.wait(10))
+        for odd in (None, "7", " 7", b"7", -7, 6, 8, 0, 2 ** 70, -(2 ** 70), [7], (7,), {7: 7}, {7},
+                    float("nan"), float("inf"), "", "🙂" * 10_000, "x" * 1_000_000, object()):
+            with self.subTest(odd=repr(odd)[:20]):
+                companion_link.hang_up(odd)
+        time.sleep(0.3)
+        self.assertTrue(thread.is_alive())
+        self.assertEqual(self.muse.ended, 0)
+        companion_link.hang_up(7)
+        self.assertEqual(self.finish(thread, result), "ended")
+        self.assertEqual(self.muse.ended, 1)
+
+    def test_hang_ups_with_no_call_or_after_it_are_harmless(self):
+        for number in (7, None, -1, "x" * 10_000):
+            companion_link.hang_up(number)
+        thread, result, _, events = self.start(7)
+        self.assertTrue(events.ready.wait(10))
+        companion_link.hang_up(7)
+        self.finish(thread, result)
+        for _ in range(100):
+            companion_link.hang_up(7)
+        self.assertEqual(self.muse.ended, 1)
+
+    def test_a_hang_up_storm_from_many_threads_ends_the_call_once(self):
+        thread, result, _, events = self.start(7)
+        self.assertTrue(events.ready.wait(10))
+        go = threading.Barrier(24)
+
+        def storm(n):
+            go.wait(5)
+            for _ in range(50):
+                companion_link.hang_up(7 if n % 2 else n)
+
+        stormers = [threading.Thread(target=storm, args=(n,), daemon=True) for n in range(24)]
+        for s in stormers:
+            s.start()
+        for s in stormers:
+            s.join(10)
+            self.assertFalse(s.is_alive())
+        self.assertEqual(self.finish(thread, result), "ended")
+        self.assertEqual(self.muse.ended, 1)
+
+    def test_rapid_start_stop_sequences_always_end_promptly(self):
+        # Like Kotlin: one call at a time (a single call worker), each stopped from another thread by closing
+        # its audio and then hanging up, at any moment, even before Python has started the call.
+        import random
+        rng = random.Random(20261227)
+        before = threading.active_count()
+        start = time.monotonic()
+        for number in range(1, 41):
+            how = rng.choice(["close_then_hang_up", "hang_up_only", "close_only", "hang_up_first", "early"])
+            delay = rng.choice([0, 0, 0.001, 0.01, 0.05, 0.15, 0.3])
+            audio = FakeAudio()
+            if how == "early":
+                audio.open = False   # hung up while Python was starting
+                companion_link.hang_up(number)
+            thread, result, _, _ = self.start(number, audio)
+
+            def stop():
+                if how == "hang_up_only":
+                    # Kotlin closes the audio before it hangs up, so only that order may arrive before
+                    # Python has the call; a bare hang-up is fuzzed once the call is current.
+                    self.wait_current(number)
+                time.sleep(delay)
+                if how in ("close_then_hang_up", "close_only"):
+                    audio.open = False
+                if how in ("close_then_hang_up", "hang_up_only", "hang_up_first"):
+                    companion_link.hang_up(number)
+                if how == "hang_up_first":
+                    audio.open = False
+
+            stopper = threading.Thread(target=stop, daemon=True)
+            stopper.start()
+            with self.subTest(number=number, how=how, delay=delay):
+                t0 = time.monotonic()
+                self.finish(thread, result)
+                self.assertLess(time.monotonic() - t0, 5)
+                stopper.join(5)
+                if how == "hang_up_only":
+                    self.assertEqual(result[0], "ended")
+                if how != "early":
+                    self.assertLessEqual(self.muse.ended, 1)
+                with companion_link._guard:
+                    self.assertIsNone(companion_link._call)
+        self.assertLess(time.monotonic() - start, 60)
+        ProtocolFuzzTest.wait_threads(before)
+        self.assertLessEqual(threading.active_count(), before + 2)
+
+    def test_a_late_hang_up_never_ends_the_next_call(self):
+        for number in range(1, 11):
+            thread, result, _, events = self.start(number)
+            self.assertTrue(events.ready.wait(10))
+            companion_link.hang_up(number - 1)   # the previous call's hang-up, arriving late
+            self.wait_current(number)
+            time.sleep(0.05)
+            self.assertTrue(thread.is_alive())
+            companion_link.hang_up(number)
+            self.assertEqual(self.finish(thread, result), "ended")
+            self.assertEqual(self.muse.ended, 1)
+
+    def test_malformed_commands_in_a_call_are_refused_without_echo_or_hang(self):
+        import random
+        rng = random.Random(7)
+        commands = ProtocolFuzzTest.COMMANDS + ProtocolFuzzTest.LOOKALIKES
+        thread, result, _, events = self.start(7)
+        self.assertTrue(events.ready.wait(10))
+        run = self.muse.options["run_command"]
+        checker = ProtocolFuzzTest()
+        t0 = time.monotonic()
+        for case in range(1500):
+            command = rng.choice(commands)
+            params = ProtocolFuzzTest.params(rng)
+            if rng.random() < 0.1:
+                params = {"x" * 100_000: "🙂" * 50_000}
+            if rng.random() < 0.05:
+                params = rng.choice([None, [], "x", 0, True, [params]])   # not an object at all
+            timeout = rng.choice([None, 0, -1, 1, 2 ** 63, "5", 1.5, float("nan")])
+            with self.subTest(case=case, command=repr(command)[:20]):
+                answer = run(command, params, timeout)
+                checker.check_result(answer)
+                if command in ("call.ring", "device.health", "device.guide"):
+                    self.assertFalse(answer["ok"])
+                self.assertNotIn("🙂" * 50, json.dumps(answer, ensure_ascii=False))
+        self.assertLess(time.monotonic() - t0, 30)
+        self.assertTrue(thread.is_alive())   # the call goes on
+        companion_link.hang_up(7)
+        self.assertEqual(self.finish(thread, result), "ended")
+
+    def test_in_call_commands_after_kotlin_moved_on_are_refused_quietly(self):
+        # Kotlin's Talk refuses with check() once the call is no longer current; that refusal carries text.
+        secret = self.SECRET
+
+        class Gone(CallEvents):
+            def showCard(self, data): raise RuntimeError(secret)
+            def clearCard(self): raise RuntimeError(secret)
+            def addReminder(self, data): raise RuntimeError(secret)
+            def journalAllowed(self): return True
+            def addJournal(self, data): raise RuntimeError(secret)
+
+        stream, root = io.StringIO(), __import__("logging").getLogger()
+        handler = __import__("logging").StreamHandler(stream)
+        root.addHandler(handler)
+        try:
+            thread, result, _, events = self.start(7, events=Gone())
+            self.assertTrue(events.ready.wait(10))
+            run = self.muse.options["run_command"]
+            for command, params in [("cards.show", {"component": "alarm", "at": "06:30"}), ("cards.clear", {}),
+                                    ("reminders.add", {"title": "Walk", "in_min": 5}),
+                                    ("journal.add", {"title": "Printer jammed"})]:
+                with self.subTest(command=command):
+                    answer = run(command, params, None)
+                    self.assertFalse(answer["ok"])
+                    self.assertNotIn(secret, json.dumps(answer))
+            companion_link.hang_up(7)
+            self.assertEqual(self.finish(thread, result), "ended")
+        finally:
+            root.removeHandler(handler)
+        self.assertNotIn(secret, stream.getvalue())
+
+    def test_failing_kotlin_call_signals_never_hang_the_call(self):
+        secret = self.SECRET
+        voice = struct.pack("<960h", *([4000, -4000] * 480))
+        self.muse.script = [
+            {"type": "hatch.voice.turn_started", "submission_message_id": "m1", "item_id": "i1"},
+            {"type": "response.created", "response": {"id": "r1"}},
+            {"type": "response.output_audio.delta", "response_id": "r1", "delta": base64.b64encode(voice).decode()},
+            {"type": "response.done", "response": {"id": "r1", "status": "completed"}},
+        ]
+
+        class Failing(CallEvents):
+            def onReady(self):
+                self.ready.set()
+                raise RuntimeError(secret)
+            def onThinking(self, now): raise RuntimeError(secret)
+
+        import logging
+        stream, root = io.StringIO(), logging.getLogger()
+        handler = logging.StreamHandler(stream)
+        root.addHandler(handler)
+        try:
+            # Kotlin's change {} cannot throw today; if it ever did, onThinking failing inside the SDK's event
+            # callback ends the call as failed. Pinned so it is noticed, and so it never hangs.
+            for _ in range(3):
+                thread, result, _, events = self.start(7, events=Failing())
+                self.assertTrue(events.ready.wait(10))
+                time.sleep(0.4)   # past the scripted turn
+                companion_link.hang_up(7)
+                self.assertEqual(self.finish(thread, result), "failed")
+            # onReady runs in a task of its own: failing there leaves the call going until it is hung up.
+            Failing.onThinking = CallEvents.onThinking
+            for _ in range(3):
+                thread, result, _, events = self.start(7, events=Failing())
+                self.assertTrue(events.ready.wait(10))
+                time.sleep(0.4)
+                self.assertTrue(thread.is_alive())
+                companion_link.hang_up(7)
+                self.assertEqual(self.finish(thread, result), "ended")
+                self.assertEqual(self.muse.ended, 1)
+        finally:
+            root.removeHandler(handler)
+        self.assertNotIn(secret, stream.getvalue())
+
+    def test_odd_audio_answers_from_kotlin_end_the_call_without_hanging(self):
+        # CallAudio's numbers cross the bridge; a wrong one must fail the call, never wedge it.
+        cases = {
+            "queueBytes": [None, "x", float("nan"), []],
+            "outputLatency": [None, "x", []],
+            "inputLatency": [None, "x", []],
+            "queuedBytes": [None, "x", float("nan")],
+            "flush": [None, "x", float("nan")],
+        }
+        for method, values in cases.items():
+            for value in values:
+                with self.subTest(method=method, value=repr(value)):
+                    audio = FakeAudio()
+                    setattr(audio, method, lambda value=value: value)
+                    thread, result, _, _ = self.start(7, audio)
+                    time.sleep(0.2)
+                    audio.open = False
+                    companion_link.hang_up(7)
+                    self.finish(thread, result)
+        for method in ("read", "write", "isOpen", "clearCapture"):
+            with self.subTest(method=method):
+                audio = FakeAudio()
+
+                def broken(*_):
+                    raise RuntimeError(self.SECRET)
+                setattr(audio, method, broken)
+                thread, result, _, _ = self.start(7, audio)
+                time.sleep(0.2)
+                companion_link.hang_up(7)
+                self.finish(thread, result)
+
 if __name__ == "__main__":
     unittest.main()
