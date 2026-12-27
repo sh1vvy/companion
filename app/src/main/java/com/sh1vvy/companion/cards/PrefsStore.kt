@@ -2,6 +2,7 @@ package com.sh1vvy.companion.cards
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -15,28 +16,28 @@ class PrefsStore internal constructor(private val file: SharedPreferences) {
     fun update(change: (CardPrefs) -> CardPrefs) {
         val next = change(_prefs.value)
         _prefs.value = next
-        file.edit()
-            .putStringSet(SHOWN, next.shown.mapTo(HashSet()) { it.name })
-            .putStringSet(HIDDEN, (CardKind.entries.toSet() - next.shown).mapTo(HashSet()) { it.name })
-            .putInt(CLOCK, when (next.clock24) { null -> 0; true -> 24; false -> 12 })
-            .putBoolean(MUSIC, next.liveMusic)
-            .putBoolean("windDown", next.windDown)
-            .putBoolean("privateBriefs", next.privateBriefs)
-            .putInt("bedtime", next.bedtime.toSecondOfDay())
-            .putBoolean(ALARM, next.showAlarm)
-            .putInt(RECEDE, next.recedeAfterS)
-            .putString(CITY, next.weatherCity.name)
-            .putString(RING, next.ringAlert.name)
-            .putBoolean(RING_AWAY, next.ringAway)
-            .putBoolean(EVENING, next.eveningPrompt)
-            .putBoolean(MUSE_JOURNAL, next.museJournal)
-            .putBoolean("roomLight", next.roomLight)
-            .putBoolean("proximity", next.proximity)
-            .putBoolean("motion", next.motion)
-            .putBoolean("shiftClock", next.shiftClock)
-            .putBoolean("microDim", next.microDim)
-            .putBoolean("idleDim", next.idleDim)
-            .apply()
+        file.edit {
+            putStringSet(SHOWN, next.shown.mapTo(HashSet()) { it.name })
+            putStringSet(HIDDEN, (CardKind.entries.toSet() - next.shown).mapTo(HashSet()) { it.name })
+            putInt(CLOCK, when (next.clock24) { null -> 0; true -> 24; false -> 12 })
+            putBoolean(MUSIC, next.liveMusic)
+            putBoolean("windDown", next.windDown)
+            putBoolean("privateBriefs", next.privateBriefs)
+            putInt("bedtime", next.bedtime.toSecondOfDay())
+            putBoolean(ALARM, next.showAlarm)
+            putInt(RECEDE, next.recedeAfterS)
+            putString(CITY, next.weatherCity.name)
+            putString(RING, next.ringAlert.name)
+            putBoolean(RING_AWAY, next.ringAway)
+            putBoolean(EVENING, next.eveningPrompt)
+            putBoolean(MUSE_JOURNAL, next.museJournal)
+            putBoolean("roomLight", next.roomLight)
+            putBoolean("proximity", next.proximity)
+            putBoolean("motion", next.motion)
+            putBoolean("shiftClock", next.shiftClock)
+            putBoolean("microDim", next.microDim)
+            putBoolean("idleDim", next.idleDim)
+        }
     }
 
     companion object {

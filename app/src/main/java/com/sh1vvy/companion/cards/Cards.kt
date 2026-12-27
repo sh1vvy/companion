@@ -1,6 +1,7 @@
 package com.sh1vvy.companion.cards
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.AlarmManager
 import android.content.Context
 import android.content.Intent
@@ -62,6 +63,8 @@ internal fun cardsChanged() = changes.update { it + 1 }
 private val Context.store get() = getSharedPreferences("reminders", Context.MODE_PRIVATE)
 private val Reminder.key get() = "${due.toEpochMilli()}|$text"
 
+// The commit() result is the answer here; KTX edit(commit = true) returns Unit, so it would lose it.
+@SuppressLint("UseKtx")
 fun Context.saveReminder(item: Reminder): Boolean {
     require(item.text.isNotBlank() && item.text.length <= 160)
     return store.edit().putBoolean(item.key, true).commit().also { changes.update { it + 1 } }
@@ -75,6 +78,7 @@ fun Context.addReminder(item: Reminder): Boolean {
     return keys.size < MAX_REMINDERS && saveReminder(item)
 }
 
+@SuppressLint("UseKtx") // needs the commit() result, as saveReminder
 fun Context.removeReminder(item: Reminder): Boolean =
     store.edit().remove(item.key).commit().also { changes.update { it + 1 } }
 

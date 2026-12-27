@@ -1,6 +1,7 @@
 package com.sh1vvy.companion.muse
 
 import android.Manifest
+import android.annotation.SuppressLint
 import com.sh1vvy.companion.cards.Cards
 import com.sh1vvy.companion.cards.PrefsStore
 import com.sh1vvy.companion.cards.museCard
@@ -529,6 +530,8 @@ class Muse private constructor(private val context: Context) {
     companion object {
         private const val TAG = "Muse"
         private val calls = AtomicInteger()
+        // Holds only the application context (see get), which lives as long as the process: no leak.
+        @SuppressLint("StaticFieldLeak")
         @Volatile private var only: Muse? = null
         fun get(context: Context): Muse =
             only ?: synchronized(this) { only ?: Muse(context.applicationContext).also { only = it } }

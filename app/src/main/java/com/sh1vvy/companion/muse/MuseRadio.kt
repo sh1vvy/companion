@@ -212,6 +212,7 @@ class MuseRadio(private val context: Context) {
      * The Muse app finds devices by name, and Android can only advertise the phone's own. So the phone goes by
      * [name] while pairing is open. Its real name is written down first, so a crash only delays its return.
      */
+    @SuppressLint("UseKtx") // needs the commit() result; KTX edit(commit = true) returns Unit
     private fun lendName(name: String): Boolean {
         val radio = adapter ?: return false
         val notes = context.getSharedPreferences(NOTES, Context.MODE_PRIVATE)
