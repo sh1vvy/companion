@@ -60,8 +60,26 @@ class Shelf {
             var before = card
             _cards.update { list ->
                 val at = list.indexOfFirst { it.id == card.id && it is ReminderCard }
-                if (at < 0) return@update list
+                if (at < 0) {
+                    before = card
+                    return@update list
+                }
                 before = list[at] as ReminderCard
+                list.toMutableList().also { it[at] = applied(before, action, nowMs) }
+            }
+            onAction?.invoke(before, action)
+            return
+        }
+        // Rapid Skip/Keep taps on the same alarm occurrence must toggle against current shelf state.
+        if (card is AlarmCard && action == CardAction.Skip && card.canSkip) {
+            var before = card
+            _cards.update { list ->
+                val at = list.indexOfFirst { it.id == card.id && it is AlarmCard && it.at == card.at && it.canSkip }
+                if (at < 0) {
+                    before = card
+                    return@update list
+                }
+                before = list[at] as AlarmCard
                 list.toMutableList().also { it[at] = applied(before, action, nowMs) }
             }
             onAction?.invoke(before, action)
@@ -89,7 +107,9 @@ fun applied(card: Card, action: CardAction, nowMs: Long): Card = when {
     card is ReminderCard && action == CardAction.Done -> card.copy(done = !card.done)
     card is ReminderCard && action == CardAction.Keep -> card.copy(kept = true)
     card is ReminderCard && action is CardAction.Later && !card.done && action.minutes > 0 ->
-        card.copy(at = card.at.plusMinutes(action.minutes.toLong()), snoozed = true)
+        runCatching {
+            card.at.plusMinutes(action.minutes.toLong()).also { it.toInstant().toEpochMilli() }
+        }.getOrNull()?.let { card.copy(at = it, snoozed = true) } ?: card
     card is AlarmCard && action == CardAction.Skip && card.canSkip -> card.copy(skipped = !card.skipped)
     card is PlaybackCard && action == CardAction.PlayPause ->
         card.copy(playing = !card.playing, positionS = card.positionAt(nowMs), sinceMs = nowMs)

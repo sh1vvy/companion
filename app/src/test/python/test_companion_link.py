@@ -676,6 +676,24 @@ class LinkTest(unittest.TestCase):
         ):
             self.assertFalse(phone_reminders.valid(bad_rem), repr(bad_rem))
 
+    def test_alarm_bounds_extreme_dates_and_rapid_show_clear(self):
+        # Extreme valid ISO dates (past-dated alarm card behaviour preserved; waiting on shivvy) vs out-of-range.
+        for date in ("0001-01-01", "9999-12-31"):
+            cleaned = card_components.normalize({"component": "alarm", "at": "06:30", "date": date, "repeats": "Daily"})
+            self.assertEqual(cleaned, {"component": "alarm", "at": "06:30", "date": date, "repeats": "Daily"})
+        for bad_date in ("-0001-01-01", "10000-01-01", "+9999-12-31"):
+            self.assertIsNone(card_components.normalize({"component": "alarm", "at": "06:30", "date": bad_date}))
+
+        # Rapid alarm show/clear sequence dispatches cleanly without state corruption.
+        events = mock.Mock(spec=["showCard", "clearCard"])
+        for i in range(100):
+            at = f"{(i // 60) % 24:02d}:{i % 60:02d}"
+            self.assertTrue(card_components.dispatch(events, "cards.show", {"component": "alarm", "at": at})["ok"])
+            if i % 3 == 0:
+                self.assertTrue(card_components.dispatch(events, "cards.clear", {})["ok"])
+        self.assertEqual(events.showCard.call_count, 100)
+        self.assertEqual(events.clearCard.call_count, 34)
+
     def test_wrong_type_payloads_are_refused_by_every_command(self):
         events = mock.Mock(spec=["showCard", "clearCard", "addReminder", "addJournal", "journalAllowed", "ring",
                                  "health"])
