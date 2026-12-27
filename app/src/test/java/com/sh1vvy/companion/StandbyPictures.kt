@@ -10,6 +10,9 @@ import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
 import com.android.resources.Density
 import com.android.resources.ScreenOrientation
+import com.sh1vvy.companion.cards.Glyph
+import com.sh1vvy.companion.standby.HomeDial
+import com.sh1vvy.companion.standby.HomeLine
 import com.sh1vvy.companion.muse.Wake
 import com.sh1vvy.companion.face.FacePose
 import com.sh1vvy.companion.face.poseAt
@@ -56,6 +59,20 @@ class StandbyPictures {
                 t += 1f / 60
             }
         }
+
+    private fun dial(name: String, line: HomeLine, drift: Offset) = paparazzi.snapshot(name) {
+        StandbyLayout("16:40", "Sunday, 27 December", "", lightAngleAt(LocalTime.of(16, 40)),
+            { FacePose() }, { drift }, { .82f }, wakeWord = Wake.Listening, alarm = "05:00",
+            home = HomeDial("Contai  24°", line))
+    }
+
+    @Test fun homePortrait() = dial("music", HomeLine(Glyph.Music, "Late afternoon · Small Hours"), Offset(-1f, -1f))
+
+    @Test fun homeLandscape() {
+        paparazzi.unsafeUpdateConfig(onePlus7.copy(screenWidth = 2340, screenHeight = 1080, orientation = ScreenOrientation.LANDSCAPE))
+        dial("today", HomeLine(Glyph.Calendar, "17:30   Walk by the sea"), Offset.Zero)
+        dial("delivery", HomeLine(Glyph.Parcel, "Books · Arriving by 6 pm"), Offset(1f, 1f))
+    }
 
     @Test fun afternoon() = draw("afternoon", "16:40", "Alarm at 05:00", LocalTime.of(16, 40), FacePose(), 0.82f, Offset(-1f, -1f))
 
