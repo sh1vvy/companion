@@ -21,7 +21,9 @@ class HearthThemeTest {
     }
 
     @Test fun libraryTypeIsGoogleSansFlex() {
-        with(HearthTypography) { listOf(displayLarge, headlineMedium, titleLarge, bodyLarge, labelLarge) }
+        with(HearthTypography) { listOf(titleLarge, bodyLarge, labelLarge) }
             .forEach { assertEquals(GoogleSansFlex, it.fontFamily) }
+        with(HearthTypography) { listOf(displayLarge, headlineMedium) }
+            .forEach { assertEquals(GoogleSansFlexDisplay, it.fontFamily) }
     }
 }

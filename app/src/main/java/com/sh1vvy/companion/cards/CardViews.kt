@@ -58,6 +58,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -129,11 +130,19 @@ fun CardView(
                 },
                 Modifier.weight(1f).padding(end = if (wide) 8.dp else 0.dp).semantics { heading() }, style = type.label, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            // The real Material 3 Expressive icon button: a 38 dp tonal circle in a full 48 dp target.
+            // The real Material 3 Expressive icon button: a 38 dp tonal circle in a full 48 dp target. The 48 dp box owns
+            // the semantics and the outer ring of the touch, and shares its presses so the circle still morphs.
             val closeLabel = stringResource(R.string.card_close)
-            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+            val closePress = remember { MutableInteractionSource() }
+            Box(
+                Modifier.size(48.dp)
+                    .clickable(closePress, indication = null, role = Role.Button, onClick = onClose)
+                    .semantics { contentDescription = closeLabel },
+                contentAlignment = Alignment.Center,
+            ) {
                 FilledTonalIconButton(
-                    onClose, modifier = Modifier.size(38.dp).semantics { contentDescription = closeLabel },
+                    onClose, modifier = Modifier.size(38.dp).clearAndSetSemantics {},
+                    interactionSource = closePress,
                     shapes = IconButtonDefaults.shapes(),
                     colors = IconButtonDefaults.filledTonalIconButtonColors(
                         containerColor = Scheme.surfaceContainerHigh, contentColor = Scheme.onSurfaceVariant,
