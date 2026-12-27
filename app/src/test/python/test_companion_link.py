@@ -138,6 +138,8 @@ class LinkTest(unittest.TestCase):
         from musegadget import device_guide
         device_guide.check(companion_link.GUIDE)
         self.assertIn("Contai", companion_link.GUIDE)
+        self.assertIn("Camera sharing is unavailable", companion_link.GUIDE)
+        self.assertIn("You cannot turn it on", companion_link.GUIDE)
         self.assertNotIn("Durgapur", companion_link.GUIDE)
         events = mock.Mock()
         phone = companion_link.PhoneStatus(events)

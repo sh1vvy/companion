@@ -56,6 +56,7 @@ import com.sh1vvy.companion.cards.fold
 import com.sh1vvy.companion.cards.shrink
 import com.sh1vvy.companion.face.Face
 import com.sh1vvy.companion.face.FacePose
+import com.sh1vvy.companion.muse.CallCamera.State
 import com.sh1vvy.companion.muse.Wake
 
 /**
@@ -200,7 +201,7 @@ fun StandbyLayout(
  *
  * @param elapsed null until someone is there
  */
-class CallStrip(val elapsed: String?, val onEnd: () -> Unit)
+class CallStrip(val elapsed: String?, val camera: CameraSwitch? = null, val onEnd: () -> Unit)
 
 @Composable
 private fun CallRow(call: CallStrip, lineInk: () -> Float, wide: Boolean) {
@@ -208,13 +209,39 @@ private fun CallRow(call: CallStrip, lineInk: () -> Float, wide: Boolean) {
         Modifier.padding(top = if (wide) 12.dp else 22.dp).graphicsLayer { alpha = lineInk() * CALL_ROW_INK },
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val camera = call.camera
+        if (camera != null && call.elapsed != null) {
+            val on = camera.state == State.Live || camera.state == State.Opening
+            val ink = if (on) Color(0xFF86E8BC) else HearthLine
+            Row(
+                Modifier.heightIn(min = 48.dp).border(1.dp, ink.copy(alpha = if (on) 1f else 0.45f), RoundedCornerShape(50))
+                    .toggleable(on, remember { MutableInteractionSource() }, null, role = Role.Switch, onValueChange = camera.change)
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Canvas(Modifier.size(8.dp)) {
+                    if (on) drawCircle(ink) else drawCircle(ink, radius = 3.dp.toPx(), style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+                }
+                Spacer(Modifier.width(6.dp))
+                BasicText(
+                    stringResource(when (camera.state) {
+                        State.Live -> R.string.camera_live
+                        State.Opening -> R.string.camera_opening
+                        else -> R.string.camera_off
+                    }),
+                    style = TextStyle(color = ink, fontFamily = InstrumentSans, fontSize = 15.sp),
+                    maxLines = 1,
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+        }
         if (call.elapsed != null) {
             BasicText(
-                call.elapsed,
+                call.elapsed, Modifier.weight(1f, fill = false),
                 style = TextStyle(color = HearthLine, fontFamily = InstrumentSans, fontSize = 17.sp, lineHeight = 24.sp, fontFeatureSettings = "tnum"),
                 maxLines = 1,
             )
-            Spacer(Modifier.width(18.dp))
+            Spacer(Modifier.width(if (camera == null) 18.dp else 10.dp))
         }
         val end = stringResource(R.string.hang_up)
         Row(

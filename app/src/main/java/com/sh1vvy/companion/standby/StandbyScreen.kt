@@ -427,7 +427,10 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
     // The alarm has its own line now, or was hidden in Customize: the line under the clock leaves it out.
     val glance = glanceFor(moment.copy(nextAlarm = null))
     // Replace the words immediately. A short fade up keeps even rapid speech turns to one line.
-    val message = callText(call, justMet, missed)
+    val camera = if (talking && !deck.customizing && !deck.writing) {
+        muse.callCamera()?.let { current -> androidx.compose.runtime.key(current) { cameraSwitch(current) } }
+    } else null
+    val message = camera?.hint?.let { stringResource(it) } ?: callText(call, justMet, missed)
     val prompting = awake && link == Link.Unpaired
     val firstThing = brief?.takeIf { night && glance == Glance.Date && !prompting }?.line?.let {
         val day = if (brief.day == now.toLocalDate()) "Today" else "Tomorrow"
@@ -486,7 +489,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
         } else null,
         weather = weather?.takeIf { firstThing == null }?.let { "${it.nowC}°" },
         alarm = alarmSoon?.takeIf { !engaged && firstThing == null }?.let { spokenTime(it.toLocalTime(), h24) },
-        call = if (inCall) CallStrip(if (call is Call.On) elapsedText(talkedS) else null) {
+        call = if (inCall) CallStrip(if (call is Call.On) elapsedText(talkedS) else null, camera) {
             turnedAt = SystemClock.uptimeMillis()
             muse.hangUp()
         } else null,

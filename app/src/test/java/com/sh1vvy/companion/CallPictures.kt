@@ -9,6 +9,8 @@ import com.sh1vvy.companion.face.FacePose
 import com.sh1vvy.companion.face.poseAt
 import com.sh1vvy.companion.face.talking
 import com.sh1vvy.companion.standby.CallStrip
+import com.sh1vvy.companion.standby.CameraSwitch
+import com.sh1vvy.companion.muse.CallCamera.State
 import com.sh1vvy.companion.standby.RingingLayout
 import com.sh1vvy.companion.standby.StandbyLayout
 import com.sh1vvy.companion.standby.lightAngleAt
@@ -46,13 +48,22 @@ class CallPictures {
         ring("ringingDocked", LocalTime.of(16, 40), 0.6)
     }
 
-    private fun inCall(name: String, line: String, pose: FacePose, elapsed: String?, at: LocalTime = LocalTime.of(20, 42), drift: Offset = Offset.Zero) =
+    private fun inCall(name: String, line: String, pose: FacePose, elapsed: String?, at: LocalTime = LocalTime.of(20, 42), drift: Offset = Offset.Zero, camera: State? = null) =
         paparazzi.snapshot(name) {
             StandbyLayout(
                 "8:42", line, "", lightAngleAt(at), { pose }, { drift }, { 0.6f }, lineInk = { 0.85f },
-                call = CallStrip(elapsed) {},
+                call = CallStrip(elapsed, camera?.let { CameraSwitch(it) {} }) {},
             )
         }
+
+    @Test fun cameraOff() = inCall("cameraOff", "I’m listening", FacePose(wake = 1f), "0:04", camera = State.Off)
+
+    @Test fun cameraLive() = inCall("cameraLive", "Speaking", FacePose(wake = 1f), "5:59:59", drift = Offset(1f, 1f), camera = State.Live)
+
+    @Test fun cameraDocked() {
+        paparazzi.unsafeUpdateConfig(docked)
+        inCall("cameraDocked", "Thinking", FacePose(wake = 1f), "1:07", drift = Offset(-1f, -1f), camera = State.Live)
+    }
 
     @Test fun connecting() = inCall("connecting", "One moment", FacePose(wake = 1f).talking(1.2, 0f, 0f, 0f, 0f), null)
 

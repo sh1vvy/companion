@@ -25,6 +25,12 @@
     <string name="ring_calling">is calling you</string>
     <string name="call_missed">Muse called · Tap my face to call back</string>
     <string name="call_end">End</string>
+    <string name="camera_off">Camera off</string>
+    <string name="camera_opening">Opening…</string>
+    <string name="camera_live">Camera live</string>
+    <string name="camera_ready">Tap again to share with Muse</string>
+    <string name="camera_denied">Camera off · Allow in App info</string>
+    <string name="camera_failed">Camera unavailable · Voice still on</string>
     <string name="call_starting">One moment</string>
     <string name="call_listening">I’m listening</string>
     <string name="call_thinking">Thinking</string>
