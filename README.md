@@ -82,7 +82,8 @@ Tap **Remind me** on a future reminder card to save it locally. When you ask Mus
 It takes a 24-hour `HH:MM` time (with an optional `YYYY-MM-DD` date) or whole minutes, never both, and turns
 down anything else. Mark it done or snooze it on the phone; a snoozed reminder stays one card. Done then
 Undo in quick succession counts both taps, even before the screen redraws, and two quick snoozes save the same
-later time the card shows. A snooze moves the reminder in one step, so it never shows at both times. Companion holds up to 64
+later time the card shows. A snooze moves the reminder in one step, so it never shows at both times, and a snooze past
+midnight keeps its new time after a restart. Companion holds up to 64
 saved reminders; a damaged saved reminder is skipped and doesn't use up a place. **Remind me** saves once: a tap after the card has expired, faded or been replaced saves nothing.
 An alarm card shows its time in the phone's current time zone. It appears in Companion’s deck, so use Clock for an alarm.
 Muse gets no calendar, alarm, playback or reminder data.
@@ -132,7 +133,9 @@ With Hey Muse off, the microphone is used only for calls you start or answer. Th
 Hold a card to open Customize and scroll down for the installed version and build number.
 **Check GitHub for updates** is off by default. Turning it on contacts GitHub for the latest
 public release immediately and whenever you open Customize. GitHub sees the connection’s IP address.
-There is no background polling. Tap **Download update** and keep Customize open while it downloads.
+There is no background polling. A reply that isn't plain, complete JSON, repeats a field, has a field of the wrong type, is over 1 MB or lists
+more than one Companion APK is refused, and Customize says it couldn't check.
+Tap **Download update** and keep Customize open while it downloads.
 Tap **Install update** to open Android’s installer. If prompted, allow installs from Companion,
 return and tap Install again. Android asks for confirmation. You can revoke that access afterwards.
 
@@ -172,7 +175,7 @@ PYTHONDONTWRITEBYTECODE=1 uv run -q --no-project --python 3.11 --with 'cryptogra
   --with 'websockets==17.2' app/src/test/python/test_companion_link.py
 ```
 
-On `main` at a4e73f1 that is 553 Gradle unit tests and 100 Python tests, all passing. Lint reports seven warnings:
+On `main` at bf017a9 that is 568 Gradle unit tests and 100 Python tests, all passing. Lint reports seven warnings:
 a newer Gradle, four newer library versions, no x86_64 build for ChromeOS, and a newer coroutines BOM. The BOM
 is a test-only pin that keeps Paparazzi's coroutines at the app's 1.8.1, so recheck it whenever the app's
 coroutines version changes. All seven are left in place on purpose.
