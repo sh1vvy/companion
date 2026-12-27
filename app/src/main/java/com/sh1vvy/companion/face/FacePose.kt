@@ -28,6 +28,8 @@ data class FacePose(
     val ponder: Float = 0f,
     /** 0 at ease, 1 all ears: head tilted, a little closer, eyes wide. Held through the silences. */
     val attend: Float = 0f,
+    val seconds: Double = 0.0,
+    val speaking: Float = 0f,
 )
 
 // Keep the phase and noise multiplications finite. A broken clock draws the first frame.
@@ -45,6 +47,7 @@ fun poseAt(t: Double, wake: Float, sleep: Float, touchX: Float = 0f, touchY: Flo
     val wander = 1f - wake
     val awakeEnough = 1f - sleep
     return FacePose(
+        seconds = seconds,
         breath = sin(2.0 * PI * seconds / BREATH_S).toFloat(),
         eyeOpen = lids * (1f - blinkAt(seconds)),
         gazeX = glance(seconds, seed = 11) * wander * awakeEnough + touchX * wake,
@@ -63,7 +66,7 @@ fun poseAt(t: Double, wake: Float, sleep: Float, touchX: Float = 0f, touchY: Flo
 fun FacePose.talking(t: Double, listening: Float, thinking: Float, speaking: Float, voice: Float, ringing: Float = 0f): FacePose {
     // Most frames are plain standby. Still clear any previous call expression on a reused pose.
     if (listening == 0f && thinking == 0f && speaking == 0f && ringing == 0f &&
-        mouth == 0f && lift == 0f && ponder == 0f && attend == 0f
+        mouth == 0f && lift == 0f && ponder == 0f && attend == 0f && this.speaking == 0f
     ) return this
 
     val seconds = frameTime(t)
@@ -77,6 +80,7 @@ fun FacePose.talking(t: Double, listening: Float, thinking: Float, speaking: Flo
         eyeOpen = eyeOpen * open,
         gazeX = gazeX * elsewhere + thinking * 0.6f * pondering,
         gazeY = gazeY * elsewhere - thinking * 0.85f,
+        speaking = speaking,
         mouth = speaking * voice,
         lift = (ringing * pulse * 0.55f + listening * voice + thinking * 0.45f * pulse + speaking * 0.35f * voice).coerceIn(0f, 1f) * (1f - 0.6f * sleep),
         ponder = thinking,

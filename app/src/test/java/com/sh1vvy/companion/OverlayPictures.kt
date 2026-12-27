@@ -16,7 +16,7 @@ import com.android.resources.ScreenOrientation
 import com.sh1vvy.companion.cards.CardPrefs
 import com.sh1vvy.companion.cards.Customize
 import com.sh1vvy.companion.cards.JournalWrite
-import com.sh1vvy.companion.face.Face
+import com.sh1vvy.companion.face.Avatar
 import com.sh1vvy.companion.face.poseAt
 import org.junit.Rule
 import org.junit.Test
@@ -35,7 +35,7 @@ class OverlayPictures {
     private fun OverStandby(rise: Float, page: @Composable () -> Unit) = Box(
         Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center,
     ) {
-        Face({ poseAt(2.0, 1f, 0f) }, 0f, Modifier.size(280.dp))
+        Avatar({ poseAt(2.0, 1f, 0f) }, 0f, Modifier.size(280.dp))
         SheetFrame(rise) { page() }
     }
 

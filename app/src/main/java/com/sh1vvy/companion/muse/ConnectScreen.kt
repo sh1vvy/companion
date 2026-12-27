@@ -80,7 +80,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.sh1vvy.companion.R
-import com.sh1vvy.companion.face.Face
+import com.sh1vvy.companion.face.Avatar
 import com.sh1vvy.companion.face.FacePose
 import com.sh1vvy.companion.face.poseAt
 import com.sh1vvy.companion.standby.CallSymbol
@@ -189,7 +189,7 @@ fun ConnectLayout(
     onStop: () -> Unit = {},
     onDone: () -> Unit = {},
 ) {
-    val face = @Composable { size: Dp -> Face(pose, lightAngle = (-PI * 0.62).toFloat(), Modifier.size(size)) }
+    val face = @Composable { size: Dp -> Avatar(pose, lightAngle = (-PI * 0.62).toFloat(), Modifier.size(size)) }
     BoxWithConstraints(modifier.fillMaxSize().background(Color.Black).displayCutoutPadding(), Alignment.Center) {
         val wide = maxWidth > maxHeight
         val faceSize = if (wide) min(maxHeight * 0.64f, maxWidth * 0.32f) else 188.dp

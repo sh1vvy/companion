@@ -58,7 +58,7 @@ import com.sh1vvy.companion.cards.GlyphIcon
 import com.sh1vvy.companion.cards.cardUnit
 import com.sh1vvy.companion.cards.fold
 import com.sh1vvy.companion.cards.shrink
-import com.sh1vvy.companion.face.Face
+import com.sh1vvy.companion.face.Avatar
 import com.sh1vvy.companion.face.FacePose
 import com.sh1vvy.companion.muse.Wake
 
@@ -137,7 +137,7 @@ fun StandbyLayout(
         } else min(maxWidth * 0.21f, 150.dp)
         val lineWidth = if (wide) lane else maxWidth - (DRIFT_X + 8.dp) * 2
         val face = @Composable {
-            Face(
+            Avatar(
                 pose, lightAngle,
                 Modifier.shrink { if (wide) 1f else lerp(1f, FACE_COMPACT, compact()) }.size(faceSize).graphicsLayer { alpha = displayInk() }
                     .onGloballyPositioned { spot.face = it; onFace(it) }.then(faceActions).semantics {

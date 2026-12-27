@@ -51,7 +51,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import com.sh1vvy.companion.Palette
 import com.sh1vvy.companion.R
-import com.sh1vvy.companion.face.Face
+import com.sh1vvy.companion.face.Avatar
 import com.sh1vvy.companion.face.FacePose
 import kotlin.math.exp
 import kotlin.math.pow
@@ -108,7 +108,7 @@ fun RingingLayout(
         val answerLabel = stringResource(R.string.answer)
         val face = @Composable {
             Box(Modifier.size(faceSize).drawBehind { drawRipples(since(), glow) }) {
-                Face(
+                Avatar(
                     pose, lightAngle,
                     Modifier.size(faceSize).onGloballyPositioned { at.face = it }.semantics {
                         contentDescription = faceLabel
