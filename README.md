@@ -15,15 +15,20 @@ Swipe down on standby or hold a card to open **Customize**. Room brightness foll
 by default. You can also wake the face briefly with a nearby hand or by moving the phone. Both options
 start off and need the corresponding sensor. Readings stay on the phone and are never saved or logged.
 A sensor wake leaves the two-tap night gesture intact. The daytime clock shifts a few extra pixels
-each minute. The face, clock and Hey Muse switch dim briefly every five quiet minutes and further after half
-an hour. These three burn-in options are on by default and can be switched off in Customize. Customize also
-chooses a 24-hour clock (follows the phone by default) and whether the next alarm shows (on).
+each minute. The face, clock, line, cards, call row, Hey Muse switch and listening glow dim briefly every
+five quiet minutes and further after half an hour. These three burn-in options are on by default and can be
+switched off in Customize. Customize also chooses a 24-hour clock (follows the phone by default) and whether the next alarm shows (on).
 If a saved setting is damaged, it falls back to its default, and card kinds you hid stay hidden.
+
+With TalkBack, the face is read first. Opening Customize or a card announces its name, not the card's contents.
+During a call or a ring, the line under the face is read out when it changes, and so are update messages in Customize.
 
 **Talking:** tap the face and speak. You can speak over Muse to interrupt a reply. While Muse is talking, the phone
 keeps the microphone to itself and only cuts in after about a third of a second of real speech, so its own voice,
 room noise, a cough or a door never stop a reply. Tap **End** or the face to end the call. At night the first tap only wakes it.
 The call also ends by itself about ten seconds after Muse finishes if nobody speaks, and leaving the app ends it too.
+Hanging up never waits for a slow reply to finish, and leaving pairing cancels it at any point, even while it
+is still checking the network.
 
 **Camera sharing** is prepared but not available. Meta's SDK can play video from Muse but can't send it from the
 phone yet, so this build never shows the camera switch and never opens the camera, although Android lists the
@@ -143,14 +148,15 @@ PYTHONDONTWRITEBYTECODE=1 uv run -q --no-project --python 3.11 --with 'cryptogra
   --with 'websockets==17.2' app/src/test/python/test_companion_link.py
 ```
 
-On `main` at 6f0a5ec that is 377 Gradle unit tests and 55 Python tests, all passing. Lint reports seven warnings:
+On `main` at f6da1fb that is 385 Gradle unit tests and 59 Python tests, all passing. Lint reports seven warnings:
 a newer Gradle, four newer library versions, no x86_64 build for ChromeOS, and a newer coroutines BOM. The BOM
 is a test-only pin that keeps Paparazzi's coroutines at the app's 1.8.1, so recheck it whenever the app's
 coroutines version changes. All seven are left in place on purpose.
 
 ### Building with Hey Muse
 
-The **Hey Muse** GitHub Actions workflow builds the arm64 runner, runs the tests and packages a debug APK.
+The **Hey Muse** GitHub Actions workflow builds the arm64 runner, runs the tests and packages a debug APK. It runs
+on demand and on pull requests that touch the app, the Gradle build files or wrapper, the runner script or the workflow.
 CI signs with a temporary debug key. To keep an existing pairing, build with the original local signing key.
 The artifact also includes the native library and notices under the two generated build folders.
 
