@@ -18,6 +18,7 @@ A proximity reading outside the sensor's own range is ignored. A sensor wake lea
 each minute. The face, clock, line, cards, call row, Hey Muse switch and listening glow dim briefly every
 five quiet minutes and further after half an hour. These three burn-in options are on by default and can be
 switched off in Customize. Customize also chooses a 24-hour clock (follows the phone by default) and whether the next alarm shows (on).
+With large text, choices of three or more stack one per line and bedtimes show two per row, so no label is cut off.
 If a saved setting is damaged, it falls back to its default, and card kinds you hid stay hidden.
 While Customize or the journal page is open, taps, holds and swipes don't reach standby underneath. A ring or a call
 closes both; during a call, a Muse card already showing stays up.
@@ -81,12 +82,14 @@ Tap **Remind me** on a future reminder card to save it locally. When you ask Mus
 It takes a 24-hour `HH:MM` time (with an optional `YYYY-MM-DD` date) or whole minutes, never both, and turns
 down anything else. Mark it done or snooze it on the phone; a snoozed reminder stays one card. Done then
 Undo in quick succession counts both taps, even before the screen redraws, and two quick snoozes save the same
-later time the card shows. **Remind me** saves once: a tap after the card has expired, faded or been replaced saves nothing.
+later time the card shows. A snooze moves the reminder in one step, so it never shows at both times. Companion holds up to 64
+saved reminders; a damaged saved reminder is skipped and doesn't use up a place. **Remind me** saves once: a tap after the card has expired, faded or been replaced saves nothing.
 An alarm card shows its time in the phone's current time zone. It appears in Companion’s deck, so use Clock for an alarm.
 Muse gets no calendar, alarm, playback or reminder data.
 
 **Journal** is a card of its own. Tap **Write** to add a line and, if you like, a few more. The card previews each
-entry's title and first line; the saved entry stays whole. **Save** lights up only for a title of up to 80 characters
+entry's title and first line; the saved entry stays whole. Sideways, while the evening question shows, the card
+previews one entry fewer so **Write** stays in view. **Save** lights up only for a title of up to 80 characters
 on one line, with up to 1,000 characters below it. A day holds 40 entries; after that
 the page says **Today’s journal is full.** Entries stay on the phone and are never sent anywhere. A damaged or oversized line in the journal file, including one with anything after its entry, is skipped and
 doesn't count toward the 40, and a half-written last line never runs into the next entry. Two Customize switches, both off by default: **Evening question** brings the journal forward
@@ -169,7 +172,7 @@ PYTHONDONTWRITEBYTECODE=1 uv run -q --no-project --python 3.11 --with 'cryptogra
   --with 'websockets==17.2' app/src/test/python/test_companion_link.py
 ```
 
-On `main` at b64f03c that is 516 Gradle unit tests and 99 Python tests, all passing. Lint reports seven warnings:
+On `main` at a4e73f1 that is 553 Gradle unit tests and 100 Python tests, all passing. Lint reports seven warnings:
 a newer Gradle, four newer library versions, no x86_64 build for ChromeOS, and a newer coroutines BOM. The BOM
 is a test-only pin that keeps Paparazzi's coroutines at the app's 1.8.1, so recheck it whenever the app's
 coroutines version changes. All seven are left in place on purpose.
