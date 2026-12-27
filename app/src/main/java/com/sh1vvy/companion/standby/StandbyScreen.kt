@@ -130,8 +130,7 @@ import kotlinx.coroutines.flow.first
 @Composable
 fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
     val context = LocalContext.current
-    val first = remember { context.readMoment() }
-    val moment by remember { context.moments() }.collectAsStateWithLifecycle(first)
+    val moment by rememberMoment(context)
     val link by muse.link.collectAsStateWithLifecycle()
     val connect by rememberUpdatedState(onConnect)
 
@@ -785,6 +784,19 @@ internal fun frameDelayMs(pace: Pace, seconds: Double, elapsedNs: Long): Long {
 }
 
 internal enum class Pace { Still, Asleep, Resting, Awake }
+
+/** Reads once synchronously for frame 1 and avoids a duplicate read when collection starts right after. */
+@Composable
+internal fun rememberMoment(context: Context = LocalContext.current): State<Moment> {
+    val initial = remember(context) {
+        val readAt = SystemClock.elapsedRealtime()
+        context.readMoment() to readAt
+    }
+    val stream = remember(context, initial) {
+        context.moments(skipInitial = reuseOnce(initial.first, initial.second))
+    }
+    return stream.collectAsStateWithLifecycle(initial.first)
+}
 
 /** Glides to each minute's position too slowly to notice, on the face's own frames so it costs none extra. */
 @Composable

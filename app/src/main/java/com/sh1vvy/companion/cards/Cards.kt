@@ -139,19 +139,38 @@ private fun ticks(interval: Long) = flow {
     }
 }
 
-fun Context.cardData(city: City): Flow<CardData> {
-    val local = combine(ticks(60_000), changes) { _, _ ->
-        val now = ZonedDateTime.now()
-        val alarm = getSystemService(AlarmManager::class.java)?.nextAlarmClock
-        CardData(now.toLocalDate(), agenda(now), null,
-            alarm?.let { Instant.ofEpochMilli(it.triggerTime).atZone(now.zone) },
-            todayReminders(store.all.keys, now),
-            minute = now.truncatedTo(java.time.temporal.ChronoUnit.MINUTES).toInstant(),
-            journal = journal.day(now.toLocalDate()))
-    }
-    // The cache keeps a good forecast for 15 minutes but retries a failed one after a minute.
-    val forecast = ticks(60_000).map { weather(city) }.onStart { emit(null) }
-    return combine(local, forecast, Cards.pushed) { data, current, push ->
-        data.copy(weather = current, pushed = push?.card)
-    }.distinctUntilChanged().flowOn(Dispatchers.IO)
+private fun Context.localCardData(): Flow<CardData> = combine(ticks(60_000), changes) { _, _ ->
+    val now = ZonedDateTime.now()
+    val alarm = getSystemService(AlarmManager::class.java)?.nextAlarmClock
+    CardData(now.toLocalDate(), agenda(now), null,
+        alarm?.let { Instant.ofEpochMilli(it.triggerTime).atZone(now.zone) },
+        todayReminders(store.all.keys, now),
+        minute = now.truncatedTo(java.time.temporal.ChronoUnit.MINUTES).toInstant(),
+        journal = journal.day(now.toLocalDate()))
 }
+
+// The cache keeps a good forecast for 15 minutes but retries a failed one after a minute.
+private fun forecastData(city: City): Flow<Weather?> =
+    ticks(60_000).map { weather(city) }.onStart { emit(null) }
+
+internal fun combinePhoneCardData(
+    local: Flow<CardData>,
+    forecast: Flow<Weather?>,
+): Flow<CardData> = combine(local, forecast) { data, current ->
+    data.copy(weather = current)
+}.distinctUntilChanged()
+
+internal fun combineCardData(
+    local: Flow<CardData>,
+    forecast: Flow<Weather?>,
+    pushed: Flow<Presentation?>,
+): Flow<CardData> = combine(local, forecast, pushed) { data, current, push ->
+    data.copy(weather = current, pushed = push?.card)
+}.distinctUntilChanged()
+
+/** Phone-local card inputs for [KeepCardsFresh], which never reads [CardData.pushed]. */
+internal fun Context.phoneCardData(city: City): Flow<CardData> =
+    combinePhoneCardData(localCardData(), forecastData(city)).flowOn(Dispatchers.IO)
+
+fun Context.cardData(city: City): Flow<CardData> =
+    combineCardData(localCardData(), forecastData(city), Cards.pushed).flowOn(Dispatchers.IO)

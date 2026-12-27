@@ -10,6 +10,7 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.BatteryManager
+import android.os.SystemClock
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -17,6 +18,8 @@ import kotlinx.coroutines.flow.conflate
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import java.time.temporal.ChronoUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Reads the clock, the next alarm and the battery as they are now. */
 fun Context.readMoment(): Moment {
@@ -35,24 +38,66 @@ fun Context.readMoment(): Moment {
 }
 
 /** A fresh [Moment] each minute, and whenever the alarm, power or time zone changes. */
-fun Context.moments(): Flow<Moment> = callbackFlow {
-    val receiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
-            trySend(readMoment())
+fun Context.moments(): Flow<Moment> = moments(skipInitial = { false })
+
+internal fun Context.moments(skipInitial: () -> Boolean): Flow<Moment> = momentStream(
+    read = ::readMoment,
+    subscribe = { onEvent ->
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                onEvent()
+            }
+        }
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_TIME_TICK)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+            addAction(Intent.ACTION_POWER_CONNECTED)
+            addAction(Intent.ACTION_POWER_DISCONNECTED)
+            addAction(AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED)
+        }
+        registerReceiver(receiver, filter)
+        val stop = { unregisterReceiver(receiver) }
+        stop
+    },
+    skipInitial = skipInitial,
+)
+
+internal fun momentStream(
+    read: () -> Moment,
+    subscribe: (onEvent: () -> Unit) -> () -> Unit,
+    skipInitial: () -> Boolean = { false },
+): Flow<Moment> = callbackFlow {
+    val unsubscribe = subscribe { trySend(read()) }
+    if (!skipInitial()) trySend(read())
+    awaitClose { unsubscribe() }
+}.conflate()
+
+/**
+ * Skips only the first collection's redundant [readMoment] when the initial composition reading is still
+ * fresh in the same minute and time zone. Every later collection (such as returning from background) still
+ * reads immediately.
+ */
+internal fun reuseOnce(
+    first: Moment,
+    readAtMs: Long,
+    nowMs: () -> Long = SystemClock::elapsedRealtime,
+    now: () -> ZonedDateTime = ZonedDateTime::now,
+    freshMs: Long = FIRST_FRAME_FRESH_MS,
+): () -> Boolean {
+    val unused = AtomicBoolean(true)
+    return {
+        if (!unused.compareAndSet(true, false)) {
+            false
+        } else {
+            val elapsed = nowMs() - readAtMs
+            elapsed in 0..freshMs &&
+                now().truncatedTo(ChronoUnit.MINUTES) == first.now.truncatedTo(ChronoUnit.MINUTES)
         }
     }
-    val filter = IntentFilter().apply {
-        addAction(Intent.ACTION_TIME_TICK)
-        addAction(Intent.ACTION_TIME_CHANGED)
-        addAction(Intent.ACTION_TIMEZONE_CHANGED)
-        addAction(Intent.ACTION_POWER_CONNECTED)
-        addAction(Intent.ACTION_POWER_DISCONNECTED)
-        addAction(AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED)
-    }
-    registerReceiver(receiver, filter)
-    trySend(readMoment())
-    awaitClose { unregisterReceiver(receiver) }
-}.conflate()
+}
+
+internal const val FIRST_FRAME_FRESH_MS = 1_000L
 
 /** How bright the room is. Emits nothing on a phone without a light sensor. */
 fun Context.roomLight(): Flow<Float> = callbackFlow {

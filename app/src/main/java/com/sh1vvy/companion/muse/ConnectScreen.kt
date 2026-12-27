@@ -79,10 +79,9 @@ import com.sh1vvy.companion.face.Face
 import com.sh1vvy.companion.face.FacePose
 import com.sh1vvy.companion.face.poseAt
 import com.sh1vvy.companion.standby.Pace
-import com.sh1vvy.companion.standby.moments
-import com.sh1vvy.companion.standby.readMoment
 import com.sh1vvy.companion.standby.rememberDrift
 import com.sh1vvy.companion.standby.rememberFaceClock
+import com.sh1vvy.companion.standby.rememberMoment
 import kotlin.math.PI
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -139,7 +138,7 @@ fun ConnectScreen(muse: Muse, onClose: () -> Unit) {
             close()
         }
     }
-    val moment by remember { context.moments() }.collectAsStateWithLifecycle(remember { context.readMoment() })
+    val moment by rememberMoment(context)
 
     ConnectLayout(
         modifier = Modifier.graphicsLayer {
