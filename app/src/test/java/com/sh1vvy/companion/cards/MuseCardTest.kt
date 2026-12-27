@@ -10,6 +10,18 @@ class MuseCardTest {
     private val now = ZonedDateTime.parse("2026-12-27T23:30:00+05:30")
     private fun decode(body: String) = museCard(body, now, "Playback")
 
+    @Test fun oversizedPayloadsStayWithinCardTextAndRowLimits() {
+        val long = "x".repeat(100_000)
+        val generic = decode("""{"title":"$long","text":"$long"}""") as Push
+        assertEquals(40, generic.title.length)
+        assertEquals(160, generic.text.length)
+
+        val rows = List(10_000) { """{"title":"event $it"}""" }.joinToString(",")
+        val today = decode("""{"component":"today","events":[null,{},$rows]}""") as TodayCard
+        assertEquals(listOf("event 0", "event 1", "event 2"), today.events.map { it.title })
+        assertEquals(MUSE_SLOT, today.id)
+    }
+
     @Test fun clippedTitleKeepsWholeCharacters() {
         val prefix = "a".repeat(38)
         val card = decode("""{"title":"${prefix}🌙x","text":"Tonight"}""") as Push
