@@ -2813,5 +2813,433 @@ class GuideBudgetTest(unittest.TestCase):
                 self.assertFalse(run("journal.add", {"title": "t", "body": unit * 1001})["ok"])
 
 
+
+class ReconnectTest(unittest.TestCase):
+    """The link and a call under a failing or flapping network: every retry is spaced, every stop is prompt, and
+    nothing a failure carries reaches the log."""
+
+    VM = {"vm_id": "vm", "vm_name": "vm", "vm_auth_token": "a", "is_default": True}
+
+    def setUp(self):
+        network.is_online = lambda *a, **k: True
+        tls.client_context = lambda: None
+
+    def link(self, fetch, during, connect=None, refresh=None, events=None, **constants):
+        """connect() over the SDK's real retry loop and, with connect, its real LinkSession on a fake socket.
+        Returns how it ended, every retry delay chosen, and when each VM lookup started."""
+        from musegadget import service as sdk_service
+        pairing = {"access_token": "t", "api_url_v2": ""}
+        delays, lookups, result = [], [], []
+        next_delay = sdk_service.Backoff.next_delay
+
+        def record(backoff):
+            delays.append(next_delay(backoff))
+            return delays[-1]
+
+        def lookup(*args):
+            lookups.append(time.monotonic())
+            return fetch(*args)
+
+        async def refreshed(_service, pairing, force=False):
+            return pairing if refresh is None else refresh(pairing, force)
+
+        if events is None:
+            events = mock.Mock()
+            events.wanted.return_value = True
+            events.journalAllowed.return_value = False
+        patches = [
+            mock.patch.object(sdk_service.Service, "_maybe_refresh", refreshed),
+            mock.patch.object(sdk_service.Service, "_warn_if_sdk_token_changed", lambda *_: None),
+            mock.patch.object(sdk_service.Service, "_start_wake", lambda *_: None),
+            mock.patch.object(sdk_service.Backoff, "next_delay", record),
+            mock.patch.object(config, "pairing_state", lambda: (config.VALID, pairing)),
+            mock.patch.object(config, "pairing_problem", lambda _: None),
+            mock.patch.object(config, "pairing_is", lambda _: True),
+            mock.patch.object(config, "pairing_owner", lambda _: "me"),
+            mock.patch.object(config, "sdk_token", return_value=None),
+            mock.patch.object(identity, "load_or_create"),
+            mock.patch.object(muse_api, "fetch_vms_with_status", lookup),
+            mock.patch.object(companion_link, "_pairing_stamp", lambda _: ("stable",)),
+        ] + [mock.patch.object(sdk_service, name, value) for name, value in constants.items()]
+        if connect is not None:
+            real = link_client.LinkSession
+            patches.append(mock.patch.object(sdk_service, "LinkSession",
+                                             lambda **options: real(connect=connect, **options)))
+        with tempfile.TemporaryDirectory() as home, contextlib.ExitStack() as stack:
+            for patch in patches:
+                stack.enter_context(patch)
+            stack.enter_context(mock.patch.object(config, "DEFAULT_STATE_DIR", pathlib.Path(home) / "musegadget"))
+            thread = threading.Thread(target=lambda: result.append(
+                self.outcome(lambda: companion_link.connect(home, "Companion", events))), daemon=True)
+            thread.start()
+            try:
+                during(lookups)
+            finally:
+                thread.join(10)
+            self.assertFalse(thread.is_alive())
+        self.assertIsNone(companion_link._connection)
+        return result[0], delays, lookups
+
+    @staticmethod
+    def outcome(run):
+        try:
+            return run()
+        except Exception as exc:  # what Kotlin's runCatching would get
+            return exc
+
+    wait_until = staticmethod(ResilienceTest.wait_until)
+
+    def stop_after(self, count):
+        def during(lookups):
+            self.wait_until(lambda: len(lookups) >= count or (lookups and companion_link._connection is None),
+                            timeout=10)
+            companion_link.disconnect()
+        return during
+
+    @staticmethod
+    def spacing(lookups):
+        return [b - a for a, b in zip(lookups, lookups[1:])]
+
+    # Repeated connect failures
+
+    def test_a_vm_lookup_failing_every_time_backs_off_to_the_cap(self):
+        for failed in (([], None), ([], 500), ([], 200)):   # no answer, an error, no VM leased
+            end, delays, lookups = self.link(lambda *_: failed, self.stop_after(7),
+                                             BACKOFF_BASE_S=0.01, BACKOFF_MAX_S=0.04)
+            self.assertEqual(end, "stopped")
+            self.assertEqual(delays[:6], [0.01, 0.02, 0.04, 0.04, 0.04, 0.04])
+            for gap, delay in zip(self.spacing(lookups), delays):
+                self.assertGreaterEqual(gap, delay * 0.9)
+
+    def test_a_token_rejected_every_time_never_spins(self):
+        # The refresh keeps succeeding but the API keeps saying 401: one quick retry, then the auth floor each time.
+        start = time.monotonic()
+        end, delays, lookups = self.link(lambda *_: ([], 401), self.stop_after(6),
+                                         BACKOFF_BASE_S=0.01, AUTH_BACKOFF_MIN_S=0.1)
+        self.assertEqual(end, "stopped")
+        self.assertTrue(delays and all(delay >= 0.1 for delay in delays))
+        self.assertLessEqual(len(lookups), len(delays) + 2)
+        self.assertGreaterEqual(time.monotonic() - start, 0.1 * (len(lookups) - 2) * 0.9)
+
+    def test_a_refresh_failing_every_time_waits_between_tries(self):
+        start = time.monotonic()
+        refreshes = []
+
+        def during(_):
+            self.wait_until(lambda: len(refreshes) >= 4, timeout=10)
+            companion_link.disconnect()
+
+        end, _, lookups = self.link(lambda *_: ([], 200), during,
+                                    refresh=lambda *_: refreshes.append(time.monotonic()), TOKEN_RETRY_S=0.05)
+        self.assertEqual((end, lookups), ("stopped", []))
+        for gap in self.spacing(refreshes):
+            self.assertGreaterEqual(gap, 0.045)
+        self.assertLess(time.monotonic() - start, 5)
+
+    def test_a_lookup_that_raises_ends_the_link_for_kotlin_to_retry(self):
+        def broken(*_):
+            raise RuntimeError("token=secret")
+
+        end, _, lookups = self.link(broken, lambda _: None)
+        self.assertIsInstance(end, RuntimeError)   # Kotlin's own backoff takes over (Keep.kt afterLink)
+        self.assertEqual(len(lookups), 1)
+
+    def test_a_socket_failing_to_open_every_time_backs_off_and_says_connecting(self):
+        opened = []
+
+        async def refused(url, headers):
+            opened.append(time.monotonic())
+            raise ConnectionRefusedError("Bearer secret")
+
+        events = mock.Mock()
+        events.wanted.return_value = True
+        events.journalAllowed.return_value = False
+        end, delays, lookups = self.link(lambda *_: ([self.VM], 200), self.stop_after(6), connect=refused,
+                                         events=events, BACKOFF_BASE_S=0.01, BACKOFF_MAX_S=0.04)
+        self.assertEqual(end, "stopped")
+        self.assertGreaterEqual(len(opened), 5)
+        self.assertEqual(delays[:5], [0.01, 0.02, 0.04, 0.04, 0.04])
+        links = [c.args[0] for c in events.onLink.call_args_list]
+        self.assertNotIn("connected", links)
+        self.assertGreaterEqual(links.count("connecting"), 5)
+
+    def test_unreachable_and_refused_upgrades_back_off_with_their_floors(self):
+        for error, floor in ((link_client._VmUnreachable(503), 0.0), (link_client._UpgradeRejected(403), 0.08)):
+            async def upgrade(url, headers, error=error):
+                raise error
+
+            end, delays, _ = self.link(lambda *_: ([self.VM], 200), self.stop_after(5), connect=upgrade,
+                                       BACKOFF_BASE_S=0.01, BACKOFF_MAX_S=0.04, AUTH_BACKOFF_MIN_S=0.08)
+            self.assertEqual(end, "stopped")
+            self.assertTrue(delays and all(delay >= floor and delay >= 0.01 for delay in delays))
+
+    def test_a_socket_dropping_mid_handshake_every_time_backs_off(self):
+        from websockets.exceptions import ConnectionClosedError
+
+        class Drops:
+            async def send(self, frame): pass
+            async def close(self): pass
+
+            async def recv(self, *args, **kwargs):
+                raise ConnectionClosedError(None, None)
+
+            def __aiter__(self): return self
+            async def __anext__(self): raise ConnectionClosedError(None, None)
+
+        async def opens(url, headers):
+            return Drops()
+
+        end, delays, _ = self.link(lambda *_: ([self.VM], 200), self.stop_after(5), connect=opens,
+                                   BACKOFF_BASE_S=0.01, BACKOFF_MAX_S=0.04)
+        self.assertEqual(end, "stopped")
+        self.assertEqual(delays[:4], [0.01, 0.02, 0.04, 0.04])
+
+    def test_kotlin_link_callbacks_that_fail_never_stop_the_retries(self):
+        from musegadget import service as sdk_service
+        sessions = []
+
+        async def session(service, vm, pairing):
+            sessions.append(time.monotonic())
+            fake = mock.Mock(registered=asyncio.Event())
+            fake.registered.set()
+
+            async def ends(stop):
+                await asyncio.sleep(0.01)
+                return sdk_service.Outcome.CLOSED
+            fake.run = ends
+            try:
+                return await service.serve(fake, vm, asyncio.Event()), 0.0
+            except Exception:   # as the SDK's _session does
+                return sdk_service.Outcome.CLOSED, 0.0
+
+        events = mock.Mock()
+        events.wanted.return_value = True
+        events.journalAllowed.return_value = False
+        events.onLink.side_effect = RuntimeError("from Kotlin")
+        with mock.patch.object(sdk_service.Service, "_session", session):
+            end, delays, _ = self.link(lambda *_: ([self.VM], 200), self.stop_after(4), events=events,
+                                       BACKOFF_BASE_S=0.01, BACKOFF_MAX_S=0.04)
+        self.assertEqual(end, "stopped")
+        self.assertGreaterEqual(len(sessions), 3)
+        self.assertEqual(delays[:3], [0.01, 0.02, 0.04])
+
+    # Rapid reconnect storms
+
+    def test_signal_storms_from_many_threads_end_promptly(self):
+        from musegadget.link_client import Outcome
+        storming = threading.Event()
+
+        def storm():
+            while not storming.is_set():
+                companion_link.network_available()
+                time.sleep(0)
+
+        def during(sessions):
+            self.wait_until(lambda: len(sessions) >= 2, timeout=10)
+            threads = [threading.Thread(target=storm, daemon=True) for _ in range(6)]
+            for thread in threads:
+                thread.start()
+            try:
+                time.sleep(0.3)
+                start = time.monotonic()
+                for _ in range(20):
+                    threading.Thread(target=companion_link.disconnect, daemon=True).start()
+                self.wait_until(lambda: companion_link._connection is None, timeout=5)
+                self.assertLess(time.monotonic() - start, 5)
+            finally:
+                storming.set()
+                for thread in threads:
+                    thread.join(5)
+
+        end, _, sessions = ResilienceTest.run_link(self, [(Outcome.CLOSED, 0.0)] * 1000, during=during,
+                                                   BACKOFF_BASE_S=0.01, BACKOFF_MAX_S=0.02)
+        self.assertEqual(end, "stopped")
+        # Signals after the link is gone go nowhere.
+        companion_link.network_available()
+        companion_link.disconnect()
+
+    def test_many_quick_links_each_stop_whenever_the_stop_lands(self):
+        # Muse's loop: wanted goes false, then disconnect(). Wherever that lands in a starting link, it stops it.
+        from musegadget.service import Service
+        import random
+        rng = random.Random(7)
+        started = []
+
+        async def run(service):
+            started.append(True)
+            await asyncio.sleep(rng.random() * 0.01)
+            await service._sleep(30)
+
+        with tempfile.TemporaryDirectory() as home, mock.patch.object(Service, "run", run), \
+                mock.patch.object(identity, "load_or_create"), mock.patch.object(config, "sdk_token", return_value=None):
+            for attempt in range(25):
+                wanted = threading.Event()
+                wanted.set()
+                events = mock.Mock(wanted=wanted.is_set, journalAllowed=lambda: False)
+                result = []
+                thread = threading.Thread(target=lambda: result.append(
+                    companion_link.connect(home, "Companion", events)), daemon=True)
+                thread.start()
+                time.sleep(rng.random() * 0.02)
+                wanted.clear()
+                companion_link.disconnect()
+                thread.join(5)
+                self.assertFalse(thread.is_alive(), attempt)
+                self.assertEqual(result, ["stopped"])
+                self.assertIsNone(companion_link._connection)
+
+    # Drop during a call
+
+    def call(self, connect, during=None):
+        real = link_client.LinkSession
+        pairing, result = {"access_token": "t", "node_id": "node"}, []
+        with tempfile.TemporaryDirectory() as home, \
+                mock.patch.object(config, "pairing_state", lambda: (config.VALID, pairing)), \
+                mock.patch.object(config, "pairing_owner", lambda _: "me"), \
+                mock.patch.object(config, "pairing_is", lambda _: True), \
+                mock.patch.object(identity, "load_or_create", lambda: mock.Mock(paired_node_id=lambda _: "node")), \
+                mock.patch.object(muse_api, "fetch_vms_with_status", lambda *_: ([self.VM], 200)), \
+                mock.patch.object(link_client, "LinkSession", lambda **options: real(connect=connect, **options)):
+            start = time.monotonic()
+            thread = threading.Thread(target=lambda: result.append(
+                companion_link.talk(home, 7, FakeAudio(), CallEvents())), daemon=True)
+            thread.start()
+            if during:
+                during()
+            thread.join(10)
+            self.assertFalse(thread.is_alive())
+        self.assertIsNone(companion_link._call)
+        return result[0], time.monotonic() - start
+
+    def test_a_call_whose_link_never_opens_fails_at_once(self):
+        async def refused(url, headers):
+            raise ConnectionRefusedError("Bearer secret")
+
+        async def unreachable(url, headers):
+            raise link_client._VmUnreachable(503)
+
+        for connect in (refused, unreachable):
+            end, took = self.call(connect)
+            self.assertEqual(end, "failed")
+            self.assertLess(took, 5)   # not the 35 s transport wait
+
+    def test_hanging_up_while_the_call_link_is_still_opening(self):
+        opening = threading.Event()
+
+        async def stalls(url, headers):
+            opening.set()
+            await asyncio.Event().wait()
+
+        def during():
+            self.assertTrue(opening.wait(5))
+            companion_link.hang_up(7)
+
+        end, took = self.call(stalls, during)
+        self.assertEqual(end, "ended")
+        self.assertLess(took, 5)
+
+    def test_a_call_link_dropping_mid_handshake_fails_at_once(self):
+        from websockets.exceptions import ConnectionClosedError
+
+        class Drops:
+            async def send(self, frame): pass
+            async def close(self): pass
+            async def recv(self, *args, **kwargs): raise ConnectionClosedError(None, None)
+            def __aiter__(self): return self
+            async def __anext__(self): raise ConnectionClosedError(None, None)
+
+        async def opens(url, headers):
+            return Drops()
+
+        end, took = self.call(opens)
+        self.assertEqual(end, "failed")
+        self.assertLess(took, 5)
+
+    # Drop during pairing
+
+    def test_the_muse_app_dropping_mid_setup_again_and_again_never_escapes(self):
+        from musegadget import pair as sdk
+
+        class Flaps(FakeRadio):
+            def open(self, name, on_write, on_disconnect):
+                self.gone = on_disconnect
+                return super().open(name, on_write, on_disconnect)
+
+        class Drops(Events):
+            def onOpen(self, name):
+                super().onOpen(name)
+                for _ in range(20):   # connect, ask, drop, over and over
+                    for packet in encode_chunks(b'{"action":"get_device_info"}', 163):
+                        radio.on_write(bytearray(packet))
+                    radio.gone()
+
+        radio, events = Flaps(), Drops()
+        result = []
+        with tempfile.TemporaryDirectory() as home, mock.patch.dict(sdk.pair.__kwdefaults__, {"timeout_s": 0.5}):
+            thread = threading.Thread(target=lambda: result.append(
+                self.outcome(lambda: companion_link.pair(home, radio, events))), daemon=True)
+            thread.start()
+            thread.join(10)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(result, ["window_closed"])
+        self.assertEqual(radio.closed, 1)
+        self.assertIsNone(companion_link._pairing)
+
+    def test_going_offline_mid_setup_still_ends_with_the_window(self):
+        from musegadget import pair as sdk
+        online = [True]
+        network.is_online = lambda *a, **k: online[0]
+
+        class Offline(Events):
+            def onOpen(self, name):
+                super().onOpen(name)
+                online[0] = False
+
+        radio = FakeRadio()
+        with tempfile.TemporaryDirectory() as home, mock.patch.dict(sdk.pair.__kwdefaults__, {"timeout_s": 0.3}):
+            self.assertEqual(companion_link.pair(home, radio, Offline()), "window_closed")
+            # Retrying while still offline never opens setup.
+            self.assertEqual(companion_link.pair(home, radio, Events()), "offline")
+        self.assertEqual(radio.closed, 1)
+
+    # Clock jumps
+
+    def test_wall_clock_jumps_during_backoff_and_a_call(self):
+        skew = iter(t for _ in range(100000) for t in (0.0, 86400.0 * 365, -86400.0 * 365))
+        real = time.time
+        with mock.patch("time.time", lambda: real() + next(skew, 0.0)):
+            end, delays, lookups = self.link(lambda *_: ([], None), self.stop_after(5),
+                                             BACKOFF_BASE_S=0.02, BACKOFF_MAX_S=0.04)
+            self.assertEqual(end, "stopped")
+            for gap, delay in zip(self.spacing(lookups), delays):
+                self.assertGreaterEqual(gap, delay * 0.9)
+                self.assertLess(gap, 2)
+            # A call still ends by itself after the quiet time, not sooner or never.
+            with mock.patch.object(companion_link, "QUIET_S", 0.4):
+                end, seen, _ = TalkTest.talk(self, FakeMuse(stays=True))
+        self.assertEqual(end, "ended")
+        self.assertIn("ready", seen)
+
+    # Logs
+
+    def test_failures_while_reconnecting_never_log_their_text(self):
+        import logging
+        stream = io.StringIO()
+        handler = logging.StreamHandler(stream)
+        root = logging.getLogger()
+        root.addHandler(handler)
+        try:
+            async def refused(url, headers):
+                raise ConnectionRefusedError("Bearer secret-token said hello")
+
+            self.link(lambda *_: ([self.VM], 200), self.stop_after(3), connect=refused, BACKOFF_BASE_S=0.01)
+            self.call(refused)
+        finally:
+            root.removeHandler(handler)
+        text = stream.getvalue()
+        for secret in ("secret", "Bearer", "hello"):
+            self.assertNotIn(secret, text)
+
+
 if __name__ == "__main__":
     unittest.main()
