@@ -233,4 +233,32 @@ class MuseCardTest {
         assertEquals(Push("", "Flight status"), decode("""{"component":"flight-status","name":"Flight status"}"""))
         assertEquals(Push("Train", "Platform 2"), decode("""{"component":"train","subtitle":"Platform 2"}"""))
     }
+
+    @Test fun clearInvalidatesExpiryEvenWhenTheSameCardInstanceReturns() {
+        val card = Push("", "Stretch")
+        try {
+            Cards.show(card)
+            val old = checkNotNull(Cards.pushed.value)
+            Cards.clear()
+            assertNull(Cards.pushed.value)
+            Cards.show(card)
+            val current = checkNotNull(Cards.pushed.value)
+            Cards.expire(old)
+            assertSame(current, Cards.pushed.value)
+            Cards.expire(current)
+            Cards.expire(current)
+            assertNull(Cards.pushed.value)
+        } finally {
+            Cards.clear()
+        }
+    }
+
+    @Test fun malformedFallbackFieldsAreSkippedWithoutStringifyingNestedValues() {
+        assertEquals(Push("Train", "Platform 2"), decode("""
+            {"component":"train","title":{},"text":["ignored"],"detail":false,"message":"Platform 2"}
+        """))
+        assertThrows(IllegalStateException::class.java) {
+            decode("""{"component":"train","name":null,"body":{"text":"nested"},"subtitle":42}""")
+        }
+    }
 }
