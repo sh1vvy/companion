@@ -9,7 +9,6 @@ import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -18,12 +17,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import com.sh1vvy.companion.R
+import com.sh1vvy.companion.Scheme
 import java.time.LocalDate
 
-private val Surface = Color(0xFF18232E)
-private val Container = Color(0xFF293B4C)
-private val OnSurface = Color(0xFFE6F1FF)
-private val Secondary = Color(0xFFB5D5EF)
+// The same barely-lit charcoal as every other card, so the weather never lights a slab on standby.
+private val Surface = Scheme.surfaceContainer
+private val Container = Scheme.surfaceContainerHigh
+private val OnSurface = Scheme.onSurface
+private val Secondary = Scheme.onSurfaceVariant
 
 @Composable
 internal fun WeatherBody(

@@ -13,10 +13,12 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.Dp
+import com.sh1vvy.companion.Scheme
 
-private val Cloud = Color(0xFFC4E3FF)
-private val Sun = Color(0xFFFFC864)
-private val Water = Color(0xFF81BCFF)
+// Cream cloud, candle sun, rain a cooler cream so it still reads as water against the warm sky.
+private val Cloud = Scheme.secondary
+private val Sun = Scheme.tertiary
+private val Water = Color(0xFFB9C3C4)
 private fun path(data: String) = PathParser().parsePathString(data).toPath()
 
 @Composable

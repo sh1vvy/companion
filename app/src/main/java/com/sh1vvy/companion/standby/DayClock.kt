@@ -1,6 +1,7 @@
 package com.sh1vvy.companion.standby
 
 import android.os.SystemClock
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -15,11 +16,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.*
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import com.sh1vvy.companion.GoogleSansFlexClock
-import com.sh1vvy.companion.InstrumentSans
+import com.sh1vvy.companion.GoogleSansFlex
 import com.sh1vvy.companion.R
 import com.sh1vvy.companion.cards.*
 import java.time.ZonedDateTime
@@ -59,23 +61,25 @@ internal fun homeLine(
     return if (lines.isEmpty()) null else lines[Math.floorMod(now.toEpochSecond() / 60, lines.size.toLong()).toInt()]
 }
 
-private val Apricot = Color(0xFFECA66E)
-private val Linen = Color(0xFFC6BBAA)
+// Ember marks only what the eye should find (the colon, the next alarm); everything else is cream at rest.
+private val Apricot = HearthEmber
+private val Linen = HearthLine
 
 @Composable
 internal fun DayClock(
     time: String, date: String, home: HomeDial, alarm: String?, width: Dp, size: Dp,
-    ink: () -> Float, compact: () -> Float, digitOffset: Offset = Offset.Zero, wake: @Composable () -> Unit,
+    ink: () -> Float, compact: () -> Float, digitOffset: Offset, wide: Boolean, wake: @Composable () -> Unit,
 ) {
-    val type = TextStyle(fontFamily = InstrumentSans, color = Linen, fontSize = 16.sp, lineHeight = 22.sp)
+    val type = TextStyle(fontFamily = GoogleSansFlex, color = Linen, fontSize = 16.sp, lineHeight = 22.sp, letterSpacing = 0.01.em)
     val fit = fitLine(12, 17)
     val details = Modifier.fold(vertical = false) { 1f - compact() }.fold { 1f - compact() }.graphicsLayer { alpha = ink() }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(details.widthIn(max = width), verticalAlignment = Alignment.CenterVertically) {
-            BasicText(date, Modifier.weight(1f, fill = false), style = type, maxLines = 1, autoSize = fit, overflow = TextOverflow.Ellipsis)
+        // Like the printed face of a bedside clock: the day, a small lit dot, the weather outside.
+        Row(details.widthIn(max = width).padding(bottom = if (wide) 8.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
+            BasicText(date, Modifier.weight(1f, fill = false), style = type.copy(fontWeight = FontWeight.Medium), maxLines = 1, autoSize = fit, overflow = TextOverflow.Ellipsis)
             home.weather?.let {
-                Spacer(Modifier.width(18.dp))
-                BasicText(it, Modifier.widthIn(max = width * .46f), style = type.copy(color = Apricot), autoSize = fitLine(12, 16), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Canvas(Modifier.padding(horizontal = 12.dp).size(4.dp)) { drawCircle(Apricot.copy(alpha = 0.8f)) }
+                BasicText(it, Modifier.widthIn(max = width * .46f), style = type, autoSize = fitLine(12, 16), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         val clock = with(LocalDensity.current) { size.toSp() }
@@ -100,18 +104,18 @@ internal fun DayClock(
             maxLines = 1,
         )
         Column(Modifier.fold(vertical = false) { 1f - compact() }.fold { 1f - compact() }.widthIn(max = width), horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(top = if (wide) 8.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (alarm != null) {
                     Row(Modifier.graphicsLayer { alpha = ink() }, verticalAlignment = Alignment.CenterVertically) {
                         GlyphIcon(Glyph.Alarm, 18.dp, Apricot)
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(if (wide) 8.dp else 6.dp))
                         BasicText(alarm, Modifier.widthIn(max = width * .45f).alarmLabel(alarm), style = type.copy(color = Apricot), autoSize = fitLine(12, 16), maxLines = 1)
                     }
                 }
                 wake()
             }
             home.line?.let {
-                Row(Modifier.padding(top = 14.dp).graphicsLayer { alpha = ink() }, verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.padding(top = if (wide) 8.dp else 14.dp).graphicsLayer { alpha = ink() }, verticalAlignment = Alignment.CenterVertically) {
                     GlyphIcon(it.icon, 17.dp, Linen)
                     Spacer(Modifier.width(8.dp))
                     BasicText(it.text, style = type, autoSize = fit, maxLines = 1, overflow = TextOverflow.Ellipsis)

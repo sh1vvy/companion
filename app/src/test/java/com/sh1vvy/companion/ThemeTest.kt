@@ -7,6 +7,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
+import java.nio.ByteBuffer
 
 class ThemeTest {
     private fun contrast(a: Color, b: Color): Float {
@@ -43,9 +45,39 @@ class ThemeTest {
     }
 
     @Test fun everyScreenGetsGoogleSansFlex() {
-        assertSame(GoogleSansFlex, InstrumentSans)
-        listOf(Type.displayLarge, Type.titleMedium, Type.bodyLarge, Type.labelSmall, Type.headlineSmallEmphasized)
+        listOf(Type.titleMedium, Type.bodyLarge, Type.labelSmall, Type.titleSmallEmphasized)
             .forEach { assertSame(GoogleSansFlex, it.fontFamily) }
+        listOf(Type.displayLarge, Type.displayLargeEmphasized, Type.headlineMedium, Type.headlineSmallEmphasized)
+            .forEach { assertSame(GoogleSansFlexDisplay, it.fontFamily) }
+    }
+
+    /** Variable axes are baked in, so a phone that ignores variation settings still draws the right letters. */
+    @Test fun fontsAreStaticGoogleSansFlexInstances() {
+        val fonts = File("src/main/res/font").listFiles()!!.sortedBy { it.name }
+        assertEquals(9, fonts.size)
+        fonts.forEach { file ->
+            assertTrue(file.name, file.name.startsWith("google_sans_flex_") && file.name.endsWith(".ttf"))
+            val tables = tableTags(file.readBytes())
+            assertTrue("${file.name} must be static", "fvar" !in tables && "gvar" !in tables)
+            assertTrue(file.name, "glyf" in tables)
+        }
+    }
+
+    private fun tableTags(font: ByteArray): Set<String> {
+        val data = ByteBuffer.wrap(font)
+        val count = data.getShort(4).toInt()
+        return (0 until count).map { String(font, 12 + it * 16, 4, Charsets.US_ASCII) }.toSet()
+    }
+
+    @Test fun hearthIsCreamAndEmber() {
+        // Cream ink is warm (red over blue) and light; ember is a warm orange accent, readable on black.
+        assertTrue(Scheme.onSurface.red > Scheme.onSurface.blue && Scheme.onSurface.luminance() > 0.7f)
+        assertTrue(Scheme.primary.red > Scheme.primary.green && Scheme.primary.green > Scheme.primary.blue)
+        assertTrue(contrast(Scheme.primary, Color.Black) >= 7f)
+        assertTrue(contrast(Scheme.onSurfaceVariant, Color.Black) >= 7f)
+        // Card containers stay barely lit so nothing on standby reads as a bright slab.
+        listOf(Scheme.surfaceContainerLow, Scheme.surfaceContainer, Scheme.surfaceContainerHigh)
+            .forEach { assertTrue("$it", it.luminance() < 0.015f) }
     }
 
     @Test fun emphasizedIsHeavier() {

@@ -15,48 +15,55 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * Material 3 Expressive colour roles, dark only. Tonal-spot scheme from the lamplight seed `#FFB987`
- * ([Palette.Glow]) via material-color-utilities, with every background role pinned to true black so the
- * AMOLED stays unlit. Containers sit on black as warm, dim tonal surfaces; nothing here is a light theme.
+ * Hearth: warm cream and ember on true black. Dark only, Material 3 Expressive roles.
  *
- * The avatar, clock and listening dots keep [Palette]; these roles are for cards, buttons, chips and sheets.
+ * Cream is the ink (text, digits, icons); ember is the one warm accent (the clock colon, the chosen thing, the
+ * primary action). Every background role is pinned to true black so the AMOLED stays unlit, and containers are
+ * barely-lit charcoal: on standby a card reads as a soft outline in the dark, never a bright filled slab.
+ *
+ * The avatar keeps its own lamplight in [Palette]; everything else takes its colour from here.
  */
 object Scheme {
-    val primary = Color(0xFFF4BB93)
-    val onPrimary = Color(0xFF5D3719)
-    val primaryContainer = Color(0xFF724929)
-    val onPrimaryContainer = Color(0xFFFFDDC7)
-    val secondary = Color(0xFFE4BFA7)
-    val onSecondary = Color(0xFF543B29)
-    val secondaryContainer = Color(0xFF4E3625)
-    val onSecondaryContainer = Color(0xFFDCB8A0)
-    val tertiary = Color(0xFFFFF9E9)
-    val onTertiary = Color(0xFF686028)
-    val tertiaryContainer = Color(0xFFF8ECA6)
-    val onTertiaryContainer = Color(0xFF5F5721)
-    val error = Color(0xFFF97758)
-    val onError = Color(0xFF450900)
-    val errorContainer = Color(0xFF85230A)
-    val onErrorContainer = Color(0xFFFF9B82)
+    /** Ember: a coal's glow, bright enough to find, warm enough to sleep beside. */
+    val primary = Color(0xFFF29257)
+    val onPrimary = Color(0xFF2B1206)
+    val primaryContainer = Color(0xFF4A200D)
+    val onPrimaryContainer = Color(0xFFFFDCC9)
+    /** Cream, for quieter emphasis than ember. */
+    val secondary = Color(0xFFE6D6BA)
+    val onSecondary = Color(0xFF2E2518)
+    val secondaryContainer = Color(0xFF2A221A)
+    val onSecondaryContainer = Color(0xFFF1E4CC)
+    /** Candle gold: weather sun, small highlights. */
+    val tertiary = Color(0xFFE8C27C)
+    val onTertiary = Color(0xFF2C2007)
+    val tertiaryContainer = Color(0xFF3A2C12)
+    val onTertiaryContainer = Color(0xFFF7E0B0)
+    val error = Color(0xFFFF8F7E)
+    val onError = Color(0xFF3E0B05)
+    val errorContainer = Color(0xFF55170F)
+    val onErrorContainer = Color(0xFFFFD0C7)
 
     /** True black: the standby face, every screen's background. Never tint it. */
     val background = Color.Black
-    val onBackground = Color(0xFFF7E1D4)
+    val onBackground = Color(0xFFF3E7D3)
     val surface = Color.Black
     val surfaceDim = Color.Black
-    val surfaceBright = Color(0xFF362A21)
+    val surfaceBright = Color(0xFF342B24)
     val surfaceContainerLowest = Color.Black
-    val surfaceContainerLow = Color(0xFF1A120C)
-    val surfaceContainer = Color(0xFF211811)
-    val surfaceContainerHigh = Color(0xFF281D17)
-    val surfaceContainerHighest = Color(0xFF2F231B)
-    val onSurface = Color(0xFFF7E1D4)
-    val onSurfaceVariant = Color(0xFFBBA79B)
-    val outline = Color(0xFF837267)
-    val outlineVariant = Color(0xFF53453C)
-    val inverseSurface = Color(0xFFFFF8F5)
-    val inverseOnSurface = Color(0xFF5D534E)
-    val inversePrimary = Color(0xFF815535)
+    val surfaceContainerLow = Color(0xFF0E0B09)
+    val surfaceContainer = Color(0xFF14110E)
+    val surfaceContainerHigh = Color(0xFF1D1814)
+    val surfaceContainerHighest = Color(0xFF27201B)
+    /** Cream ink. */
+    val onSurface = Color(0xFFF3E7D3)
+    /** Cream at rest: dates, captions, the line under the clock. */
+    val onSurfaceVariant = Color(0xFFBDAC95)
+    val outline = Color(0xFF8E7D6A)
+    val outlineVariant = Color(0xFF3A3029)
+    val inverseSurface = Color(0xFFF3E7D3)
+    val inverseOnSurface = Color(0xFF3A3129)
+    val inversePrimary = Color(0xFF94451C)
     val scrim = Color.Black
 
     /** M3 state layers: overlay [onSurface] (or the content colour) at these alphas. */

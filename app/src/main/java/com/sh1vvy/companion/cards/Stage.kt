@@ -3,7 +3,11 @@ package com.sh1vvy.companion.cards
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.ui.platform.LocalConfiguration
+import android.content.res.Configuration
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -75,6 +79,7 @@ fun CardDeckView(
     onClose: () -> Unit = {},
     onGo: (Card?) -> Unit = {},
 ) {
+    val wide = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     // Announce the destination without speaking private card contents.
     val labels = places.map { stringResource((it as? Brief)?.labelRes ?: it.kind.label) }
     val counts = labels.groupingBy { it }.eachCount()
@@ -97,7 +102,7 @@ fun CardDeckView(
     }, horizontalAlignment = Alignment.CenterHorizontally) {
         CardView(
             card, now, nowMs, h24, unit, reveal, ink, onAction, onClose,
-            Modifier.width(unit * 82).graphicsLayer {
+            Modifier.then(if (wide) Modifier.weight(1f, fill = false) else Modifier).width(unit * 82).graphicsLayer {
                 val x = slide()
                 val y = drop()
                 translationX = x
@@ -111,16 +116,22 @@ fun CardDeckView(
                 scaleY = scale
             },
         )
-        Rail(places, destinations, card.id, unit, ink, reveal, onGo)
+        Rail(places, destinations, card.id, unit, wide, ink, reveal, onGo)
     }
 }
 
 /** A dot for standby and one for each card; the one on show stretches into a dash. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Rail(places: List<Card>, destinations: List<String>, at: String, unit: Dp, ink: () -> Float, reveal: () -> Float, onGo: (Card?) -> Unit) {
-    val target = minOf(48.dp, unit * 82 / (places.size + 1))
+private fun Rail(places: List<Card>, destinations: List<String>, at: String, unit: Dp, wide: Boolean, ink: () -> Float, reveal: () -> Float, onGo: (Card?) -> Unit) {
+    val target = if (wide) 48.dp else minOf(48.dp, unit * 82 / (places.size + 1))
     val standby = stringResource(R.string.standby)
-    Row(Modifier.semantics { isTraversalGroup = true; traversalIndex = 1f }.padding(top = unit * 5).rise(reveal, 4).graphicsLayer { alpha = ink() }) {
+    FlowRow(
+        Modifier.semantics { isTraversalGroup = true; traversalIndex = 1f }
+            .padding(top = unit * if (wide) 2 else 5)
+            .rise(reveal, 4).graphicsLayer { alpha = ink() },
+        horizontalArrangement = Arrangement.Center,
+    ) {
         (listOf<Card?>(null) + places).forEachIndexed { index, place ->
             // A shelf insertion must not transfer focus to a different card at the old index.
             key(place?.id) {
@@ -175,6 +186,6 @@ fun Modifier.fold(vertical: Boolean = true, share: () -> Float): Modifier = layo
 
 /** The card area's unit for a screen this size: a hundredth of the phone's width, upright. */
 fun cardUnit(width: Dp, height: Dp): Dp =
-    if (width > height) minOf(width * 0.4f, height * 0.84f) / 100f
+    if (width > height) minOf(width * 0.4f, height * 0.75f) / 100f
     else minOf(width, height * 0.461f) / 100f
 

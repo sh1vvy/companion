@@ -201,7 +201,7 @@ fun ConnectLayout(
         val step = @Composable { StepCard(pairing, connected, wide, onOpenKeys, onAppInfo, onPaste, onPair, onStop, onDone) }
         if (wide) {
             Row(
-                drifting.padding(horizontal = 24.dp),
+                drifting.padding(horizontal = 30.dp, vertical = 10.dp),
                 Arrangement.spacedBy(24.dp),
                 Alignment.CenterVertically,
             ) {

@@ -121,7 +121,7 @@ fun RingingLayout(
         val buttons = @Composable { gap: Dp -> ExpressiveCallActions(since, glow, wide, gap, onAnswer, onDecline) }
 
         if (wide) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(horizontal = 24.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 face()
                 Spacer(Modifier.width(w * 0.06f))
                 Column(Modifier.widthIn(max = panelWidth), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -270,7 +270,7 @@ private fun StadiumActionButton(
                                 val r = size.maxDimension * 0.88f
                                 drawCircle(
                                     Brush.radialGradient(
-                                        0f to Palette.Glow.copy(alpha = 0.30f * glow * (0.5f + swell)),
+                                        0f to RingCallColors.Primary.copy(alpha = 0.30f * glow * (0.5f + swell)),
                                         1f to Color.Transparent,
                                         center = center,
                                         radius = r,

@@ -43,9 +43,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 internal enum class ButtonTone(val fill: Color, val ink: Color) {
-    Filled(Palette.Glow, Color.Black),
-    Tonal(Palette.Shade.copy(alpha = 0.65f), Palette.Light),
-    Outlined(Color.Transparent, Palette.Light),
+    Filled(Scheme.primary, Scheme.onPrimary),
+    Tonal(Scheme.secondaryContainer, Scheme.onSecondaryContainer),
+    Outlined(Color.Transparent, Scheme.onSurface),
 }
 
 /** Hearth's pill buttons, as the real Material 3 Expressive buttons: shape morphs on press, Hearth colours kept. */
@@ -56,14 +56,14 @@ internal fun ActionButton(
     tone: ButtonTone,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    style: TextStyle = TextStyle(fontFamily = InstrumentSans, fontSize = 16.sp, lineHeight = 22.sp),
+    style: TextStyle = TextStyle(fontFamily = GoogleSansFlex, fontSize = 16.sp, lineHeight = 22.sp),
     inset: Dp = 20.dp,
     onClick: () -> Unit,
 ) {
     val colors = ButtonDefaults.buttonColors(
         containerColor = tone.fill, contentColor = tone.ink,
-        disabledContainerColor = if (tone == ButtonTone.Outlined) Color.Transparent else Palette.Light.copy(alpha = 0.12f),
-        disabledContentColor = Palette.Light.copy(alpha = 0.38f),
+        disabledContainerColor = if (tone == ButtonTone.Outlined) Color.Transparent else Scheme.onSurface.copy(alpha = Scheme.DISABLED_CONTAINER),
+        disabledContentColor = Scheme.onSurface.copy(alpha = Scheme.DISABLED_CONTENT),
     )
     val padding = PaddingValues(horizontal = inset, vertical = 10.dp)
     val sized = modifier.heightIn(min = 48.dp)
@@ -76,7 +76,7 @@ internal fun ActionButton(
     when (tone) {
         ButtonTone.Outlined -> OutlinedButton(
             onClick, ButtonDefaults.shapes(), sized, enabled, colors = colors,
-            border = if (enabled) BorderStroke(1.dp, Palette.Line) else null, contentPadding = padding, content = label,
+            border = if (enabled) BorderStroke(1.dp, Scheme.outline) else null, contentPadding = padding, content = label,
         )
         ButtonTone.Tonal -> FilledTonalButton(
             onClick, ButtonDefaults.shapes(), sized, enabled, colors = colors, contentPadding = padding, content = label,
@@ -109,7 +109,7 @@ internal fun Modifier.actionSurface(
         .graphicsLayer { scaleX = 1f - amount * 0.04f; scaleY = scaleX }
         .background(fill, shape)
         .then(if (outline != null) Modifier.border(1.dp, outline, shape) else Modifier)
-        .background(Color.White.copy(alpha = 0.12f * amount.coerceIn(0f, 1f)), shape)
+        .background(Scheme.onSurface.copy(alpha = Scheme.PRESSED * amount.coerceIn(0f, 1f)), shape)
 }
 
 /**
@@ -126,7 +126,7 @@ internal fun SwitchIndicator(on: Boolean, ink: Color) {
                 .graphicsLayer { scaleX = STANDBY_SWITCH_SCALE; scaleY = STANDBY_SWITCH_SCALE }
                 .clearAndSetSemantics {},
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.Black, checkedTrackColor = ink, checkedBorderColor = ink,
+                checkedThumbColor = Scheme.surface, checkedTrackColor = ink, checkedBorderColor = ink,
                 uncheckedThumbColor = ink, uncheckedTrackColor = Color.Transparent, uncheckedBorderColor = ink,
             ),
         )
