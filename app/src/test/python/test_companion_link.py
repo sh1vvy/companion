@@ -1934,6 +1934,147 @@ class ProtocolFuzzTest(unittest.TestCase):
         while threading.active_count() > count and time.monotonic() < deadline:
             time.sleep(0.01)
 
+    # Health and ring (pyhealth)
+
+    RING_REFUSED = {"ok": False, "error": "call.ring takes no parameters"}
+    ODD_PARAMS = [{"x": 1}, {"": None}, {"answer": True}, {"loud": "🙂" * 10_000}, {"x" * 100_000: 1},
+                  {"\ud800": "\ud800"}, {"‮": "a\x00b"}, {"বাংলা": "कॉन्टाई"}, {"status": "ringing"},
+                  {"deep": [[[[[[[[[[[]]]]]]]]]]]}, {"n": float("nan")}, {"n": 2 ** 200},
+                  {f"k{i}": "v" * 1000 for i in range(200)}]
+
+    def settle(self, session):
+        async def go():
+            for _ in range(200):
+                if not session._tasks:
+                    return
+                await asyncio.gather(*session._tasks, return_exceptions=True)
+        return go()
+
+    def test_ring_with_any_arguments_is_refused_before_kotlin(self):
+        events = self.events()
+        phone = companion_link.PhoneStatus(events)
+        for params in self.ODD_PARAMS:
+            with self.subTest(params=repr(params)[:40]):
+                start = time.monotonic()
+                result = phone.run("call.ring", json.loads(json.dumps(params)))
+                self.assertLess(time.monotonic() - start, 1)
+                self.assertEqual(result, self.RING_REFUSED)
+                self.check_result(result)
+        events.ring.assert_not_called()
+
+    def test_health_with_odd_arguments_never_crashes_or_echoes(self):
+        # Whether extra arguments are refused is shivvy's call; this only pins that they are handled safely.
+        events = self.events()
+        phone = companion_link.PhoneStatus(events)
+        for params in self.ODD_PARAMS:
+            with self.subTest(params=repr(params)[:40]):
+                start = time.monotonic()
+                result = phone.run("device.health", json.loads(json.dumps(params)))
+                self.assertLess(time.monotonic() - start, 1)
+                self.check_result(result)
+                if result["ok"]:
+                    self.assertEqual(result["payload"], {"battery_percent": 46, "charging": True})
+
+    def test_odd_health_and_ring_answers_from_kotlin_are_contained_by_the_link(self):
+        secret = "mgst_secret-from-kotlin"
+        cases = [
+            ("device.health", "health", RuntimeError(secret)),
+            ("device.health", "health", "not json " + secret),
+            ("device.health", "health", ""),
+            ("device.health", "health", '{"battery_percent": 46'),
+            ("device.health", "health", "\ud800"),
+            ("device.health", "health", '"' + "x" * 200_000 + '"'),
+            ("device.health", "health", "[" * 100_000 + "]" * 100_000),
+            ("device.health", "health", None),
+            ("call.ring", "ring", RuntimeError(secret)),
+            ("call.ring", "ring", None),
+        ]
+        import io
+        import logging
+        stream, logger = io.StringIO(), logging.getLogger("musegadget")
+        handler, level = logging.StreamHandler(stream), logger.level
+        logger.addHandler(handler)
+        logger.setLevel(logging.INFO)
+        try:
+            for command, method, answer in cases:
+                with self.subTest(command=command, answer=repr(answer)[:30]):
+                    events, sent = self.events(), []
+                    target = getattr(events, method)
+                    if isinstance(answer, BaseException):
+                        target.side_effect = answer
+                    else:
+                        target.return_value = answer
+
+                    async def go():
+                        session = self.link_session(events, sent)
+                        session._handle({"method": "link.invoke", "id": "1", "command": command, "params": {}})
+                        await self.settle(session)
+
+                    start = time.monotonic()
+                    asyncio.run(asyncio.wait_for(go(), 10))
+                    self.assertLess(time.monotonic() - start, 5)
+                    self.assertEqual(len(sent), 1)   # answered once, never dropped
+                    self.check_result({k: v for k, v in sent[0].items() if k not in ("method", "id")})
+                    self.assertNotIn(secret, json.dumps(sent[0]))
+        finally:
+            logger.removeHandler(handler)
+            logger.setLevel(level)
+        logged = stream.getvalue()
+        self.assertIn("failed (RuntimeError)", logged)   # the log is live: class names only reach it
+        self.assertNotIn(secret, logged)
+        self.assertNotIn("not json", logged)
+
+    def test_rapid_repeated_health_and_ring_through_the_link(self):
+        events, sent = self.events(), []
+        events.ring.side_effect = [True] + [False] * 299
+        before = threading.active_count()
+
+        async def go():
+            session = self.link_session(events, sent)
+            for n in range(300):
+                command = "call.ring" if n % 2 else "device.health"
+                params = {} if n % 3 else ({"x": n} if n % 2 else {})
+                session._handle({"method": "link.invoke", "id": str(n), "command": command, "params": params})
+            await self.settle(session)
+
+        start = time.monotonic()
+        asyncio.run(asyncio.wait_for(go(), 20))
+        self.assertLess(time.monotonic() - start, 20)
+        answers = {m["id"]: m for m in sent}
+        self.assertEqual(len(sent), 300)
+        self.assertEqual(set(answers), {str(n) for n in range(300)})
+        rings = [n for n in range(300) if n % 2 and n % 3]
+        refused = [n for n in range(300) if n % 2 and not n % 3]
+        for n in refused:
+            self.assertEqual({k: answers[str(n)][k] for k in ("ok", "error")}, self.RING_REFUSED)
+        statuses = [answers[str(n)]["payload"]["status"] for n in rings]
+        self.assertEqual(statuses.count("ringing"), 1)   # only Kotlin decides; later ones see busy
+        self.assertEqual(events.ring.call_count, len(rings))
+        for n in range(0, 300, 2):
+            self.assertTrue(answers[str(n)]["ok"])
+        self.wait_threads(before)
+
+    def test_a_ring_blocked_in_kotlin_holds_only_its_slot_and_then_everything_is_answered(self):
+        events, sent, release = self.events(), [], threading.Event()
+        events.ring.side_effect = lambda: release.wait(5)
+
+        async def go():
+            session = self.link_session(events, sent)
+            for n in range(link_client.MAX_CONCURRENT_INVOKES * 3):
+                session._handle({"method": "link.invoke", "id": f"r{n}", "command": "call.ring", "params": {}})
+            await asyncio.sleep(0.2)
+            stuck = len(sent)
+            release.set()
+            await self.settle(session)
+            return stuck
+
+        start = time.monotonic()
+        stuck = asyncio.run(asyncio.wait_for(go(), 15))
+        self.assertLess(time.monotonic() - start, 10)
+        self.assertEqual(stuck, 0)
+        self.assertEqual(len(sent), link_client.MAX_CONCURRENT_INVOKES * 3)
+        self.assertTrue(all(m["ok"] and m["payload"]["status"] == "ringing" for m in sent))
+
     def test_random_and_cut_short_bluetooth_writes_never_escape_to_kotlin(self):
         import random
         network.is_online = lambda *a, **k: True
