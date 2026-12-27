@@ -67,8 +67,12 @@ private fun JSONObject.decodeToday(now: ZonedDateTime): TodayCard? {
 private fun JSONObject.decodeAlarm(now: ZonedDateTime): AlarmCard? {
     val time = optTime("at") ?: return null
     val explicitDate = optDate("date")
-    val zoned = (explicitDate ?: now.toLocalDate()).atTime(time).atZone(now.zone).let {
-        if (explicitDate == null && !it.isAfter(now)) it.plusDays(1) else it
+    val zoned = if (explicitDate != null) {
+        explicitDate.atTime(time).atZone(now.zone)
+    } else {
+        now.toLocalDate().atTime(time).atZone(now.zone)
+            .let { if (it.isAfter(now)) it else it.withLaterOffsetAtOverlap() }
+            .let { if (it.isAfter(now)) it else it.plusDays(1) }
     }
     return AlarmCard(MUSE_SLOT, zoned, optText("repeats", TITLE_LIMIT))
 }
