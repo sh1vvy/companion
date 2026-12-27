@@ -64,7 +64,7 @@ class Muse private constructor(private val context: Context) {
     private val backoff = Backoff()
     private val nudge = Object()
     private var nudges = 0   // guarded by nudge
-    @Volatile private var cancelled = false
+    @Volatile private var pairingAttempt: PairingAttempt? = null
 
     private val _link = MutableStateFlow(if (paired) Link.Connecting else Link.Unpaired)
     val link: StateFlow<Link> = _link
@@ -99,15 +99,18 @@ class Muse private constructor(private val context: Context) {
     /** Needs the Bluetooth permissions. Ends in [Pairing.Paired] or [Pairing.Failed]. */
     fun pair() {
         if (_pairing.value == Pairing.Opening || _pairing.value is Pairing.Waiting) return
-        cancelled = false
+        val attempt = PairingAttempt(stopper) { if (Python.isStarted()) quietly("cancel_pairing") }
+        pairingAttempt = attempt
         _pairing.value = Pairing.Opening
         pairWorker.execute {
             val end = runCatching {
-                python().callAttr("pair", context.filesDir.path, MuseRadio(context), PairEvents()).toString()
+                python().callAttr("pair", context.filesDir.path, MuseRadio(context), PairEvents(attempt)).toString()
             }.getOrElse { Log.w(TAG, "pairing failed (${it.javaClass.simpleName})"); "error:${it.javaClass.simpleName}" }
+            attempt.finish()
+            pairingAttempt = null
             _pairing.value = when {
                 end == "paired" -> Pairing.Paired
-                cancelled -> start()
+                attempt.cancelled -> start()
                 end == "offline" -> Pairing.Failed(Pairing.Why.Offline)
                 end == "window_closed" -> Pairing.Failed(Pairing.Why.TimedOut)
                 end == "invalid_sdk_token" -> Pairing.WrongKey
@@ -122,8 +125,7 @@ class Muse private constructor(private val context: Context) {
     }
 
     fun cancelPairing() {
-        cancelled = true
-        stopper.execute { if (Python.isStarted()) quietly("cancel_pairing") }
+        pairingAttempt?.cancel()
     }
 
     /** Leaves the last result behind, for the next time the screen opens. */
@@ -487,8 +489,8 @@ class Muse private constructor(private val context: Context) {
     }
 
     /** Called from Python by name. */
-    @Keep inner class PairEvents {
-        fun onOpen(name: String) { if (!cancelled) _pairing.value = Pairing.Waiting(name) else cancelPairing() }
+    @Keep inner class PairEvents internal constructor(private val attempt: PairingAttempt) {
+        fun onOpen(name: String) { if (!attempt.cancelled) _pairing.value = Pairing.Waiting(name) else attempt.cancel() }
     }
 
     @Keep inner class LinkEvents {
