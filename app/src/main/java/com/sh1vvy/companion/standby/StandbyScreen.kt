@@ -202,7 +202,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
         }
     }
     BackHandler(deck.customizing || deck.writing || deck.showing != null) {
-        if (deck.writing) deck.stopWriting(clear = false) else if (deck.customizing) deck.customizing = false else deck.close()
+        if (deck.writing) deck.stopWriting(clear = false) else if (deck.customizing) deck.closeCustomize() else deck.close()
     }
     // The evening question, if chosen: the journal comes forward once, at 10 pm, only onto a quiet standby.
     val eveningMinute = if (eveningPromptDue(moment.now, prefs, askedOn = null, engaged)) moment.now.toEpochSecond() / 60 else -1L
@@ -373,12 +373,20 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
             offerFullScreen(context)
         }
     }
-    var turnedAt by remember { mutableLongStateOf(-DOUBLE_TAP_MS) }
+    val cooldown = remember { GestureCooldown() }
+    var wasInCall by remember { mutableStateOf(inCall) }
+    LaunchedEffect(inCall) {
+        if (inCall != wasInCall) {
+            wasInCall = inCall
+            cooldown.mark(SystemClock.uptimeMillis())
+        }
+    }
     val tapped by rememberUpdatedState { onFace: Boolean, wasAwake: Boolean ->
+        if (deck.customizing || deck.writing) return@rememberUpdatedState
         val now = SystemClock.uptimeMillis()
-        val again = now - turnedAt < DOUBLE_TAP_MS
+        val again = cooldown.cooling(now)
         val tap = tapMeans(inCall, link != Link.Unpaired, onFace, night, wasAwake, again, ringing = ring != null)
-        if (tap != Tap.Wake) turnedAt = now
+        if (tap != Tap.Wake) cooldown.mark(now)
         if (!again && tap != Tap.HangUp) haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
         when (tap) {
             Tap.HangUp -> muse.hangUp()
@@ -392,22 +400,30 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
         }
     }
     val held by rememberUpdatedState { onFace: Boolean ->
-        if (ring != null) {
-            if (!onFace) {
+        val now = SystemClock.uptimeMillis()
+        val again = cooldown.cooling(now)
+        when (holdMeans(inCall, onFace, deck.showing != null, places.isEmpty(), ringing = ring != null,
+            overlayOpen = deck.customizing || deck.writing, again = again)) {
+            Hold.Decline -> if (ring != null) {
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                turnedAt = SystemClock.uptimeMillis()
+                cooldown.mark(now)
                 muse.decline(ring)
             }
-        } else if (!inCall && (deck.showing != null || places.isEmpty() && !onFace)) {
-            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-            deck.customizing = true
-        } else if (!inCall) {
-            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-            connect()
-        } else if (onFace) {
-            turnedAt = SystemClock.uptimeMillis()
-            muse.hangUp()
-        } else misses++
+            Hold.Customize -> {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                deck.openCustomize()
+            }
+            Hold.Connect -> {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                connect()
+            }
+            Hold.HangUp -> {
+                cooldown.mark(now)
+                muse.hangUp()
+            }
+            Hold.Miss -> misses++
+            Hold.None -> Unit
+        }
     }
     val bounds = remember { TouchBounds() }
     // Asked for at each touch, not when it was laid out: the face drifts.
@@ -464,6 +480,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
         poseAt(t, wake.value.coerceIn(0f, 1.15f), sleep.value, touch.x, touch.y)
             .talking(t, listening.value, thinking.value, speaking.value, voice.value, ringing.value)
     }
+    val allowCustomize = rememberUpdatedState(!engaged)
     Box {
     StandbyLayout(
         keepLine = engaged,
@@ -507,7 +524,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
         weather = weather?.takeIf { firstThing == null }?.let { "${it.nowC}°" },
         alarm = alarmSoon?.takeIf { !engaged && firstThing == null }?.let { spokenTime(it.toLocalTime(), h24) },
         call = if (inCall) CallStrip(if (call is Call.On) elapsedText(talkedS) else null, camera) {
-            turnedAt = SystemClock.uptimeMillis()
+            cooldown.mark(SystemClock.uptimeMillis())
             muse.hangUp()
         } else null,
         cards = if (places.isEmpty() && !deck.open) null else CardStage(
@@ -520,31 +537,30 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
                 reveal = { deck.compact.value }, ink = cardInk,
                 slide = { if (deck.showing != null) deck.slide.value else 0f }, drop = { deck.drop.value },
                 onAction = { action ->
+                    if (deck.showing != card.id || deck.customizing || deck.writing) return@CardDeckView
                     deck.touched()
                     haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
                     if (card is JournalCard && action == CardAction.Write) deck.write(card.evening)
                     else if (card is PlaybackCard && card.id == LOCAL_PLAYBACK) playback.act(card, action)
                     else shelf.act(card, action)
                 },
-                onClose = deck::close,
-                onGo = { to ->
-                    val from = places.indexOfFirst { it.id == deck.showing }
-                    deck.show(to, if (places.indexOf(to) > from) 1 else -1)
-                },
+                onClose = { if (deck.showing == card.id && !deck.customizing && !deck.writing) deck.close() },
+                onGo = deck::go,
             )
         },
         modifier = Modifier
             .graphicsLayer { alpha = 1f - ringShown.value }
             .onGloballyPositioned { bounds.screen = it }
-            .cardSwipes(deck, customize = !engaged)
-            .pointerInput(ring) {
+            .cardSwipes(deck) { allowCustomize.value }
+            .pointerInput(ring, deck.customizing, deck.writing) {
+                if (deck.customizing || deck.writing) return@pointerInput
                 var wasAwake = false
                 detectTapGestures(onLongPress = { held(isFace(it)) }, onTap = { tapped(isFace(it), wasAwake) }, onPress = { at ->
                     wasAwake = awake
-                    touch = Offset(
+                    touch = if (size.width > 0 && size.height > 0) Offset(
                         (at.x / size.width * 2 - 1).coerceIn(-1f, 1f),
                         (at.y / size.height * 2 - 1).coerceIn(-1f, 1f),
-                    )
+                    ) else Offset.Zero
                     touches++
                     deck.touched()
                     if (call == Call.Missed) muse.forgetCall()
@@ -564,17 +580,17 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
             }
             onLongClick(if (inCall) tapLabel else connectLabel) { held(ring == null); true }
             if (!engaged) customActions = listOfNotNull(
-                CustomAccessibilityAction(customizeLabel) { deck.customizing = true; true },
+                CustomAccessibilityAction(customizeLabel) { deck.openCustomize(); true },
                 if (places.isEmpty()) null else CustomAccessibilityAction(nextLabel) { deck.released(Swipe.Forward); true },
                 if (places.isEmpty()) null else CustomAccessibilityAction(previousLabel) { deck.released(Swipe.Back); true },
                 if (deck.showing != null) CustomAccessibilityAction(standbyLabel) { deck.close(); true } else null,
             )
         },
     )
-    val answer = {
+    fun answerRing(debounce: Boolean) {
         val now = SystemClock.uptimeMillis()
-        if (ring != null && now - turnedAt >= DOUBLE_TAP_MS) {
-            turnedAt = now
+        if (ring != null && (!debounce || !cooldown.cooling(now))) {
+            cooldown.mark(now)
             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
             if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) muse.talk(ring)
             else {
@@ -588,7 +604,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
     LaunchedEffect(answering, ring) {
         if (answering != null && answering === ring) {
             muse.answeringHandled()
-            answer()
+            answerRing(debounce = false)
         }
     }
     val ringVisible by remember { derivedStateOf { ringShown.value > 0f } }
@@ -604,11 +620,11 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
                     .talking(t, 0f, 0f, 0f, 0f, ringing = 1f)
             },
             since = { seconds.doubleValue - ringAt },
-            onAnswer = answer,
+            onAnswer = { answerRing(debounce = true) },
             onDecline = {
                 val now = SystemClock.uptimeMillis()
-                if (ring != null && now - turnedAt >= DOUBLE_TAP_MS) {
-                    turnedAt = now
+                if (ring != null && !cooldown.cooling(now)) {
+                    cooldown.mark(now)
                     haptics.performHapticFeedback(HapticFeedbackType.Reject)
                     muse.decline(ring)
                 }
@@ -626,12 +642,14 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
         Customize(
             prefs, h24,
             onChange = { next ->
+                if (!deck.customizing) return@Customize
+                deck.touched()
                 if (next.ringAway && !prefs.ringAway) allowRingAway() else store.update { next }
                 // What Muse is told it may do changes, so it's told again.
                 if (next.museJournal != prefs.museJournal) muse.relink()
             },
-            onDone = { deck.customizing = false }, onTouch = deck::touched,
-            musicAccess = playback.granted, onMusicSettings = playback::settings,
+            onDone = deck::closeCustomize, onTouch = deck::touched,
+            musicAccess = playback.granted, onMusicSettings = { if (deck.customizing) playback.settings() },
         )
     }
     AnimatedVisibility(deck.writing, enter = fadeIn(tween(220)), exit = fadeOut(tween(320))) {
@@ -951,7 +969,6 @@ private const val MISSED_MS = 12 * 60 * 60_000L
 private const val RING_WAKES = 0.75f
 private const val FAILURE_MS = 7_000L
 private const val HINT_MS = 6_000L
-private const val DOUBLE_TAP_MS = 600L
 private const val CALL_INK = 0.6f
 private const val CALL_LINE_INK = 0.85f
 private const val ALONE_MS = 10 * 60_000L

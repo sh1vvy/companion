@@ -53,6 +53,45 @@ fun tapMeans(inCall: Boolean, paired: Boolean, onFace: Boolean, night: Boolean, 
     else -> Tap.Wake
 }
 
+/** What a long press on standby means just now. */
+enum class Hold { None, Decline, Customize, Connect, HangUp, Miss }
+
+/**
+ * Long-pressing a card (or off-face when the deck is empty) opens Customize; otherwise it opens pairing.
+ * During a call, only holding the face ends it; overlays swallow holds so nothing fires underneath.
+ */
+fun holdMeans(
+    inCall: Boolean,
+    onFace: Boolean,
+    cardShowing: Boolean,
+    deckEmpty: Boolean,
+    ringing: Boolean = false,
+    overlayOpen: Boolean = false,
+    again: Boolean = false,
+): Hold = when {
+    overlayOpen -> Hold.None
+    ringing -> if (!onFace && !again) Hold.Decline else Hold.None
+    inCall -> if (onFace) { if (again) Hold.None else Hold.HangUp } else Hold.Miss
+    cardShowing || (deckEmpty && !onFace) -> Hold.Customize
+    else -> Hold.Connect
+}
+
+internal const val DOUBLE_TAP_MS = 600L
+
+/** Keeps rapid repeat taps or holds from undoing a call transition that just happened. */
+internal class GestureCooldown(private val windowMs: Long = DOUBLE_TAP_MS) {
+    private var lastTurnAt = -windowMs
+
+    fun cooling(nowMs: Long): Boolean {
+        val elapsed = nowMs - lastTurnAt
+        return elapsed in 0 until windowMs
+    }
+
+    fun mark(nowMs: Long) {
+        lastTurnAt = nowMs
+    }
+}
+
 private val SleepFrom: LocalTime = LocalTime.of(22, 30)
 private val SleepUntil: LocalTime = LocalTime.of(5, 0)
 

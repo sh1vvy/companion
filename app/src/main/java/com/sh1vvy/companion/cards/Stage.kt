@@ -88,7 +88,9 @@ fun CardDeckView(
                 translationX = x
                 translationY = y
                 // Fades as it's pulled away, and comes out of the dark as it arrives.
-                alpha = (1f - abs(x) / (size.width * 0.9f)).coerceIn(0f, 1f) * (1f - y / (size.height * 0.8f)).coerceIn(0f, 1f)
+                val fadeX = if (size.width > 0f) (1f - abs(x) / (size.width * 0.9f)).coerceIn(0f, 1f) else 1f
+                val fadeY = if (size.height > 0f) (1f - y / (size.height * 0.8f)).coerceIn(0f, 1f) else 1f
+                alpha = fadeX * fadeY
             },
         )
         Rail(places, card.id, unit, ink, reveal, onGo)
