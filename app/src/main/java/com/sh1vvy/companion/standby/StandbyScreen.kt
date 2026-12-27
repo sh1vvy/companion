@@ -162,7 +162,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
     val shelved by shelf.cards.collectAsStateWithLifecycle()
     val push by Cards.pushed.collectAsStateWithLifecycle()
     val now = moment.now
-    val night = prefs.windDown && isNight(now.toLocalTime(), prefs.bedtime)
+    val night = isNight(now.toLocalTime(), prefs)
     val h24 = prefs.clock24 ?: DateFormat.is24HourFormat(context)
     val tomorrow = now.plusDays(1).toLocalDate()
     val preview = night && now.toLocalTime() >= prefs.bedtime && prefs.privateBriefs && CardKind.Today in prefs.shown
