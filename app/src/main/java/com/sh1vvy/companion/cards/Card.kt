@@ -82,6 +82,8 @@ data class ReminderCard(
     val at: ZonedDateTime,
     val done: Boolean = false,
     val snoozed: Boolean = false,
+    /** A card Muse sent, once it's kept on the phone as a reminder of its own. */
+    val kept: Boolean = false,
 ) : Card {
     override val kind get() = CardKind.Reminder
 }
@@ -101,6 +103,8 @@ data class DeliveryCard(
 /** What a touch on a card asks for. The shelf applies it at once, then tells whoever owns the data. */
 sealed interface CardAction {
     data object Done : CardAction
+    /** Keeps a reminder Muse showed as one of the phone's own. */
+    data object Keep : CardAction
     data class Later(val minutes: Int) : CardAction
     data object Skip : CardAction
     data object PlayPause : CardAction
@@ -173,6 +177,16 @@ fun swipeMeans(dx: Float, dy: Float, ms: Long): Swipe {
     if (dy > maxOf(DOWN_DP, ax)) return Swipe.Down
     if (ax > maxOf(ay, minOf(SIDEWAYS_DP, 15f + ms * 0.16f))) return if (dx < 0) Swipe.Forward else Swipe.Back
     return Swipe.None
+}
+
+/**
+ * The deck's cards with Muse's card added. While Muse's card shows a reminder just kept on the phone, the phone's
+ * own card for it waits, so the same reminder isn't there twice.
+ */
+fun withPush(cards: List<Card>, push: Card?): List<Card> {
+    if (push == null) return cards
+    val same = (push as? ReminderCard)?.takeIf { it.kept }
+    return cards.filterNot { same != null && it is ReminderCard && it.title == same.title && it.at.toInstant() == same.at.toInstant() } + push
 }
 
 /** Only Muse can bring a card forward during a conversation. Ringing takes priority. */

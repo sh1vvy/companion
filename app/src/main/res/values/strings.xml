@@ -116,6 +116,8 @@
     <string name="music_seek">Song position</string>
     <string name="reminder_done">Done</string>
     <string name="reminder_later">In %1$d min</string>
+    <string name="reminder_keep">Remind me</string>
+    <string name="reminder_kept">Reminder set</string>
     <string name="undo">Undo</string>
     <string name="customize">Customize</string>
     <string name="customize_about">Choose what appears when you swipe.</string>

@@ -9,6 +9,8 @@ import com.sh1vvy.companion.cards.AgendaItem
 import com.sh1vvy.companion.cards.AlarmCard
 import com.sh1vvy.companion.cards.CardData
 import com.sh1vvy.companion.cards.CardFeed
+import com.sh1vvy.companion.cards.City
+import com.sh1vvy.companion.cards.MUSE_SLOT
 import com.sh1vvy.companion.cards.Reminder
 import com.sh1vvy.companion.cards.Weather
 import com.sh1vvy.companion.cards.deckOf
@@ -117,6 +119,11 @@ class CardsPictures {
     @Test fun paused() = card("paused", song.copy(playing = false))
     @Test fun reminder() = card("reminder", reminder)
     @Test fun reminderDone() = card("reminderDone", reminder.copy(done = true))
+    // Muse's reminder card: kept with a tap, or already set because shivvy asked Muse aloud.
+    private val museReminder = ReminderCard(MUSE_SLOT, "Water the plants", morning.withHour(16).withMinute(0))
+    @Test fun museReminder() = card("museReminder", museReminder, places = all + museReminder)
+    @Test fun museReminderKept() = card("museReminderKept", museReminder.copy(kept = true), places = all + museReminder)
+    @Test fun talkingReminderSet() = talking("talkingReminderSet", museReminder.copy(title = "Stretch", at = morning.plusMinutes(20), kept = true))
     @Test fun delivery() = card("delivery", delivery)
     @Test fun twentyFour() = card("twentyFour", weather, h24 = true)
 

@@ -62,6 +62,7 @@ import com.sh1vvy.companion.R
 import com.sh1vvy.companion.cards.ALARM_CARD_WITHIN
 import com.sh1vvy.companion.cards.CardDeckView
 import com.sh1vvy.companion.cards.Cards
+import com.sh1vvy.companion.cards.withPush
 import com.sh1vvy.companion.cards.CardKind
 import com.sh1vvy.companion.cards.CardStage
 import com.sh1vvy.companion.cards.Customize
@@ -142,7 +143,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
     val playback = rememberPlayback(prefs)
     val song = playback.card
     val places = remember(shelved, moment, prefs, push, song) {
-        deckOf(withPhoneAlarm(shelved, moment.nextAlarm, moment.now) + listOfNotNull(push?.card, song), prefs)
+        deckOf(withPush(withPhoneAlarm(shelved, moment.nextAlarm, moment.now) + listOfNotNull(song), push?.card), prefs)
     }
     val deck = rememberDeck(shelf, places, prefs, engaged, push, ring != null)
     // Only on entering a conversation or starting playback. Voice turns and song updates leave dismissal alone.

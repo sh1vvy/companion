@@ -50,6 +50,8 @@ data class CardData(
     val nextAlarm: ZonedDateTime?,
     val reminders: List<Reminder>,
     val pushed: Card? = null,
+    /** The minute this was read, so time passing is news too: a reminder comes due. */
+    val minute: Instant = Instant.EPOCH,
 )
 
 private val changes = MutableStateFlow(0L)
@@ -61,6 +63,14 @@ private val Reminder.key get() = "${due.toEpochMilli()}|$text"
 fun Context.saveReminder(item: Reminder): Boolean {
     require(item.text.isNotBlank() && item.text.length <= 160)
     return store.edit().putBoolean(item.key, true).commit().also { changes.update { it + 1 } }
+}
+
+/** Saves a new reminder, unless there are already [MAX_REMINDERS]. One already there counts as saved. */
+fun Context.addReminder(item: Reminder): Boolean {
+    if (item.text.isBlank() || item.text.length > 160) return false
+    val keys = store.all.keys
+    if (item.key in keys) return true
+    return keys.size < MAX_REMINDERS && saveReminder(item)
 }
 
 fun Context.removeReminder(item: Reminder): Boolean =
@@ -113,7 +123,8 @@ fun Context.setAlarm(time: LocalTime) = clock(Intent(AlarmClock.ACTION_SET_ALARM
 private fun ticks(interval: Long) = flow {
     while (true) {
         emit(Unit)
-        delay(interval)
+        // On the boundary, so a reminder for 4 pm shows at 4 pm, not up to a minute after.
+        delay(interval - System.currentTimeMillis() % interval + 50)
     }
 }
 
@@ -123,7 +134,8 @@ fun Context.cardData(city: City): Flow<CardData> {
         val alarm = getSystemService(AlarmManager::class.java)?.nextAlarmClock
         CardData(now.toLocalDate(), agenda(now), null,
             alarm?.let { Instant.ofEpochMilli(it.triggerTime).atZone(now.zone) },
-            todayReminders(store.all.keys, now))
+            todayReminders(store.all.keys, now),
+            minute = now.truncatedTo(java.time.temporal.ChronoUnit.MINUTES).toInstant())
     }
     // The cache keeps a good forecast for 15 minutes but retries a failed one after a minute.
     val forecast = ticks(60_000).map { weather(city) }.onStart { emit(null) }
