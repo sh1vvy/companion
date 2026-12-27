@@ -8,7 +8,7 @@ import java.time.ZonedDateTime
 
 class MuseCardTest {
     private val now = ZonedDateTime.parse("2026-12-27T23:30:00+05:30")
-    private fun decode(body: String) = museCard(body, now)
+    private fun decode(body: String) = museCard(body, now, "Playback")
 
     @Test fun clippedTitleKeepsWholeCharacters() {
         val prefix = "a".repeat(38)

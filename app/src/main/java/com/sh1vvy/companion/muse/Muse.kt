@@ -466,7 +466,7 @@ class Muse private constructor(private val context: Context) {
 
         fun showCard(json: String) = synchronized(callGuard) {
             check(talking === this)
-            Cards.show(museCard(json))
+            Cards.show(museCard(json, defaultPlayback = context.getString(R.string.card_playback)))
         }
         fun clearCard() = synchronized(callGuard) {
             check(talking === this)
@@ -514,7 +514,7 @@ class Muse private constructor(private val context: Context) {
         // Acknowledge the invitation immediately. Only the local answer gesture starts talk().
         fun ring(): Boolean = paired && incomingCall {} != null
 
-        fun showCard(json: String) = Cards.show(museCard(json))
+        fun showCard(json: String) = Cards.show(museCard(json, defaultPlayback = context.getString(R.string.card_playback)))
         fun clearCard() = Cards.clear()
         fun addReminder(json: String): Boolean = context.museReminder(json)
         fun journalAllowed(): Boolean = PrefsStore.now(context).museJournal

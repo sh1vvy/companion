@@ -69,6 +69,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import com.sh1vvy.companion.cards.TodayCard
 import com.sh1vvy.companion.cards.agenda
 import com.sh1vvy.companion.cards.briefFor
+import com.sh1vvy.companion.cards.briefWords
 import com.sh1vvy.companion.cards.scheduled
 import com.sh1vvy.companion.cards.todayCard
 import kotlinx.coroutines.Dispatchers
@@ -170,8 +171,10 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
             context.agenda(now.plusDays(1))?.let { todayCard(tomorrow, it, now.zone) }
         }
     }
-    val brief = remember(shelved, moment, prefs, upcoming, h24) {
-        briefFor(now, prefs, shelved + listOfNotNull(upcoming.takeIf { preview }), moment.nextAlarm, h24)
+    val config = LocalConfiguration.current
+    val briefWords = remember(context, config) { context.briefWords() }
+    val brief = remember(shelved, moment, prefs, upcoming, h24, briefWords) {
+        briefFor(now, prefs, shelved + listOfNotNull(upcoming.takeIf { preview }), moment.nextAlarm, h24, briefWords)
     }
     val playback = rememberPlayback(prefs)
     val song = playback.card
@@ -443,7 +446,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
     val message = camera?.hint?.let { stringResource(it) } ?: callText(call, justMet, missed)
     val prompting = awake && link == Link.Unpaired
     val firstThing = brief?.takeIf { night && glance == Glance.Date && !prompting }?.line?.let {
-        val day = if (brief.day == now.toLocalDate()) "Today" else "Tomorrow"
+        val day = stringResource(if (brief.day == now.toLocalDate()) R.string.today else R.string.tomorrow)
         "$day · $it"
     }
     val weather = (shelved.firstOrNull { it is WeatherCard } as? WeatherCard)

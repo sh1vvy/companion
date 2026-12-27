@@ -18,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.sh1vvy.companion.R
 
 // Android uses this component to authorize MediaSessionManager. No notification content is requested or read.
 class PlaybackListener : NotificationListenerService()
@@ -76,7 +77,7 @@ internal fun playbackRate(state: Int, speed: Float): Float? = when (state) {
     else -> null
 }
 
-private fun MediaController.readCard(): PlaybackCard? {
+private fun MediaController.readCard(fallbackService: String): PlaybackCard? {
     val state = playbackState ?: return null
     val rate = playbackRate(state.state, state.playbackSpeed) ?: return null
     val playing = state.state != PlaybackState.STATE_PAUSED
@@ -89,7 +90,7 @@ private fun MediaController.readCard(): PlaybackCard? {
     return PlaybackCard(
         LOCAL_PLAYBACK, title, artist, length, (state.position.coerceAtLeast(0) / 1000).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
         state.lastPositionUpdateTime.takeIf { it > 0 } ?: SystemClock.elapsedRealtime(), playing,
-        if (packageName == TIDAL) "TIDAL" else "Music",
+        if (packageName == TIDAL) "TIDAL" else fallbackService,
         controls(state.actions, playing, length), rate,
     )
 }
@@ -148,8 +149,9 @@ internal class Playback(private val context: Context) {
             stop()
             return
         }
+        val fallbackService = context.getString(R.string.card_music)
         val best = players.mapNotNull { player ->
-            runCatching { player.readCard()?.let { player to it } }.getOrNull()
+            runCatching { player.readCard(fallbackService)?.let { player to it } }.getOrNull()
         }.preferredPlayer({ it.second.playing }, { it.first.packageName == TIDAL })
         if (selected?.sessionToken != best?.first?.sessionToken) generation++
         selected = best?.first
