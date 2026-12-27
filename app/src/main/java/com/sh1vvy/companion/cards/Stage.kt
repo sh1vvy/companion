@@ -23,6 +23,9 @@ import androidx.compose.ui.graphics.lerp as mix
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
@@ -70,7 +73,13 @@ fun CardDeckView(
     onClose: () -> Unit = {},
     onGo: (Card?) -> Unit = {},
 ) {
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+    // Announce the destination without speaking private card contents.
+    val destination = stringResource((card as? Brief)?.labelRes ?: card.kind.label)
+    Column(modifier.semantics {
+        paneTitle = destination
+        isTraversalGroup = true
+        traversalIndex = 1f
+    }, horizontalAlignment = Alignment.CenterHorizontally) {
         CardView(
             card, now, nowMs, h24, unit, reveal, ink, onAction, onClose,
             Modifier.width(unit * 82).graphicsLayer {
@@ -91,7 +100,7 @@ fun CardDeckView(
 private fun Rail(places: List<Card>, at: String, unit: Dp, ink: () -> Float, reveal: () -> Float, onGo: (Card?) -> Unit) {
     val target = minOf(48.dp, unit * 82 / (places.size + 1))
     val standby = stringResource(R.string.standby)
-    Row(Modifier.padding(top = unit * 5).rise(reveal, 4).graphicsLayer { alpha = ink() }) {
+    Row(Modifier.semantics { isTraversalGroup = true }.padding(top = unit * 5).rise(reveal, 4).graphicsLayer { alpha = ink() }) {
         (listOf<Card?>(null) + places).forEach { place ->
             val on = place?.id == at
             // The dash stretches and warms as its card arrives, instead of jumping between dots.
