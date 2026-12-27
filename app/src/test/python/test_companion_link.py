@@ -3679,5 +3679,343 @@ class CallPathFuzzTest(unittest.TestCase):
                 companion_link.hang_up(7)
                 self.finish(thread, result)
 
+
+class CardFuzzTest(unittest.TestCase):
+    """cards.show / cards.clear fuzz (pycardval): mutated components, wrong shapes, oversized strings, rapid bursts."""
+
+    OK = {"ok": True, "payload": {"accepted": True}}
+    INVALID = {"ok": False, "error": "invalid card parameters"}
+    UNAVAILABLE = {"ok": False, "error": "card unavailable"}
+    WEIRD = [None, True, False, 0, -1, 1, 70, 71, -101, 86400, 86401, 2 ** 63, 2 ** 200, 0.0, 23.0, 1.5, -0.0,
+             float("nan"), float("inf"), float("-inf"), "", " ", "\t", "Walk", "10:00", "24:00", "9:05", "2026-12-27",
+             "2026-02-30", "27-12-2026", "a\nb", "a\x00b", "‮evil", "\ud800", "a​b", "token", "OTP", "12345",
+             "x" * 41, "x" * 161, "x" * 1000, "x" * 1001, [], [None], ["Walk"], [{}], [{"title": "Walk"}] * 25,
+             [{"title": "Walk"}] * 8, [{"at": "09:00", "c": 24}] * 8, ["19:30"] * 8, [{"when": "Now", "what": "Out"}] * 24,
+             {}, {"title": "Walk"}, [[[[[[[["deep"]]]]]]]]]
+    # Free text clips to these lengths; every other plain-text field clips to 40.
+    LIMITS = {("delivery", "detail"): 80, ("generic", "text"): 160}
+    ROWS = {"events": 3, "hours": 5, "steps": 3, "timings": 4}
+
+    @staticmethod
+    def strict(text):
+        def refuse(token):
+            raise AssertionError(f"non-finite {token}")
+        return json.loads(text, parse_constant=refuse)
+
+    @staticmethod
+    def text_fields(name):
+        required, optional, _ = card_components.COMPONENTS[name]
+        return [k for k, check in {**required, **optional}.items()
+                if getattr(check, "__qualname__", "").startswith("line.")]
+
+    def assert_clean(self, card):
+        """A card Kotlin is shown: known component, known keys, required ones there, every value in its limits."""
+        name = card["component"]
+        self.assertIn(name, card_components.COMPONENTS)
+        required, optional, _ = card_components.COMPONENTS[name]
+        self.assertLessEqual(set(required), set(card))
+        self.assertLessEqual(set(card), {"component", *required, *optional})
+        self.assertEqual(card_components.normalize(card), card)
+        for key, most in self.ROWS.items():
+            self.assertLessEqual(len(card.get(key, [])), most)
+        for key in self.text_fields(name):
+            if key in card:
+                self.assertLessEqual(len(card[key]), self.LIMITS.get((name, key), 40))
+                self.assertTrue(card[key].isprintable() and card[key].strip())
+
+    def run_card(self, events, params):
+        """dispatch the way the SDK hands it over: decoded JSON, never changed in place, answered quickly."""
+        before = json.dumps(params)
+        start = time.monotonic()
+        result = card_components.dispatch(events, "cards.show", params)
+        self.assertLess(time.monotonic() - start, 1)
+        self.assertEqual(json.dumps(params), before)
+        self.assertIn(result, (self.OK, self.INVALID))
+        return result
+
+    def test_mutated_components_never_crash_and_only_clean_cards_are_shown(self):
+        import random
+        rng = random.Random(20261227)
+        names = list(card_components.COMPONENTS)
+        shown = refused = 0
+        for case in range(3000):
+            name = rng.choice(names)
+            required, optional, example = card_components.COMPONENTS[name]
+            params = dict(component=name, **json.loads(json.dumps(example)))
+            for _ in range(rng.randrange(1, 4)):
+                roll = rng.random()
+                key = rng.choice([*required, *optional, "component", "extra", "text", "title"])
+                if roll < 0.55:
+                    params[key] = rng.choice(self.WEIRD)
+                elif roll < 0.7:
+                    params.pop(key, None)
+                elif roll < 0.8:
+                    params["component"] = rng.choice([name.upper(), f" {name} ", name.title(), name + "s",
+                                                      name.replace("e", "е"), name + "\n", "Boarding pass"])
+                else:
+                    # Mangle one row of a list field, if there is one.
+                    lists = [k for k, v in params.items() if isinstance(v, list) and v]
+                    if lists:
+                        rows = params[rng.choice(lists)]
+                        index = rng.randrange(len(rows))
+                        if isinstance(rows[index], dict) and rows[index]:
+                            rows[index][rng.choice(list(rows[index]))] = rng.choice(self.WEIRD)
+                        else:
+                            rows[index] = rng.choice(self.WEIRD)
+            try:
+                params = json.loads(json.dumps(params))   # only what the SDK's decoder could produce
+            except ValueError:
+                continue
+            events = mock.Mock(spec=["showCard", "clearCard"])
+            with self.subTest(case=case, component=name):
+                result = self.run_card(events, params)
+                events.clearCard.assert_not_called()
+                if result["ok"]:
+                    shown += 1
+                    events.showCard.assert_called_once()
+                    self.assert_clean(self.strict(events.showCard.call_args.args[0]))
+                else:
+                    refused += 1
+                    events.showCard.assert_not_called()
+        # Both outcomes were really exercised.
+        self.assertGreater(shown, 300)
+        self.assertGreater(refused, 300)
+
+    def test_wrong_shapes_are_refused_without_touching_the_display(self):
+        events = mock.Mock(spec=["showCard", "clearCard"])
+        weather = {"component": "weather", "city": "Contai", "now_c": 23, "summary": "Clear"}
+        for params in (None, "", "Stretch", 0, 1.5, True, [], [{"text": "Stretch"}], ("text", "Stretch"),
+                       b"Stretch", {"text"}, {1: "Stretch"}, {None: "Stretch"}, {("text",): "Stretch"},
+                       {"text": "Stretch", 1: "x"}, {"text": {"text": "Stretch"}}, {"text": ["Stretch"]},
+                       {"component": None, "text": "Stretch"}, {"component": 3, "text": "Stretch"},
+                       {"component": "", "text": "Stretch"}, {"component": " ", "text": "Stretch"},
+                       {"component": {"name": "generic"}, "text": "Stretch"},
+                       {"component": "generic", "title": "Only a title"},
+                       {"component": "today"}, {"component": "today", "events": {"title": "Walk"}},
+                       {"component": "today", "events": "Walk"}, {"component": "today", "events": [None]},
+                       {"component": "today", "events": [["Walk"]]}, {"component": "today", "events": [{}]},
+                       {"component": "today", "events": [{"title": "Walk", "at": 1000}]},
+                       dict(weather, City="Contai", city=None), dict(weather, hours={"at": "09:00", "c": 24}),
+                       dict(weather, hours=[["09:00", 24]]), dict(weather, hours=[{"at": "09:00"}]),
+                       dict(weather, hours=[{"at": "09:00", "c": 24, "rain": [1]}]) | {"hours": [{"c": 24}]},
+                       {"component": "movie", "title": "Past Lives", "timings": "19:30"},
+                       {"component": "movie", "title": "Past Lives", "timings": [1930]},
+                       {"component": "movie", "title": "Past Lives", "timings": [["19:30"]]},
+                       {"component": "delivery", "title": "On the way", "steps": [None]},
+                       {"component": "delivery", "title": "On the way", "steps": [{"when": "Now", "what": "Out",
+                                                                                     "done": "yes"}]},
+                       {"component": "playback", "title": "Daybreak", "artist": "June", "length_s": 180,
+                        "position_s": 12, "playing": 1},
+                       {"component": "playback", "title": "Daybreak", "artist": "June", "length_s": 0,
+                        "position_s": 0, "playing": False},
+                       {"component": "alarm", "at": "5:00"}, {"component": "alarm", "at": "05:00:00"},
+                       {"component": "alarm", "at": " 05:00"}, {"component": "alarm", "at": "05:00", "date": 20261227},
+                       {"component": "reminder", "title": "Walk", "at": ["16:00"]}):
+            with self.subTest(params=repr(params)[:60]):
+                self.assertEqual(card_components.dispatch(events, "cards.show", params), self.INVALID)
+        self.assertFalse(events.mock_calls)
+
+    def test_oversized_strings_in_every_text_field_clip_to_the_limit_or_are_refused(self):
+        events = mock.Mock(spec=["showCard", "clearCard"])
+        checked = 0
+        for name, (required, optional, example) in card_components.COMPONENTS.items():
+            base = dict(component=name, **example)
+            for key in self.text_fields(name):
+                limit = self.LIMITS.get((name, key), 40)
+                for size in (limit, limit + 1, 999, 1000):
+                    for value in ("a" * size, ("word " * size)[:size], " " * 10 + "a" * (size - 10)):
+                        with self.subTest(component=name, key=key, size=size, shape=value[:6]):
+                            events.reset_mock()
+                            self.assertEqual(self.run_card(events, dict(base, **{key: value})), self.OK)
+                            card = self.strict(events.showCard.call_args.args[0])
+                            self.assert_clean(card)
+                            if len(value.strip()) <= limit:
+                                self.assertEqual(card[key], value.strip() if len(value) > limit else value)
+                            else:
+                                self.assertTrue(card[key].endswith("…"))
+                                self.assertTrue(value.strip().startswith(card[key][:-1]))
+                            checked += 1
+                for value in ("a" * 1001, "a" * 10_000, " " * 1001, "a" * 1000 + "\n"):
+                    with self.subTest(component=name, key=key, size=len(value)):
+                        events.reset_mock()
+                        self.assertEqual(self.run_card(events, dict(base, **{key: value})), self.INVALID)
+                        events.showCard.assert_not_called()
+        self.assertGreater(checked, 100)
+        # Rows' text clips the same way, and an oversized row is refused with the whole card.
+        nested = (("today", "events", {"title": None}), ("delivery", "steps", {"when": None, "what": "Out"}),
+                  ("delivery", "steps", {"when": "Now", "what": None}))
+        for name, field, row in nested:
+            key = next(k for k, v in row.items() if v is None)
+            for value, ok in (("a" * 41, True), ("a" * 1000, True), ("a" * 1001, False)):
+                with self.subTest(component=name, key=key, size=len(value)):
+                    events.reset_mock()
+                    params = {"component": name, "title": "On the way", field: [dict(row, **{key: value})]}
+                    if name == "today":
+                        del params["title"]
+                    self.assertEqual(self.run_card(events, params), self.OK if ok else self.INVALID)
+                    if ok:
+                        card = self.strict(events.showCard.call_args.args[0])
+                        self.assertEqual(len(card[field][0][key]), 40)
+                        self.assert_clean(card)
+        # Lists keep their first rows up to the card's limit; past 24 raw rows the card is refused.
+        lists = (("today", "events", {"title": "Walk"}), ("weather", "hours", {"at": "09:00", "c": 24}),
+                 ("delivery", "steps", {"when": "Now", "what": "Out"}), ("movie", "timings", "19:30"))
+        for name, field, row in lists:
+            base = dict(component=name, **card_components.COMPONENTS[name][2])
+            for count in (0, 1, self.ROWS[field], self.ROWS[field] + 1, 24, 25):
+                with self.subTest(component=name, field=field, count=count):
+                    events.reset_mock()
+                    result = self.run_card(events, dict(base, **{field: [row] * count}))
+                    self.assertEqual(result, self.OK if count <= 24 else self.INVALID)
+                    if count <= 24:
+                        card = self.strict(events.showCard.call_args.args[0])
+                        self.assertEqual(card[field], [row] * min(count, self.ROWS[field]))
+                        self.assert_clean(card)
+        # Clock, date and number fields never clip: anything but the exact form is refused.
+        for params in ({"component": "alarm", "at": "05:00" + " " * 995}, {"component": "alarm", "at": "0" * 1000},
+                       {"component": "alarm", "at": "05:00", "date": "2026-12-27" * 100},
+                       {"component": "weather", "city": "Contai", "now_c": int("9" * 999), "summary": "Clear"}):
+            with self.subTest(params=repr(params)[:40]):
+                self.assertEqual(self.run_card(events, params), self.INVALID)
+
+    def test_cards_clear_takes_exactly_nothing(self):
+        events = mock.Mock(spec=["showCard", "clearCard"])
+        for params in (None, [], "", 0, False, {"": None}, {"component": "generic"}, {"x": 1}, {"all": True},
+                       {"text": "Stretch"}, {None: None}, [{}]):
+            with self.subTest(params=repr(params)):
+                self.assertEqual(card_components.dispatch(events, "cards.clear", params), self.INVALID)
+        self.assertFalse(events.mock_calls)
+        for _ in range(3):   # clearing an empty display is fine, every time
+            self.assertEqual(card_components.dispatch(events, "cards.clear", {}), self.OK)
+        self.assertEqual(events.clearCard.call_count, 3)
+        events.showCard.assert_not_called()
+
+    def test_rapid_show_clear_sequences_reach_kotlin_exactly_and_in_order(self):
+        import random
+        rng, seen = random.Random(1227), []
+        failing = {"on": False}
+
+        def record(kind):
+            def call(*args):
+                seen.append((kind, *args))
+                if failing["on"]:
+                    raise RuntimeError("Kotlin said: Pick up the blue umbrella")
+            return call
+        events = mock.Mock(spec=["showCard", "clearCard"])
+        events.showCard.side_effect, events.clearCard.side_effect = record("show"), record("clear")
+        phone = companion_link.PhoneStatus(events)
+        good = [dict(component=n, **e) for n, (_, _, e) in card_components.COMPONENTS.items()]
+        good += [{"text": f"Step {i}"} for i in range(30)]
+        bad = [{}, {"text": ""}, {"text": "x" * 1001}, {"component": "weather"}, {"text": "token here"}]
+        expected, start = [], time.monotonic()
+        for step in range(3000):
+            failing["on"] = rng.random() < 0.05
+            roll = rng.random()
+            if roll < 0.45:
+                params, command = rng.choice(good), "cards.show"
+            elif roll < 0.6:
+                params, command = rng.choice(bad), "cards.show"
+            elif roll < 0.9:
+                params, command = {}, "cards.clear"
+            else:
+                params, command = rng.choice([{"x": 1}, {"component": "generic"}, {"": None}]), "cards.clear"
+            result = phone.run(command, json.loads(json.dumps(params)))
+            if command == "cards.show" and params in good:
+                expected.append(("show", card_components.normalize(params)))
+            elif command == "cards.clear" and params == {}:
+                expected.append(("clear",))
+            else:
+                self.assertEqual(result, self.INVALID, (step, params))
+                continue
+            # A Kotlin failure answers "card unavailable", never its text, and the next card still goes through.
+            self.assertEqual(result, self.UNAVAILABLE if failing["on"] else self.OK, step)
+        self.assertLess(time.monotonic() - start, 10)
+        self.assertEqual([(k, *(self.strict(a) for a in rest)) for k, *rest in seen], expected)
+
+    def test_concurrent_show_clear_never_hang_and_keep_each_senders_order(self):
+        # The SDK runs up to four invokes at once on worker threads. Nothing in dispatch is shared, so each thread's
+        # own cards arrive in its order and nothing is lost or doubled (across threads the order is the SDK's).
+        seen, lock = [], threading.Lock()
+
+        def show(text):
+            time.sleep(0.0005)
+            with lock:
+                seen.append(json.loads(text))
+        events = mock.Mock(spec=["showCard", "clearCard"])
+        events.showCard.side_effect = show
+        events.clearCard.side_effect = lambda: seen.append(None)
+        phone = companion_link.PhoneStatus(events)
+        results = {}
+        words = ["one", "two", "three", "four", "five", "six", "seven", "eight"]
+
+        def sender(word):
+            answers = results.setdefault(word, [])
+            for i in range(150):
+                answers.append(phone.run("cards.show", {"title": word, "text": f"{word} {i}"}))
+                if i % 10 == 0:
+                    answers.append(phone.run("cards.clear", {}))
+                    answers.append(phone.run("cards.show", {"title": word, "text": "x" * 1001}))
+        threads = [threading.Thread(target=sender, args=(w,)) for w in words]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(20)
+            self.assertFalse(thread.is_alive())
+        for word in words:
+            self.assertEqual(results[word].count(self.OK), 150 + 15)
+            self.assertEqual(results[word].count(self.INVALID), 15)
+            mine = [card["text"] for card in seen if card is not None and card["title"] == word]
+            self.assertEqual(mine, [f"{word} {i}" for i in range(150)])
+        self.assertEqual(seen.count(None), 15 * len(words))
+
+    def test_a_burst_through_the_sdk_answers_every_invoke_once_and_logs_no_card_text(self):
+        import logging
+        events, sent = mock.Mock(spec=["showCard", "clearCard"]), []
+        private = ["Pick up the blue umbrella", "Dinner with Asha", "Gate B", "Daybreak by June"]
+        invokes = []
+        for i in range(120):
+            text = private[i % len(private)]
+            command, params = [("cards.show", {"title": text, "text": text}), ("cards.clear", {}),
+                               ("cards.show", {"text": text + " token"}), ("cards.show", {"text": (text + " ") * 30}),
+                               ("cards.clear", {"title": text})][i % 5]
+            invokes.append({"method": "link.invoke", "id": f"i{i}", "command": command, "params": params})
+        stream = io.StringIO()
+        handler = logging.StreamHandler(stream)
+        root = logging.getLogger()
+        saved = root.handlers[:], root.level
+        root.handlers[:] = [handler]
+        root.setLevel(logging.DEBUG)
+        quiet = {name: logging.getLogger(name).level for name in ("musegadget", "websockets")}
+        for name in quiet:
+            logging.getLogger(name).setLevel(logging.NOTSET)
+
+        async def run():
+            session = ProtocolFuzzTest.link_session(self, events, sent)
+            for message in invokes:
+                self.assertIsNone(session._handle(message))
+            for _ in range(200):
+                if not session._tasks:
+                    break
+                await asyncio.gather(*session._tasks, return_exceptions=True)
+        try:
+            with contextlib.redirect_stderr(io.StringIO()) as err:
+                asyncio.run(asyncio.wait_for(run(), 10))
+        finally:
+            root.handlers[:], level = saved
+            root.setLevel(level)
+            for name, was in quiet.items():
+                logging.getLogger(name).setLevel(was)
+        answers = {m["id"]: m for m in sent}
+        self.assertEqual(len(sent), len(invokes))
+        self.assertEqual(set(answers), {m["id"] for m in invokes})
+        for i, message in enumerate(invokes):
+            self.assertEqual(answers[message["id"]]["ok"], i % 5 in (0, 1, 3), i)
+        self.assertEqual(events.showCard.call_count, 48)
+        self.assertEqual(events.clearCard.call_count, 24)
+        logged = stream.getvalue() + err.getvalue()
+        self.assertIn("cards.show", logged)   # the log was really captured
+        for text in private + ["token", "umbrella"]:
+            self.assertNotIn(text, logged)
+
 if __name__ == "__main__":
     unittest.main()
