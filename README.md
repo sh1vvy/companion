@@ -203,6 +203,9 @@ Debug and release APK packaging fails if the runner is missing or empty.
 Independent project, not made or endorsed by Meta or Google. The typeface is Google Sans Flex, under the
 [SIL Open Font License](app/src/main/assets/licenses/google_sans_flex_OFL.txt), shipped as static instances
 cut by `tools/font-instances.sh`; see also its [trademark note](app/src/main/assets/licenses/google_sans_flex_TRADEMARKS.md).
+The clock gallery uses Inter Tight and Space Grotesk, both under the SIL Open Font License
+([Inter Tight](app/src/main/assets/licenses/inter_tight_OFL.txt), [Space Grotesk](app/src/main/assets/licenses/space_grotesk_OFL.txt)),
+shipped as static instances cut by `tools/clock-font-instances.sh`.
 
 `vendor/muse-gadget-sdk` is Meta's [Muse Gadget SDK](https://github.com/facebookincubator/muse-gadget-sdk),
 unmodified, under Apache 2.0. The Bluetooth pairing and the voice call follow the approach of

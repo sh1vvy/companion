@@ -51,16 +51,18 @@ class ThemeTest {
             .forEach { assertSame(GoogleSansFlexDisplay, it.fontFamily) }
     }
 
-    /**
-     * Variable axes are baked in, so a phone that ignores variation settings still draws the right letters: nine
-     * Google Sans Flex cuts, plus the words' four Inter Tight and two Space Grotesk.
-     */
+    /** Variable axes are baked in, so a phone that ignores variation settings still draws the right letters. */
     @Test fun fontsAreStaticInstances() {
         val fonts = File("src/main/res/font").listFiles()!!.sortedBy { it.name }
-        assertEquals(15, fonts.size)
+        // Nine Google Sans Flex for Hearth; seven Inter Tight and two Space Grotesk for clocks and words.
         assertEquals(9, fonts.count { it.name.startsWith("google_sans_flex_") })
-        assertEquals(4, fonts.count { it.name.startsWith("inter_tight_") })
+        assertEquals(7, fonts.count { it.name.startsWith("inter_tight_") })
         assertEquals(2, fonts.count { it.name.startsWith("space_grotesk_") })
+        assertEquals(18, fonts.size)
+        // Each family ships its licence.
+        listOf("google_sans_flex", "inter_tight", "space_grotesk").forEach {
+            assertTrue(it, File("src/main/assets/licenses/_OFL.txt").isFile)
+        }
         fonts.forEach { file ->
             assertTrue(file.name, file.name.endsWith(".ttf"))
             val tables = tableTags(file.readBytes())

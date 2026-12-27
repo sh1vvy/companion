@@ -1,5 +1,7 @@
 package com.sh1vvy.companion.cards
 
+import com.sh1vvy.companion.clocks.ClockFace
+
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalTime
@@ -162,6 +164,8 @@ data class CardPrefs(
     val shiftClock: Boolean = true,
     val microDim: Boolean = true,
     val idleDim: Boolean = true,
+    /** A face from the clock gallery for a quiet sideways standby, or null for the Hearth clock (the default). */
+    val clockFace: ClockFace? = null,
 ) {
     companion object {
         val Bedtimes = (40..47).map { LocalTime.of(it / 2, it % 2 * 30) }
