@@ -177,7 +177,7 @@ private fun Context.localCardData(): Flow<CardData> = combine(ticks(60_000), cha
 
 // The cache keeps a good forecast for 15 minutes but retries a failed one after a minute.
 private fun forecastData(city: City): Flow<Weather?> =
-    ticks(60_000).map { weather(city) }.onStart { emit(null) }
+    weatherCache.forecasts(city)
 
 internal fun combinePhoneCardData(
     local: Flow<CardData>,
