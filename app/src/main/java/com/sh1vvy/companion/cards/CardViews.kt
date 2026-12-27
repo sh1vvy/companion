@@ -241,7 +241,17 @@ private fun ReminderBody(card: ReminderCard, now: ZonedDateTime, h24: Boolean, t
         if (card.done) stringResource(R.string.reminder_done) else stringResource(R.string.day_at, day, spokenTime(card.at.toLocalTime(), h24)),
         Modifier.rise(reveal, 2), style = type.small,
     )
-    if (card.id == MUSE_SLOT) return
+    if (card.id == MUSE_SLOT) {
+        // Muse's card can be kept as a reminder of the phone's own, once, while it's still to come.
+        // As tall as the pill it replaces, so nothing moves under the finger.
+        if (card.kept) Box(Modifier.padding(top = unit * 7).heightIn(min = 48.dp).padding(vertical = unit * 3.5f).rise(reveal, 3), contentAlignment = Alignment.CenterStart) {
+            BasicText(stringResource(R.string.reminder_kept), style = type.body.copy(color = Gold), maxLines = 1)
+        }
+        else if (card.at.isAfter(now)) Row(Modifier.padding(top = unit * 7).rise(reveal, 3)) {
+            Pill(stringResource(R.string.reminder_keep), type, unit) { onAction(CardAction.Keep) }
+        }
+        return
+    }
     Row(Modifier.fillMaxWidth().padding(top = unit * 7).rise(reveal, 3), horizontalArrangement = Arrangement.SpaceBetween) {
         Pill(stringResource(if (card.done) R.string.undo else R.string.done), type, unit) { onAction(CardAction.Done) }
         if (!card.done && !card.snoozed) Pill(stringResource(R.string.reminder_later, SNOOZE_MIN), type, unit) { onAction(CardAction.Later(SNOOZE_MIN)) }

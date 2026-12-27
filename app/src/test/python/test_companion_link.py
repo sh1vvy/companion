@@ -149,9 +149,36 @@ class LinkTest(unittest.TestCase):
             self.assertEqual(phone.run("cards.show", bad), {"ok": False, "error": "invalid card parameters"})
         self.assertFalse(events.mock_calls)
 
+    def test_reminders_are_write_only_and_checked(self):
+        events = mock.Mock(spec=["addReminder"])
+        events.addReminder.return_value = True
+        phone = companion_link.PhoneStatus(events)
+        self.assertIn("`reminders.add`", companion_link.GUIDE)
+        for good in ({"title": "Water the plants", "at": "16:00"}, {"title": "Stretch", "in_min": 20},
+                     {"title": "Call home", "at": "09:30", "date": "2026-12-28"}):
+            self.assertEqual(phone.run("reminders.add", good), {"ok": True, "payload": {"saved": True}})
+            self.assertEqual(json.loads(events.addReminder.call_args.args[0]), good)
+        events.reset_mock()
+        for bad in (None, [], {}, {"title": "Walk"}, {"at": "09:00"},
+                    {"title": "Walk", "at": "09:00", "in_min": 5}, {"title": "Walk", "in_min": 5, "date": "2026-12-28"},
+                    {"title": "Walk", "in_min": 0}, {"title": "Walk", "in_min": 6 * 24 * 60 + 1},
+                    {"title": "Walk", "in_min": True}, {"title": "Walk", "at": "9:00"},
+                    {"title": "a" * 81, "at": "09:00"}, {"title": "Walk", "at": "09:00", "repeat": "daily"},
+                    {"title": "Code 123456", "at": "09:00"}, {"title": "a\nb", "at": "09:00"}):
+            self.assertEqual(phone.run("reminders.add", bad), {"ok": False, "error": "invalid reminder parameters"})
+        self.assertFalse(events.mock_calls)
+        # Kotlin's refusal (past, full) or failure says nothing about why, or about what's already kept.
+        events.addReminder.return_value = False
+        self.assertEqual(phone.run("reminders.add", {"title": "Walk", "at": "09:00"}),
+                         {"ok": False, "error": "reminder not saved"})
+        events.addReminder.side_effect = ValueError("private")
+        self.assertEqual(phone.run("reminders.add", {"title": "Walk", "at": "09:00"}),
+                         {"ok": False, "error": "reminder not saved"})
+
     def test_standby_command_allowlist(self):
         phone = companion_link.PhoneStatus(Events())
-        self.assertEqual(set(phone.specs(node_id="x")), {"device.health", "call.ring", "cards.show", "cards.clear"})
+        self.assertEqual(set(phone.specs(node_id="x")),
+                         {"device.health", "call.ring", "cards.show", "cards.clear", "reminders.add"})
         self.assertEqual(phone.run("device.health", {})["payload"]["battery_percent"], 46)
         for command in ("system.run", "file.read", "file.write"):
             self.assertFalse(phone.run(command, {"command": "id"})["ok"])
@@ -184,6 +211,7 @@ class FakeAudio:
 class CallEvents:
     def __init__(self): self.seen, self.ready = [], threading.Event()
     def showCard(self, data): self.seen.append(json.loads(data)["component"])
+    def addReminder(self, data): self.seen.append("reminder:" + json.loads(data)["title"]); return True
     def clearCard(self): self.seen.append("clear")
     def onReady(self): self.seen.append("ready"); self.ready.set()
     def onThinking(self, now): self.seen.append("thinking" if now else "done")
@@ -382,10 +410,12 @@ class TalkTest(unittest.TestCase):
             self.assertFalse(run("device.health", {})["ok"])
             self.assertFalse(run("cards.show", {"component": "alarm"})["ok"])
             self.assertTrue(run("cards.clear", {})["ok"])
+            self.assertTrue(run("reminders.add", {"title": "Walk", "in_min": 20})["ok"])
             companion_link.hang_up(7)
 
         end, seen, _ = self.talk(muse, during=during)
-        self.assertEqual((end, seen), ("ended", ["ready", "alarm", "clear"]))
+        self.assertEqual((end, seen), ("ended", ["ready", "alarm", "clear", "reminder:Walk"]))
+        self.assertIn("reminders.add", muse.options["device"].commands)
 
     def test_hanging_up_tells_muse(self):
         muse = FakeMuse(stays=True)

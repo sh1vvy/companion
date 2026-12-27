@@ -14,6 +14,7 @@ import types
 from functools import partial
 
 import card_components
+import phone_reminders
 
 log = logging.getLogger("companion")
 
@@ -36,7 +37,7 @@ time and one line of text. Its owner sleeps from 10:30pm to 5am, when it stays d
 To call the owner on Companion, invoke `call.ring` once with {}. It returns ringing or busy.
 Ringing lasts up to 30 seconds. Only if the owner answers will the phone start a voice call.
 Use `cards.show` proactively whenever a glance would help, including while speaking or listening.
-Send only known public facts. These are display-only snapshots. They never schedule or control anything.
+Send only known public facts. Cards are display-only snapshots. They never schedule or control anything.
 """ + card_components.EXAMPLES + """
 Omit component for a generic message. Use printable single lines up to 40 characters (text 160, detail 80).
 Use local HH:MM and optional YYYY-MM-DD date (today by default, next occurrence for an alarm).
@@ -45,8 +46,17 @@ integers (-100 to 70 C, length 1 to 86400 seconds). Position cannot exceed lengt
 Never include secrets, codes, private details or transcripts. Anyone nearby can see the screen.
 A new card replaces the previous one and expires after 30 seconds or when a call ends. Acceptance doesn't guarantee visibility.
 Use `cards.clear` with {} to dismiss it. No card, calendar, alarm, reminder or playback data is returned.
-There is no shell or file access.
+""" + phone_reminders.GUIDE + """There is no shell or file access.
 """
+
+# What Muse may use both in standby and in a call. Ringing and health are standby only.
+COMMANDS = {**card_components.SPECS, **phone_reminders.SPECS}
+
+
+def _run(events, command, params, timeout_ms=None):
+    if command in phone_reminders.SPECS:
+        return phone_reminders.dispatch(events, command, params, timeout_ms)
+    return card_components.dispatch(events, command, params, timeout_ms)
 
 
 def _configure(files_dir):
@@ -140,7 +150,7 @@ class PhoneStatus:
     """What Muse may ask of this phone. The SDK's own executor also offers a shell and file access; this
     deliberately doesn't."""
 
-    SPECS = {**card_components.SPECS, "device.health": {
+    SPECS = {**COMMANDS, "device.health": {
         "description": "The companion phone's battery level and whether it is charging.",
         "required": {}, "optional": {},
     }, "call.ring": {
@@ -155,8 +165,8 @@ class PhoneStatus:
         return self.SPECS
 
     def run(self, command, params, timeout_ms=None):
-        if command in card_components.SPECS:
-            return card_components.dispatch(self._events, command, params, timeout_ms)
+        if command in COMMANDS:
+            return _run(self._events, command, params, timeout_ms)
         if command == "call.ring":
             if params != {}:
                 return {"ok": False, "error": "call.ring takes no parameters"}
@@ -354,8 +364,8 @@ async def _talk(audio, events, wake=False):
     session = LinkSession(
         noise_host=server_hosts.noise_host(pairing.get("noise_host")),
         vm_id=muse_api.vm_session_id(vm), vm_auth_token=vm["vm_auth_token"], app_id="hatch-web",
-        register_device=False, device=DeviceDescription(node_id, "Companion voice", __version__, card_components.SPECS),
-        run_command=partial(card_components.dispatch, events),
+        register_device=False, device=DeviceDescription(node_id, "Companion voice", __version__, COMMANDS),
+        run_command=partial(_run, events),
         # Unpairing, or pairing with someone else, ends the call.
         owner_guard=lambda: config.pairing_is(owner),
     )

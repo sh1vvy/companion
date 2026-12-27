@@ -14,6 +14,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.sh1vvy.companion.R
+import java.time.Duration
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.roundToInt
@@ -24,6 +26,9 @@ import kotlin.math.roundToInt
  *
  * Reminders ticked off stay on their card, ticked, for the rest of the day, so a tap can be undone; a snoozed
  * reminder keeps its card.
+ *
+ * Some moments are worth coming forward for, once each, in [comingDue]: a reminder as it comes due (a snoozed
+ * one again when it's due again), and the day's card shortly before something on the calendar starts.
  */
 class CardFeed(
     private val save: (Reminder) -> Unit,
@@ -35,6 +40,7 @@ class CardFeed(
     private val moved = mutableMapOf<Reminder, String>()
     private var shown = mapOf<String, Reminder>()
     private var day: LocalDate? = null
+    private val announced = mutableSetOf<Any>()
 
     @Synchronized fun cards(data: CardData, zone: ZoneId): List<Card> {
         if (day != data.today) {
@@ -55,6 +61,19 @@ class CardFeed(
         }
         shown = ids
         return cards
+    }
+
+    /**
+     * The card to bring forward now, if any, after [cards] has read the same [data]. A reminder only within
+     * [DUE_WINDOW] of coming due, so opening the app doesn't replay the morning's.
+     */
+    @Synchronized fun comingDue(data: CardData, now: Instant): String? {
+        val events = data.events.orEmpty().filter { !it.allDay && it.title.isNotBlank() }
+        announced.retainAll((data.reminders + events).toSet())
+        val due = data.reminders.filter { it.due <= now && it.due > now - DUE_WINDOW && announced.add(it) }
+        val soon = events.filter { it.start > now && it.start <= now + EVENT_AHEAD && announced.add(it) }
+        val reminder = due.firstNotNullOfOrNull { item -> shown.entries.firstOrNull { it.value == item }?.key }
+        return reminder ?: TODAY_CARD.takeIf { soon.isNotEmpty() && data.events != null }
     }
 
     /** Makes a card's action real. [card] is as it was before the tap. */
@@ -80,6 +99,8 @@ class CardFeed(
 const val PHONE_CARD = "phone-"
 const val WEATHER_CARD = "phone-weather"
 const val TODAY_CARD = "phone-today"
+internal val DUE_WINDOW: Duration = Duration.ofMinutes(5)
+internal val EVENT_AHEAD: Duration = Duration.ofMinutes(10)
 internal fun reminderId(item: Reminder) = "phone-reminder:${item.due.toEpochMilli()}|${item.text}"
 
 internal fun weatherCard(weather: Weather, words: (Int) -> String) =
@@ -136,9 +157,12 @@ fun KeepCardsFresh(shelf: Shelf = Shelf.Main, city: City = HOME) {
         CardFeed(save = { context.saveReminder(it) }, remove = { context.removeReminder(it) }, words = context::getString)
     }
     LaunchedEffect(shelf, feed, city) {
-        shelf.onAction = { card, action -> feed.acted(card, action) }
+        shelf.onAction = { card, action -> if (!context.keep(card, action)) feed.acted(card, action) }
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            context.cardData(city).collect { data -> shelf.stock(feed.cards(data, ZoneId.systemDefault())) }
+            context.cardData(city).collect { data ->
+                shelf.stock(feed.cards(data, ZoneId.systemDefault()))
+                feed.comingDue(data, Instant.now())?.let(shelf::bringForward)
+            }
         }
     }
 }

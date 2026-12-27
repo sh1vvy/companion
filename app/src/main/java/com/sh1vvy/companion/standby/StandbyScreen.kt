@@ -55,6 +55,7 @@ import com.sh1vvy.companion.R
 import com.sh1vvy.companion.cards.ALARM_CARD_WITHIN
 import com.sh1vvy.companion.cards.CardDeckView
 import com.sh1vvy.companion.cards.Cards
+import com.sh1vvy.companion.cards.withPush
 import com.sh1vvy.companion.cards.CardKind
 import com.sh1vvy.companion.cards.CardStage
 import com.sh1vvy.companion.cards.Customize
@@ -124,7 +125,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
     val shelved by shelf.cards.collectAsStateWithLifecycle()
     val push by Cards.pushed.collectAsStateWithLifecycle()
     val places = remember(shelved, moment, prefs, push) {
-        deckOf(withPhoneAlarm(shelved, moment.nextAlarm, moment.now) + listOfNotNull(push?.card), prefs)
+        deckOf(withPush(withPhoneAlarm(shelved, moment.nextAlarm, moment.now), push?.card), prefs)
     }
     val deck = rememberDeck(shelf, places, prefs, engaged, push, ring != null)
     val h24 = prefs.clock24 ?: DateFormat.is24HourFormat(context)

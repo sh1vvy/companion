@@ -44,6 +44,11 @@ class Shelf {
         kept + cards.filter { it.id !in ids }
     }
 
+    /** Brings a card already here forward, as if it had just arrived: a reminder coming due, say. */
+    fun bringForward(id: String) {
+        if (_cards.value.any { it.id == id }) synchronized(this) { _arrival.value = Arrival(id, ++count) }
+    }
+
     fun remove(id: String) = _cards.update { list -> list.filterNot { it.id == id } }
 
     fun clear() = _cards.update { emptyList() }
@@ -66,6 +71,7 @@ class Shelf {
 /** What a card looks like straight after [action], before anyone confirms it. */
 fun applied(card: Card, action: CardAction, nowMs: Long): Card = when {
     card is ReminderCard && action == CardAction.Done -> card.copy(done = !card.done)
+    card is ReminderCard && action == CardAction.Keep -> card.copy(kept = true)
     card is ReminderCard && action is CardAction.Later && !card.done ->
         card.copy(at = card.at.plusMinutes(action.minutes.toLong()), snoozed = true)
     card is AlarmCard && action == CardAction.Skip && card.canSkip -> card.copy(skipped = !card.skipped)

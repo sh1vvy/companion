@@ -3,6 +3,7 @@ package com.sh1vvy.companion.muse
 import android.Manifest
 import com.sh1vvy.companion.cards.Cards
 import com.sh1vvy.companion.cards.museCard
+import com.sh1vvy.companion.cards.museReminder
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioRecord
@@ -413,6 +414,11 @@ class Muse private constructor(private val context: Context) {
             check(talking === this)
             Cards.clear()
         }
+        // Asked for aloud, in the call; it shows straight away as Muse's card.
+        fun addReminder(json: String): Boolean {
+            check(synchronized(callGuard) { talking === this })
+            return context.museReminder(json)   // a disk write, so outside the lock
+        }
 
         fun onReady() = change { copy(ready = true) }
         fun onThinking(now: Boolean) = change { copy(thinking = now) }
@@ -446,6 +452,7 @@ class Muse private constructor(private val context: Context) {
 
         fun showCard(json: String) = Cards.show(museCard(json))
         fun clearCard() = Cards.clear()
+        fun addReminder(json: String): Boolean = context.museReminder(json)
 
         fun health(): String {
             val now = context.readMoment()
