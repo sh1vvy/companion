@@ -1,7 +1,8 @@
 package com.sh1vvy.companion.cards
 
+import com.sh1vvy.companion.ActionButton
+import com.sh1vvy.companion.ButtonTone
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,7 +17,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -90,8 +90,8 @@ fun JournalWrite(
                     BasicText(stringResource(R.string.card_journal), style = Kicker)
                     BasicText(cardDate(day, locale), Modifier.padding(top = 2.dp), style = Title)
                 }
-                Button(stringResource(R.string.cancel), filled = false, onClick = onCancel)
-                Button(stringResource(R.string.journal_save), filled = ready, enabled = ready) { if (ready) onSave() }
+                ActionButton(stringResource(R.string.cancel), ButtonTone.Outlined, onClick = onCancel)
+                ActionButton(stringResource(R.string.journal_save), ButtonTone.Filled, enabled = ready) { if (ready) onSave() }
             }
             Spacer(Modifier.height(26.dp))
             Field(
@@ -136,17 +136,6 @@ private fun Field(
     )
 }
 
-@Composable
-private fun Button(text: String, filled: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
-    Box(
-        Modifier.heightIn(min = 48.dp)
-            .background(if (filled) Chosen else Color.Black, RoundedCornerShape(50))
-            .border(1.dp, if (filled) Chosen else Border, RoundedCornerShape(50))
-            .pressable(null, enabled, onClick).padding(horizontal = 20.dp, vertical = 11.dp),
-        contentAlignment = Alignment.Center,
-    ) { BasicText(text, style = Small.copy(fontSize = 15.sp, color = if (filled) ChosenInk else Light)) }
-}
-
 private val Kicker = TextStyle(color = Gold, fontFamily = InstrumentSans, fontSize = 15.sp, lineHeight = 20.sp)
 private val Title = TextStyle(color = Light, fontFamily = InstrumentSans, fontSize = 24.sp, lineHeight = 30.sp, letterSpacing = (-0.03).em)
 private val Line = TextStyle(color = Light, fontFamily = InstrumentSans, fontSize = 22.sp, lineHeight = 30.sp)
@@ -154,7 +143,4 @@ private val Note = TextStyle(color = Light, fontFamily = InstrumentSans, fontSiz
 private val Small = TextStyle(color = Low, fontFamily = InstrumentSans, fontSize = 14.sp, lineHeight = 20.sp)
 private val Hint = Color(0xFF6E6254)
 private val Rule = Color(0xFF332A22)
-private val Border = Color(0xFF413930)
 private val Cursor = Color(0xFFFFB35C)
-private val Chosen = Color(0xFFEDBF88)
-private val ChosenInk = Color(0xFF1A120A)

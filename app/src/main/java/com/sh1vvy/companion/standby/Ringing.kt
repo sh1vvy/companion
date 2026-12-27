@@ -14,7 +14,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -167,13 +172,13 @@ private fun Title(name: String, size: androidx.compose.ui.unit.TextUnit) {
 @Composable
 private fun Buttons(since: () -> Double, glow: Float, gap: Dp, onAnswer: () -> Unit, onDecline: () -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.Top) {
-        RoundButton(stringResource(R.string.decline), onDecline) {
+        RoundButton(stringResource(R.string.decline), onDecline) { shape ->
             Box(
-                Modifier.size(BUTTON).border(1.5.dp, DeclineInk.copy(alpha = 0.9f), CircleShape),
+                Modifier.size(BUTTON).border(1.5.dp, DeclineInk.copy(alpha = 0.9f), shape),
                 contentAlignment = Alignment.Center,
             ) { GlyphIcon(Glyph.Phone, 32.dp, DeclineInk, Modifier.graphicsLayer { rotationZ = 135f }) }
         }
-        RoundButton(stringResource(R.string.answer), onAnswer) {
+        RoundButton(stringResource(R.string.answer), onAnswer) { shape ->
             Box(
                 Modifier.size(BUTTON)
                     // Swells a little with each chime, and a soft light spills round it.
@@ -190,7 +195,7 @@ private fun Buttons(since: () -> Double, glow: Float, gap: Dp, onAnswer: () -> U
                         )
                     }
                     .graphicsLayer { val s = 1f + 0.06f * answerSwell(since()); scaleX = s; scaleY = s }
-                    .background(AnswerFill.copy(alpha = lerp(0.7f, 1f, glow)), CircleShape),
+                    .background(AnswerFill.copy(alpha = lerp(0.7f, 1f, glow)), shape),
                 contentAlignment = Alignment.Center,
             ) { GlyphIcon(Glyph.Phone, 32.dp, AnswerInk) }
         }
@@ -198,14 +203,17 @@ private fun Buttons(since: () -> Double, glow: Float, gap: Dp, onAnswer: () -> U
 }
 
 @Composable
-private fun RoundButton(label: String, onClick: () -> Unit, circle: @Composable () -> Unit) {
+private fun RoundButton(label: String, onClick: () -> Unit, circle: @Composable (RoundedCornerShape) -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val corner by animateFloatAsState(if (pressed) 22f else 38f, spring(0.75f, 750f), label = "ring button")
     Column(
-        Modifier.pressable(label, onClick = onClick),
+        Modifier.pressable(label, source = source, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        circle()
+        circle(RoundedCornerShape(corner.toInt()))
         Spacer(Modifier.height(14.dp))
-        BasicText(label, style = TextStyle(color = RingLine, fontFamily = InstrumentSans, fontSize = 17.sp, lineHeight = 22.sp))
+        BasicText(label, style = TextStyle(color = RingLine, fontFamily = InstrumentSans, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, lineHeight = 22.sp))
     }
 }
 

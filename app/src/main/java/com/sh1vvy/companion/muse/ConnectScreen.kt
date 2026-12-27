@@ -1,5 +1,7 @@
 package com.sh1vvy.companion.muse
 
+import com.sh1vvy.companion.ActionButton
+import com.sh1vvy.companion.ButtonTone
 import android.Manifest
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
@@ -15,18 +17,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.displayCutoutPadding
@@ -39,7 +37,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -50,14 +47,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -188,7 +183,10 @@ fun ConnectLayout(
                             stringResource(if (wrong) R.string.key_wrong_title else R.string.key_title),
                             stringResource(if (wrong) R.string.key_wrong_body else R.string.key_body),
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                             Pill(R.string.key_open, quiet = true, onOpenKeys)
                             Pill(R.string.key_paste, onClick = onPaste)
                         }
@@ -221,7 +219,10 @@ fun ConnectLayout(
                             Pairing.Why.Other -> stringResource(R.string.failed_other)
                         }
                         Words(stringResource(R.string.failed_title), why)
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                             if (at.why == Pairing.Why.Offline) Pill(R.string.app_info, quiet = true, onAppInfo)
                             Pill(R.string.again, onClick = onPair)
                         }
@@ -273,24 +274,10 @@ private fun Words(title: String, body: String) {
 
 @Composable
 private fun Pill(@StringRes label: Int, quiet: Boolean = false, onClick: () -> Unit) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale = animateFloatAsState(if (pressed) 0.96f else 1f, spring(0.72f, 700f), label = "pill")
-    Box(
-        Modifier
-            .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
-            .heightIn(min = 52.dp)
-            .clip(CircleShape)
-            .then(if (quiet) Modifier.border(1.dp, Palette.Line.copy(alpha = 0.4f), CircleShape) else Modifier.background(Palette.Glow))
-            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 26.dp, vertical = 14.dp),
-        Alignment.Center,
-    ) {
-        BasicText(
-            stringResource(label),
-            style = TextStyle(if (quiet) Palette.Time else Color.Black, 17.sp, fontFamily = InstrumentSans),
-        )
-    }
+    ActionButton(
+        stringResource(label), if (quiet) ButtonTone.Outlined else ButtonTone.Filled,
+        Modifier.heightIn(min = 52.dp), inset = 24.dp, onClick = onClick,
+    )
 }
 
 private fun Context.clipboardText(): String =

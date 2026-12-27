@@ -1,12 +1,13 @@
 package com.sh1vvy.companion.standby
 
+import com.sh1vvy.companion.actionSurface
+import com.sh1vvy.companion.SwitchIndicator
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import com.sh1vvy.companion.cards.pressable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -238,9 +239,7 @@ private fun CallRow(call: CallStrip, lineInk: () -> Float, wide: Boolean) {
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Canvas(Modifier.size(8.dp)) {
-                    if (on) drawCircle(ink) else drawCircle(ink, radius = 3.dp.toPx(), style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
-                }
+                SwitchIndicator(on, ink)
                 Spacer(Modifier.width(6.dp))
                 BasicText(
                     stringResource(when (camera.state) {
@@ -264,8 +263,8 @@ private fun CallRow(call: CallStrip, lineInk: () -> Float, wide: Boolean) {
         }
         val end = stringResource(R.string.hang_up)
         Row(
-            Modifier.heightIn(min = 48.dp).border(1.dp, EndInk.copy(alpha = 0.7f), RoundedCornerShape(50))
-                .pressable(end, onClick = call.onEnd).padding(start = 16.dp, end = 20.dp),
+            Modifier.heightIn(min = 48.dp)
+                .actionSurface(end, fill = EndInk.copy(alpha = 0.18f), onClick = call.onEnd).padding(start = 16.dp, end = 20.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             GlyphIcon(Glyph.Phone, 20.dp, EndInk, Modifier.graphicsLayer { rotationZ = 135f })
@@ -383,23 +382,24 @@ private fun WakeSwitch(wakeWord: Wake, onWakeWord: (Boolean) -> Unit, ink: () ->
         else -> R.string.wake_label
     })
     val on = wakeWord == Wake.Listening || wakeWord == Wake.Starting
-    Box(
+    Row(
         Modifier.graphicsLayer { alpha = ink() }
             // A full finger's height, though the words are small; no grey flash on the black.
             .widthIn(max = width * 0.48f).heightIn(min = 48.dp)
             .semantics { contentDescription = label }
             .toggleable(on, remember { MutableInteractionSource() }, null, role = Role.Switch, onValueChange = onWakeWord)
             .padding(start = 12.dp),
-        contentAlignment = Alignment.Center,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
+        SwitchIndicator(on, if (on) HearthInk else HearthLine)
+        Spacer(Modifier.width(6.dp))
         BasicText(
-            stringResource(when (wakeWord) {
-                Wake.Off -> R.string.wake_off
-                Wake.Starting -> R.string.wake_starting
-                Wake.Listening -> R.string.wake_listening
-                Wake.Unavailable -> R.string.wake_unavailable
-            }),
-            Modifier.clearAndSetSemantics {}, // The switch supplies the label and checked state.
+            when (wakeWord) {
+                Wake.Off -> stringResource(R.string.wake_off)
+                Wake.Listening -> stringResource(R.string.wake_listening)
+                else -> label
+            },
+            Modifier.clearAndSetSemantics {},
             style = TextStyle(color = if (on) HearthInk else HearthLine, fontFamily = InstrumentSans,
                 fontSize = 14.sp, lineHeight = 24.sp),
             autoSize = fitLine(12, 14), maxLines = 1, overflow = TextOverflow.Ellipsis,
