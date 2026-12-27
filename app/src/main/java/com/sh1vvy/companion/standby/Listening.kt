@@ -45,10 +45,7 @@ class Listening(seed: Long = 7) {
     var replying = false
         set(value) {
             field = value
-            if (value) {
-                waiting.clear()
-                latest = -1
-            }
+            if (value) forgetTail()
         }
     /** The microphone's loudness, 0 to 1. */
     var voice = 0f
@@ -58,6 +55,18 @@ class Listening(seed: Long = 7) {
     var night = 0f
     /** False with Remove animations on: a still hill at the current level, and no flight. */
     var moving = true
+        set(value) {
+            field = value
+            // Skipped words can still receive corrections after motion resumes.
+            if (!value) forgetTail()
+        }
+
+    private fun forgetTail() {
+        waiting.clear()
+        latest = -1
+    }
+
+    private fun drawableWord(word: String) = word.lowercase().filter { it in GLYPH_CHARS }.take(LETTERS)
 
     internal val clock = mutableLongStateOf(-1L)
     private var drawnAt = -1L
@@ -139,7 +148,7 @@ class Listening(seed: Long = 7) {
     fun hear(word: String) {
         // Only while frames are still coming: a word left waiting with the field stopped would be stale later.
         if (replying || !moving || !(on || (busy && time - offAt < LATE_S))) return
-        val drawable = word.lowercase().filter { it in GLYPH_CHARS }.take(LETTERS)
+        val drawable = drawableWord(word)
         if (drawable.isEmpty()) return
         // Far behind, the oldest is the least use: keep up with what's being said now.
         if (waiting.size >= WAITING) waiting.removeFirst()
@@ -149,7 +158,8 @@ class Listening(seed: Long = 7) {
     // A partial may extend its last word. Never restart a flight or replay a landed word.
     private var latest = -1
     internal fun revise(word: String) {
-        val text = word.take(LETTERS)
+        val text = drawableWord(word)
+        if (text.isEmpty()) return
         if (waiting.isNotEmpty()) {
             waiting[waiting.lastIndex] = text
             return
