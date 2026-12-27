@@ -817,7 +817,7 @@ internal fun rememberDrift(now: ZonedDateTime, seconds: DoubleState, moving: Boo
     return { if (glide.from == glide.to) glide.to else glide.at(seconds.doubleValue) }
 }
 
-private data class Glide(val from: Offset, val to: Offset, val since: Double) {
+internal data class Glide(val from: Offset, val to: Offset, val since: Double) {
     fun at(seconds: Double): Offset =
         lerp(from, to, FastOutSlowInEasing.transform(((seconds - since) / DRIFT_S).coerceIn(0.0, 1.0).toFloat()))
 }
@@ -855,13 +855,8 @@ private fun rememberDisplayCare(touches: Int, idleDim: Boolean, microDim: Boolea
             while (true) {
                 val idle = SystemClock.elapsedRealtime() - since
                 target = displayInk(idle, idleDim, microDim)
-                val phase = idle % DIM_PERIOD_MS
-                when {
-                    microDim && idle >= DIM_PERIOD_MS && phase < DIP_MS -> delay(DIP_MS - phase)
-                    microDim -> delay(DIM_PERIOD_MS - phase)
-                    idleDim && idle < DEEP_IDLE_MS -> delay(DEEP_IDLE_MS - idle)
-                    else -> break
-                }
+                val wait = nextDisplayCareDelayMs(idle, idleDim, microDim) ?: break
+                delay(wait)
             }
         }
     }
@@ -910,14 +905,14 @@ internal suspend fun Animatable<Float, AnimationVector1D>.matchBrightness(
 }
 
 @Composable
-private fun clockText(at: ZonedDateTime, h24: Boolean): String {
+internal fun clockText(at: ZonedDateTime, h24: Boolean): String {
     val locale = currentLocale()
     val formatter = remember(h24, locale) { DateTimeFormatter.ofPattern(if (h24) "HH:mm" else "h:mm", locale) }
     return at.format(formatter)
 }
 
 @Composable
-private fun lineText(glance: Glance, now: ZonedDateTime, h24: Boolean): String = when (glance) {
+internal fun lineText(glance: Glance, now: ZonedDateTime, h24: Boolean): String = when (glance) {
     is Glance.LowBattery -> stringResource(R.string.battery_low, glance.percent)
     is Glance.Alarm -> {
         val locale = currentLocale()
@@ -968,7 +963,7 @@ internal const val CARD_NIGHT_INK = 0.6f
 
 /** Slightly under 1/12 s, to land on that frame instead of the one after it. */
 private const val SLOW_FRAME_MS = 73L
-private const val DRIFT_S = 6.0
+internal const val DRIFT_S = 6.0
 
 private const val EVENING_FILE = "journal_prompt"
 private const val EVENING_ASKED = "asked_on"

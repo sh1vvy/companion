@@ -49,3 +49,14 @@ internal fun displayInk(idleMs: Long, idleDim: Boolean, microDim: Boolean): Floa
     val dip = microDim && idleMs >= DIM_PERIOD_MS && idleMs % DIM_PERIOD_MS < DIP_MS
     return if (dip) base * 0.93f else base
 }
+
+/** Milliseconds until the next dim transition, or null when no further transition will happen. */
+internal fun nextDisplayCareDelayMs(idleMs: Long, idleDim: Boolean, microDim: Boolean): Long? {
+    val phase = idleMs % DIM_PERIOD_MS
+    return when {
+        microDim && idleMs >= DIM_PERIOD_MS && phase < DIP_MS -> DIP_MS - phase
+        microDim -> DIM_PERIOD_MS - phase
+        idleDim && idleMs < DEEP_IDLE_MS -> DEEP_IDLE_MS - idleMs
+        else -> null
+    }
+}
