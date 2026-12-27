@@ -31,7 +31,7 @@
     <string name="camera_live">Camera live</string>
     <string name="camera_ready">Tap again to share with Muse</string>
     <string name="camera_denied">Camera off · Allow in App info</string>
-    <string name="camera_failed">Camera unavailable · Voice still on</string>
+    <string name="camera_failed">Camera off · Voice call still on</string>
     <string name="call_starting">One moment</string>
     <string name="call_listening">I’m listening</string>
     <string name="call_thinking">Thinking</string>
@@ -39,11 +39,11 @@
     <string name="call_listening_first">I’m listening</string>
     <string name="call_how_to_end">Tap End, or my face, to hang up</string>
     <string name="call_no_microphone">I need the microphone to hear you</string>
-    <string name="call_microphone_blocked">Allow the microphone in App info</string>
-    <string name="call_audio">I couldn’t use the mic or speaker</string>
-    <string name="call_refused">Muse can’t take calls on your account yet</string>
+    <string name="call_microphone_blocked">Allow microphone access in App info</string>
+    <string name="call_audio">I couldn’t use the microphone or speaker</string>
+    <string name="call_refused">I can’t start a call with Muse right now</string>
     <string name="call_unreachable">I couldn’t reach Muse</string>
-    <string name="call_dropped">I lost Muse. Tap to try again</string>
+    <string name="call_dropped">Call dropped · Tap my face to try again</string>
 
     <string name="ring_channel">Muse calling</string>
     <string name="ring_channel_about">Muse calling while I’m closed, if chosen in Customize. Says only that Muse is calling.</string>
@@ -55,11 +55,11 @@
     <string name="hold_to_connect">Hold to connect Muse</string>
     <string name="connect">Connect Muse</string>
     <string name="key_title">Let’s meet Muse</string>
-    <string name="key_body">I need an SDK key from Meta first. Make one on this phone, copy it, then come back and paste it.</string>
+    <string name="key_body">I need a key from Meta to connect to Muse. Create one on this phone, copy it, then come back and paste it here.</string>
     <string name="key_open">Get a key</string>
     <string name="key_paste">Paste my key</string>
-    <string name="key_wrong_title">That isn’t the key</string>
-    <string name="key_wrong_body">It starts with mgst_ and is 48 characters long. Copy the whole thing and try again.</string>
+    <string name="key_wrong_title">I couldn’t use that key</string>
+    <string name="key_wrong_body">A key starts with mgst_ and has 48 characters. Try copying the full key from Meta and pasting it here.</string>
     <string name="ready_title">Ready when you are</string>
     <string name="ready_body">Open Muse on your own phone. Muse can check this phone’s battery. Optional “Hey Muse” listens locally on standby and starts a voice call when heard.</string>
     <string name="ready_start">Start pairing</string>
@@ -73,12 +73,12 @@
     <string name="connecting_body">Finding my way to Muse.</string>
     <string name="done">Done</string>
     <string name="again">Try again</string>
-    <string name="failed_title">That didn’t work</string>
-    <string name="failed_offline">Check Wi-Fi and “Allow network access”.</string>
+    <string name="failed_title">We’re not paired yet</string>
+    <string name="failed_offline">I can’t get online. Check Wi-Fi and “Allow network access” in App info.</string>
     <string name="app_info">App info</string>
     <string name="failed_bluetooth">Bluetooth is off. Turn it on, then try again.</string>
-    <string name="failed_permission">I need the Nearby devices permission so the Muse app can find me.</string>
-    <string name="failed_timeout">Pairing ended before the Muse app finished.</string>
+    <string name="failed_permission">Allow access to nearby devices so the Muse app can find me.</string>
+    <string name="failed_timeout">Time ran out before we could pair. Try again with the Muse app open.</string>
     <string name="failed_other">I couldn’t connect to Muse.</string>
     <string name="bluetooth_no_advertiser">this phone can\'t be found over Bluetooth</string>
     <string name="bluetooth_busy">Bluetooth is busy</string>
@@ -122,7 +122,7 @@
     <string name="sky_rain">Rain</string>
     <string name="sky_snow">Snow</string>
     <string name="sky_storm">Thunderstorms</string>
-    <string name="today_clear">Nothing planned</string>
+    <string name="today_clear">No events to show</string>
     <string name="today">Today</string>
     <string name="tomorrow">Tomorrow</string>
     <string name="day_at">%1$s at %2$s</string>
@@ -168,7 +168,7 @@
         <item quantity="other">%1$d minutes</item>
     </plurals>
     <string name="card_journal">Journal</string>
-    <string name="journal_empty">Nothing written yet today.</string>
+    <string name="journal_empty">No entries yet today.</string>
     <string name="journal_evening">What got in the way today?</string>
     <string name="journal_evening_about">One line is enough. Small things count.</string>
     <string name="journal_write">Write</string>
@@ -210,11 +210,11 @@
     <string name="customize_updates_about">Checks when you open Customize. Downloads only when you tap.</string>
     <string name="update_checking">Checking for updates…</string>
     <string name="update_install_hint">If Android asks, allow installs from Companion, then return and tap Install again.</string>
-    <string name="update_none">No updates available.</string>
-    <string name="update_download_failed">I couldn’t get the update.</string>
-    <string name="update_check_failed">Couldn’t check. Reopen Customize to retry.</string>
+    <string name="update_none">No updates found.</string>
+    <string name="update_download_failed">I couldn’t download the update. Tap Download update to try again.</string>
+    <string name="update_check_failed">I couldn’t check for updates. Reopen Customize to try again.</string>
     <string name="update_downloading">Downloading… Keep Customize open.</string>
-    <string name="update_install_failed">Try downloading the update again.</string>
+    <string name="update_install_failed">I couldn’t start the update. Try downloading the update again.</string>
     <string name="update_available">Companion %1$s is available</string>
     <string name="update_download">Download update</string>
     <string name="update_install">Install update</string>
