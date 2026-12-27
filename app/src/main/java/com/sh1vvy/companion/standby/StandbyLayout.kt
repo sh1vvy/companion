@@ -130,14 +130,16 @@ fun StandbyLayout(
                     },
             )
         }
+        val effectiveInk = { ink() * displayInk() }
+        val effectiveLineInk = { lineInk() * displayInk() }
         val words = @Composable {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 if (home != null) {
-                    DayClock(time, line, home, alarm, lineWidth, min(lineWidth * .395f, this@BoxWithConstraints.maxHeight * .39f), { ink() * displayInk() }, compact) {
-                        if (wakeWord != null) WakeSwitch(wakeWord, onWakeWord, { ink() * displayInk() }, lineWidth)
+                    DayClock(time, line, home, alarm, lineWidth, min(lineWidth * .395f, this@BoxWithConstraints.maxHeight * .39f), effectiveInk, compact, digitOffset) {
+                        if (wakeWord != null) WakeSwitch(wakeWord, onWakeWord, effectiveInk, lineWidth)
                     }
-                } else Words(time, line, clockSize, lineWidth, { ink() * displayInk() }, lineInk, wakeWord, onWakeWord, weather, alarm, compact, keepLine, digitOffset)
-                if (call != null) CallRow(call, lineInk, wide)
+                } else Words(time, line, clockSize, lineWidth, effectiveInk, effectiveLineInk, wakeWord, onWakeWord, weather, alarm, compact, keepLine, digitOffset)
+                if (call != null) CallRow(call, effectiveLineInk, wide)
             }
         }
         val unit = cardUnit(maxWidth, room)
@@ -178,7 +180,7 @@ fun StandbyLayout(
                         center - clock.height / 2 + (scaledHeight * lift / 2).toInt(),
                     )
                     if (open > 0f) card.placeWithLayer(right - card.width / 2, center - card.height / 2) {
-                        alpha = ((open - 0.6f) / 0.4f).coerceIn(0f, 1f)
+                        alpha = ((open - 0.6f) / 0.4f).coerceIn(0f, 1f) * displayInk()
                     }
                 }
             }
@@ -187,7 +189,7 @@ fun StandbyLayout(
             Column(drifting, Arrangement.Center, Alignment.CenterHorizontally) {
                 face()
                 words()
-                if (cards != null) Box(Modifier.fold(share = compact)) { cards.content(unit) }
+                if (cards != null) Box(Modifier.fold(share = compact).graphicsLayer { alpha = displayInk() }) { cards.content(unit) }
                 // Lifts the group a little above centre, where the eye expects it.
                 Spacer(Modifier.fold { 1f - compact() }.height(lift))
             }
@@ -197,7 +199,7 @@ fun StandbyLayout(
             Canvas(Modifier.fillMaxSize().onGloballyPositioned { spot.screen = it }) {
                 listening.clock.longValue   // a new frame redraws this, and only this
                 val at = drift()
-                listening.draw(this, spot.ear(pose()) ?: Offset(size.width * 0.66f, size.height * 0.4f), at.x * DRIFT_X.toPx(), at.y, compact())
+                listening.draw(this, spot.ear(pose()) ?: Offset(size.width * 0.66f, size.height * 0.4f), at.x * DRIFT_X.toPx(), at.y, compact(), displayInk())
             }
         }
     }

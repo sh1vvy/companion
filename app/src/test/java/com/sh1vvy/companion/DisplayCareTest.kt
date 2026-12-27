@@ -95,4 +95,19 @@ class DisplayCareTest {
         assertEquals(0.84f, displayInk(1_812_000, true, true), 1e-6f)
         assertEquals(1f, displayInk(-100, true, true), 1e-6f)
     }
+
+    @Test fun multiPeriodDipsAndWindDownOffKeepCareActive() {
+        // Every 5-minute multiple past zero dips for 12s, combining with deep idle from 30 minutes onward.
+        for (period in 1L..12L) {
+            val start = period * 300_000L
+            val base = if (start >= 1_800_000L) 0.84f else 1f
+            assertEquals(base * 0.93f, displayInk(start, idleDim = true, microDim = true), 1e-6f)
+            assertEquals(base * 0.93f, displayInk(start + 11_999L, idleDim = true, microDim = true), 1e-6f)
+            assertEquals(base, displayInk(start + 12_000L, idleDim = true, microDim = true), 1e-6f)
+        }
+        // With windDown off, 2 am is not night, so daytime shiftClock and displayInk remain active.
+        val noWindDown = CardPrefs(windDown = false)
+        assertFalse(com.sh1vvy.companion.standby.isNight(java.time.LocalTime.of(2, 0), noWindDown))
+        assertTrue(com.sh1vvy.companion.standby.isNight(java.time.LocalTime.of(2, 0), CardPrefs(windDown = true)))
+    }
 }

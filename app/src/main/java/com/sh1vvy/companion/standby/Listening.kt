@@ -362,13 +362,13 @@ class Listening(seed: Long = 7) {
 
     // ---- drawing ----
 
-    fun draw(scope: DrawScope, ear: Offset, driftX: Float, driftY: Float, compact: Float = 0f) {
+    fun draw(scope: DrawScope, ear: Offset, driftX: Float, driftY: Float, compact: Float = 0f, displayInk: Float = 1f) {
         cardShare = if (scope.size.width > scope.size.height) compact.coerceIn(0f, 1f) else 0f
         val now = clock.longValue
         val dt = if (drawnAt < 0 || now < 0) 0f else ((now - drawnAt) / 1e9f).coerceIn(0f, 0.05f)
         drawnAt = now
         advance(dt, scope.size.width, scope.size.height, scope.density, driftX, driftY)
-        scope.drawIntoCanvas { render(it.nativeCanvas, ear) }
+        scope.drawIntoCanvas { render(it.nativeCanvas, ear, displayInk) }
     }
 
     private class Sprites(density: Float, width: Float) {
@@ -398,9 +398,9 @@ class Listening(seed: Long = 7) {
     }
     private var sprites: Sprites? = null
 
-    private fun render(canvas: android.graphics.Canvas, ear: Offset) {
+    private fun render(canvas: android.graphics.Canvas, ear: Offset, displayInk: Float = 1f) {
         val s = sprites ?: Sprites(density, width).also { sprites = it }
-        val glow = dim.coerceIn(0f, 1f)
+        val glow = (dim * displayInk).coerceIn(0f, 1f)
         val shown = presence * glow
         if (shown > 0.003f && rows > 0) {
             drawPool(canvas, s, shown)
