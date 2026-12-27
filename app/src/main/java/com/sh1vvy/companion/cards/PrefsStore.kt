@@ -3,6 +3,7 @@ package com.sh1vvy.companion.cards
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
+import com.sh1vvy.companion.clocks.ClockFace
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -45,6 +46,7 @@ class PrefsStore internal constructor(private val file: SharedPreferences) {
             putBoolean("shiftClock", next.shiftClock)
             putBoolean("microDim", next.microDim)
             putBoolean("idleDim", next.idleDim)
+            if (next.clockFace == null) remove(CLOCK_FACE) else putString(CLOCK_FACE, next.clockFace.id)
         }
     }
 
@@ -71,6 +73,7 @@ class PrefsStore internal constructor(private val file: SharedPreferences) {
         private const val RING = "ring"
         private const val EVENING = "evening_prompt"
         private const val MUSE_JOURNAL = "muse_journal"
+        private const val CLOCK_FACE = "clock_face"
 
         internal fun decode(values: Map<String, *>): CardPrefs {
             val defaults = CardPrefs()
@@ -114,6 +117,7 @@ class PrefsStore internal constructor(private val file: SharedPreferences) {
                 ringAway = values[RING_AWAY] as? Boolean ?: defaults.ringAway,
                 eveningPrompt = values[EVENING] as? Boolean ?: defaults.eveningPrompt,
                 museJournal = values[MUSE_JOURNAL] as? Boolean ?: defaults.museJournal,
+                clockFace = ClockFace.fromId(values[CLOCK_FACE] as? String),
             )
         }
     }

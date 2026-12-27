@@ -47,6 +47,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
@@ -81,6 +82,7 @@ import com.sh1vvy.companion.cards.Cards
 import com.sh1vvy.companion.cards.cardsChanged
 import com.sh1vvy.companion.cards.withPush
 import com.sh1vvy.companion.cards.CardKind
+import com.sh1vvy.companion.cards.Glyph
 import com.sh1vvy.companion.cards.KeepCardsFresh
 import com.sh1vvy.companion.cards.CardStage
 import com.sh1vvy.companion.cards.Customize
@@ -122,6 +124,10 @@ import com.sh1vvy.companion.muse.active
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import com.sh1vvy.companion.clocks.ClockMoment
+import com.sh1vvy.companion.clocks.ClockStandby
+import com.sh1vvy.companion.clocks.CloudMood
+import com.sh1vvy.companion.clocks.RotationWords
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlinx.coroutines.delay
@@ -436,7 +442,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
     // Asked for at each touch, not when it was laid out: the face drifts.
     fun isFace(at: Offset): Boolean {
         val screen = bounds.screen?.takeIf { it.isAttached } ?: return false
-        val face = bounds.face?.takeIf { it.isAttached } ?: return false
+        val face = (if (bounds.clockUp) bounds.cloud else bounds.face)?.takeIf { it.isAttached } ?: return false
         return screen.localBoundingBoxOf(face).contains(at)
     }
 
@@ -488,6 +494,19 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
             .talking(t, listening.value, thinking.value, speaking.value, voice.value, ringing.value)
     }
     val allowCustomize = rememberUpdatedState(!engaged)
+    // A gallery clock face, if one is chosen: only sideways, on a quiet day standby with nothing open. Everything
+    // else (night, calls, rings, cards, pairing, portrait) keeps the Hearth layout, which stays underneath for
+    // touch and TalkBack either way.
+    val homeLineNow = if (dayHome && !prompting) homeLine(places, moment.now, h24, musicActive && CardKind.Playback in prefs.shown,
+        stringResource(R.string.audio_active)) else null
+    val window = LocalWindowInfo.current.containerSize
+    val clockFace = prefs.clockFace?.takeIf {
+        window.width > window.height && dayHome && !prompting && ring == null &&
+            !deck.open && !deck.customizing && !deck.writing
+    }
+    bounds.clockUp = clockFace != null
+    val clockShown = animateFloatAsState(if (clockFace != null) 1f else 0f, tween(600), label = "clockFace")
+    val shownFace = clockFace ?: prefs.clockFace
     Box {
     StandbyLayout(
         keepLine = engaged,
@@ -556,7 +575,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
             )
         },
         modifier = Modifier
-            .graphicsLayer { alpha = 1f - ringShown.value }
+            .graphicsLayer { alpha = (1f - ringShown.value) * (1f - clockShown.value) }
             .onGloballyPositioned { bounds.screen = it }
             .cardSwipes(deck) { allowCustomize.value }
             .pointerInput(ring, deck.customizing, deck.writing) {
@@ -594,6 +613,36 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
             )
         },
     )
+    if (shownFace != null && clockShown.value > 0f) {
+        val locale = currentLocale()
+        val dayFormat = remember(locale) { DateTimeFormatter.ofPattern("EEE", locale) }
+        val dateFormat = remember(locale) { DateTimeFormatter.ofPattern("d MMM", locale) }
+        val event = homeLineNow?.takeIf { it.icon == Glyph.Calendar }?.text
+        ClockStandby(
+            shownFace,
+            ClockMoment(
+                moment.now.toLocalTime(), h24, moment.now.format(dayFormat), moment.now.format(dateFormat),
+                temp = weather?.let { "${it.nowC}°" }, sky = weather?.summary?.lowercase(locale),
+                next = event, alarm = moment.nextAlarm?.takeIf { prefs.showAlarm && it.isAfter(moment.now) }
+                    ?.let { spokenTime(it.withZoneSameInstant(moment.now.zone).toLocalTime(), h24) },
+            ),
+            drift = drift,
+            ink = { still() * clockShown.value * (1f - ringShown.value) * lerp(care.value, 1f, sleep.value) },
+            words = homeLineNow?.let { line ->
+                RotationWords(
+                    stringResource(when (line.icon) {
+                        Glyph.Calendar -> R.string.clock_next
+                        Glyph.Music -> R.string.clock_playing
+                        else -> R.string.clock_heads_up
+                    }),
+                    line.text,
+                )
+            },
+            mood = if (awake || looking) CloudMood.Up else null,
+            shift = if (prefs.shiftClock) digitShift(moment.now.toEpochSecond() / 60) else Offset.Zero,
+            onAvatar = { bounds.cloud = it },
+        )
+    }
     fun answerRing(debounce: Boolean) {
         val now = SystemClock.uptimeMillis()
         if (ring != null && muse.call.value === ring && now < ring.until && (!debounce || !cooldown.cooling(now))) {
@@ -965,6 +1014,9 @@ internal fun lineText(glance: Glance, now: ZonedDateTime, h24: Boolean): String 
 private class TouchBounds {
     var screen: LayoutCoordinates? = null
     var face: LayoutCoordinates? = null
+    /** The cloud on a gallery clock face, while one is up. */
+    var cloud: LayoutCoordinates? = null
+    var clockUp = false
 }
 
 @Composable

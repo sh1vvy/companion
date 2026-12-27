@@ -1,6 +1,7 @@
 package com.sh1vvy.companion.cards
 
 import android.content.SharedPreferences
+import com.sh1vvy.companion.clocks.ClockFace
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -82,6 +83,8 @@ class PrefsStoreTest {
         assertFalse(prefs.museJournal)
         assertFalse(prefs.proximity)
         assertFalse(prefs.motion)
+        // The Hearth clock stays standby's clock until a gallery face is chosen.
+        assertNull(prefs.clockFace)
         assertEquals(
             listOf(
                 LocalTime.of(20, 0), LocalTime.of(20, 30),
@@ -114,6 +117,7 @@ class PrefsStoreTest {
         shiftClock = false,
         microDim = false,
         idleDim = false,
+        clockFace = ClockFace.Tall,
     )
 
     @Test fun roundTripsEveryPreferenceField() {
@@ -138,6 +142,21 @@ class PrefsStoreTest {
         // Resetting clock24 back to system default (null) persists cleanly.
         store.update { it.copy(clock24 = null) }
         assertNull(PrefsStore(file).prefs.value.clock24)
+
+        // Every gallery face persists, and going back to Hearth clears the entry.
+        for (face in ClockFace.entries) {
+            store.update { it.copy(clockFace = face) }
+            assertEquals(face, PrefsStore(file).prefs.value.clockFace)
+        }
+        store.update { it.copy(clockFace = null) }
+        assertNull(PrefsStore(file).prefs.value.clockFace)
+        assertFalse(file.values.containsKey("clock_face"))
+    }
+
+    @Test fun unknownOrDamagedClockFaceFallsBackToHearth() {
+        assertNull(PrefsStore.decode(mapOf("clock_face" to "sundial")).clockFace)
+        assertNull(PrefsStore.decode(mapOf("clock_face" to 7)).clockFace)
+        assertEquals(ClockFace.Dot, PrefsStore.decode(mapOf("clock_face" to "dot")).clockFace)
     }
 
     @Test fun migratesLegacyShownOnlyPrefsAndHonorsModernHidden() {

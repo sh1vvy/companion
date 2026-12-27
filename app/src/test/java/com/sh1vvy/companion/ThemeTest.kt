@@ -52,11 +52,19 @@ class ThemeTest {
     }
 
     /** Variable axes are baked in, so a phone that ignores variation settings still draws the right letters. */
-    @Test fun fontsAreStaticGoogleSansFlexInstances() {
+    @Test fun fontsAreStaticInstances() {
         val fonts = File("src/main/res/font").listFiles()!!.sortedBy { it.name }
-        assertEquals(9, fonts.size)
+        // Nine Google Sans Flex for Hearth; six Inter Tight and two Space Grotesk for the clock gallery.
+        assertEquals(9, fonts.count { it.name.startsWith("google_sans_flex_") })
+        assertEquals(6, fonts.count { it.name.startsWith("inter_tight_") })
+        assertEquals(2, fonts.count { it.name.startsWith("space_grotesk_") })
+        assertEquals(17, fonts.size)
+        // Each family ships its licence.
+        listOf("google_sans_flex", "inter_tight", "space_grotesk").forEach {
+            assertTrue(it, File("src/main/assets/licenses/${it}_OFL.txt").isFile)
+        }
         fonts.forEach { file ->
-            assertTrue(file.name, file.name.startsWith("google_sans_flex_") && file.name.endsWith(".ttf"))
+            assertTrue(file.name, file.name.endsWith(".ttf"))
             val tables = tableTags(file.readBytes())
             assertTrue("${file.name} must be static", "fvar" !in tables && "gvar" !in tables)
             assertTrue(file.name, "glyf" in tables)
