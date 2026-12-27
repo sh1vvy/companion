@@ -354,15 +354,20 @@ class Muse private constructor(private val context: Context) {
      */
     fun leftScreen() {
         if (ringAway && synchronized(callGuard) { _call.value is Call.Ringing }) return
-        hangUp()
+        endCall(leavingScreen = true)
     }
 
     /** Silent and deaf at once; telling Muse goodbye happens in the background. */
-    fun hangUp() {
+    fun hangUp() = endCall(leavingScreen = false)
+
+    private fun endCall(leavingScreen: Boolean) {
         val talk = synchronized(callGuard) {
-            (_call.value as? Call.Ringing)?.let { finishRing(it, Reply.Cancelled) }
+            val current = _call.value
+            val next = if (leavingScreen) Call.None else current.afterEndTap()
+            if (!leavingScreen && next === current) return
+            (current as? Call.Ringing)?.let { finishRing(it, Reply.Cancelled) }
             talking?.camera?.end()
-            setCall(Call.None)
+            setCall(next)
             talking.also { talking = null }
         } ?: return
         talk.audio.tap = null

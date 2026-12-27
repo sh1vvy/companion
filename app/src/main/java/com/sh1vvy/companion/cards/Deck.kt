@@ -90,6 +90,8 @@ class DeckState internal constructor(private val scope: CoroutineScope) {
         }
     }
 
+    internal fun enterCall(ringing: Boolean) = engage(ringing)
+
     fun close() {
         customizing = false
         writing = false

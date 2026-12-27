@@ -5,9 +5,11 @@ import com.sh1vvy.companion.face.talking
 import com.sh1vvy.companion.muse.Call
 import com.sh1vvy.companion.muse.Reply
 import com.sh1vvy.companion.muse.active
+import com.sh1vvy.companion.muse.afterEndTap
 import com.sh1vvy.companion.muse.available
 import com.sh1vvy.companion.muse.resolve
 import com.sh1vvy.companion.standby.Tap
+import com.sh1vvy.companion.standby.canRespondTo
 import com.sh1vvy.companion.standby.tapMeans
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -54,6 +56,35 @@ class IncomingCallTest {
     @Test fun lateRepliesCannotAffectAnotherCallEvenWithTheSameDeadline() {
         for (current in listOf(Call.None, Call.Missed, Call.Ringing(ring.until), Call.Starting, Call.On.Listening)) {
             Reply.entries.forEach { assertSame(current, current.resolve(ring, it, 200)) }
+        }
+    }
+
+    @Test fun repeatedEndCannotWithdrawTheNextRingOrEraseItsOutcome() {
+        val starting = ring.resolve(ring, Reply.Answered, 100)
+        for (active in listOf(starting) + Call.On.entries) {
+            assertSame(Call.None, active.afterEndTap().afterEndTap())
+        }
+        val next = Call.Ringing(31_000)
+        for (current in listOf(next, Call.Missed, Call.Failed(Call.Why.Dropped))) {
+            assertSame(current, current.afterEndTap())
+        }
+    }
+
+    @Test fun expiredOrReplacedRingCannotSpendTheNextTapWindow() {
+        val next = Call.Ringing(31_000)
+        assertFalse(ring.canRespondTo(ring, ring.until, 0))
+        assertFalse(next.canRespondTo(ring, 29_999, 0))
+        assertFalse(next.canRespondTo(next, 30_000, 29_401))
+        assertTrue(next.canRespondTo(next, 30_000, 29_400))
+    }
+
+    @Test fun firstReplyWinsThroughPickupDeclineAndLateTimeout() {
+        for (first in Reply.entries) {
+            val result = ring.resolve(ring, first, 100)
+            for (late in Reply.entries) {
+                assertSame(result, result.resolve(ring, late, 101))
+                assertSame(result, result.resolve(ring, late, ring.until))
+            }
         }
     }
 
