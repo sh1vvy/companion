@@ -3,6 +3,7 @@ package com.sh1vvy.companion.cards
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -41,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -51,6 +53,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -82,6 +85,7 @@ fun Customize(
     onTouch: () -> Unit = {},
     musicAccess: Boolean = false,
     onMusicSettings: () -> Unit = {},
+    scrollState: ScrollState = rememberScrollState(),
 ) {
     val title = stringResource(R.string.customize)
     BoxWithConstraints(
@@ -122,19 +126,28 @@ fun Customize(
                 onChange(prefs.copy(windDown = it))
             }
             if (prefs.windDown) {
-                Column(Modifier.selectableGroup()) {
-                    CardPrefs.Bedtimes.chunked(4).forEach { times ->
+                val largeText = LocalDensity.current.fontScale > LARGE_TEXT_SCALE
+                Column(
+                    Modifier.selectableGroup(),
+                    verticalArrangement = Arrangement.spacedBy(if (largeText) 6.dp else 0.dp),
+                ) {
+                    CardPrefs.Bedtimes.chunked(if (largeText) 2 else 4).forEach { times ->
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             times.forEach { time ->
                                 val on = time == prefs.bedtime
                                 Box(
                                     Modifier.weight(1f).heightIn(min = 48.dp)
-                                        .background(if (on) Chosen else Color.Black, RoundedCornerShape(50))
-                                        .selectable(on, role = Role.RadioButton) { onChange(prefs.copy(bedtime = time)) },
+                                        .background(if (on) Chosen else Color.Black, PillShape)
+                                        .selectable(on, role = Role.RadioButton) { onChange(prefs.copy(bedtime = time)) }
+                                        .then(if (largeText) Modifier.padding(horizontal = 8.dp, vertical = 4.dp) else Modifier),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     BasicText(spokenTime(time, h24, tight = true),
-                                        style = Body.copy(fontSize = 14.sp, color = if (on) ChosenInk else Low))
+                                        style = Body.copy(
+                                            fontSize = 14.sp,
+                                            color = if (on) ChosenInk else Low,
+                                            textAlign = if (largeText) TextAlign.Center else TextAlign.Unspecified,
+                                        ))
                                 }
                             }
                         }
@@ -150,7 +163,7 @@ fun Customize(
             BasicText(stringResource(R.string.customize_night), Modifier.padding(top = 28.dp), style = Note)
         }
         Column(
-            Modifier.widthIn(max = if (wide) 860.dp else 460.dp).fillMaxWidth().verticalScroll(rememberScrollState())
+            Modifier.widthIn(max = if (wide) 860.dp else 460.dp).fillMaxWidth().verticalScroll(scrollState)
                 .padding(horizontal = if (wide) 40.dp else 28.dp, vertical = if (wide) 28.dp else 40.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -241,24 +254,38 @@ private fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
     }
 }
 
-/** One of a few, side by side: the chosen one filled, the rest outlined. */
+/** One of a few, side by side: the chosen one filled, the rest outlined. Stacks when large text would clip 3+ pills. */
 @Composable
 private fun <T> Choices(
     options: List<T>, chosen: T, label: @Composable (T) -> String, modifier: Modifier = Modifier, onChoose: (T) -> Unit,
 ) {
-    Row(modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        options.forEach { option ->
-            val on = option == chosen
-            val fill by animateColorAsState(if (on) Chosen else Color.Black, tween(EASE_MS), label = "fill")
-            val edge by animateColorAsState(if (on) Chosen else Border, tween(EASE_MS), label = "edge")
-            val ink by animateColorAsState(if (on) ChosenInk else Low, tween(EASE_MS), label = "ink")
-            Box(
-                Modifier.weight(1f).heightIn(min = 48.dp)
-                    .background(fill, RoundedCornerShape(50))
-                    .border(1.dp, edge, RoundedCornerShape(50))
-                    .selectable(on, remember { MutableInteractionSource() }, null, role = Role.RadioButton) { onChoose(option) },
-                contentAlignment = Alignment.Center,
-            ) { BasicText(label(option), style = Small.copy(color = ink)) }
+    val stack = LocalDensity.current.fontScale > LARGE_TEXT_SCALE && options.size > 2
+    val pill: @Composable (T, Modifier) -> Unit = { option, itemModifier ->
+        val on = option == chosen
+        val fill by animateColorAsState(if (on) Chosen else Color.Black, tween(EASE_MS), label = "fill")
+        val edge by animateColorAsState(if (on) Chosen else Border, tween(EASE_MS), label = "edge")
+        val ink by animateColorAsState(if (on) ChosenInk else Low, tween(EASE_MS), label = "ink")
+        Box(
+            itemModifier.heightIn(min = 48.dp)
+                .background(fill, PillShape)
+                .border(1.dp, edge, PillShape)
+                .selectable(on, remember { MutableInteractionSource() }, null, role = Role.RadioButton) { onChoose(option) }
+                .then(if (stack) Modifier.padding(horizontal = 8.dp, vertical = 4.dp) else Modifier),
+            contentAlignment = Alignment.Center,
+        ) {
+            BasicText(
+                label(option),
+                style = Small.copy(color = ink, textAlign = if (stack) TextAlign.Center else TextAlign.Unspecified),
+            )
+        }
+    }
+    if (stack) {
+        Column(modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            options.forEach { option -> pill(option, Modifier.fillMaxWidth()) }
+        }
+    } else {
+        Row(modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            options.forEach { option -> pill(option, Modifier.weight(1f)) }
         }
     }
 }
@@ -286,6 +313,8 @@ private fun Switch(label: String, on: Boolean, modifier: Modifier = Modifier, on
 
 private val TWO_COLUMNS = 700.dp
 private val GROUP_GAP = 26.dp
+private val PillShape = RoundedCornerShape(24.dp)
+private const val LARGE_TEXT_SCALE = 1.2f
 private val SWITCH_W = 46.dp
 private val SWITCH_H = 26.dp
 private val KNOB = 18.dp
