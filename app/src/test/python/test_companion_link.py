@@ -311,6 +311,34 @@ class LinkTest(unittest.TestCase):
         for command in ("system.run", "file.read", "file.write"):
             self.assertFalse(phone.run(command, {"command": "id"})["ok"])
 
+    def test_logs_never_carry_exception_text(self):
+        import io
+        import logging
+        stream = io.StringIO()
+        root = logging.getLogger()
+        saved = root.handlers[:], root.level
+        root.handlers[:] = [logging.StreamHandler(stream)]
+        try:
+            with tempfile.TemporaryDirectory() as home:
+                companion_link._configure(home)
+                companion_link._configure(home)   # every pair, connect and talk configures again
+            self.assertEqual(len(root.handlers), 1)
+            try:
+                raise ValueError("mgst_secret-token-and-words")
+            except ValueError:
+                logging.getLogger("musegadget.ble_setup").exception("setup command failed")
+            logging.getLogger("musegadget").info("stack", stack_info=True)
+            text = stream.getvalue()
+            self.assertIn("setup command failed", text)
+            self.assertIn("(ValueError)", text)
+            self.assertNotIn("mgst_", text)
+            self.assertNotIn("Traceback", text)
+            self.assertNotIn("Stack", text)
+            self.assertGreaterEqual(logging.getLogger("websockets").getEffectiveLevel(), logging.WARNING)
+        finally:
+            root.handlers[:], level = saved
+            root.setLevel(level)
+
 
 class FakeAudio:
     """Kotlin's CallAudio: a quiet microphone, and a speaker that plays at once."""
