@@ -176,7 +176,7 @@ class CardsPictures {
                 AgendaItem("Interview prep", morning.withHour(11).withMinute(0).toInstant(), false),
                 AgendaItem("Mock call", morning.withHour(16).withMinute(30).toInstant(), false),
             ),
-            Weather(CardPrefs().weatherCity, 22.6, 2), morning.plusHours(20), false,
+            Weather(CardPrefs().weatherCity, 22.6, 2), morning.plusHours(20),
             listOf(Reminder("Stretch", morning.withHour(9).withMinute(0).toInstant())),
         ),
         zone,
