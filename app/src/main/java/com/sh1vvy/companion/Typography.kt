@@ -87,3 +87,20 @@ object Type {
     val labelMediumEmphasized = labelMedium.copy(fontWeight = FontWeight(STRONG))
     val labelSmallEmphasized = labelSmall.copy(fontWeight = FontWeight(STRONG))
 }
+
+/**
+ * Inter Tight, the words face: big, sharp, nothing rounded (SIL OFL 1.1, no reserved font names; licence in
+ * `assets/licenses/`). Static instances cut from the google/fonts variable file by `tools/word-fonts.sh`.
+ */
+internal val InterTight = FontFamily(
+    Font(R.font.inter_tight_light, FontWeight.Light),
+    Font(R.font.inter_tight_regular, FontWeight.Normal),
+    Font(R.font.inter_tight_medium, FontWeight.Medium),
+    Font(R.font.inter_tight_semibold, FontWeight.SemiBold),
+)
+
+/** Space Grotesk, for the small labels beside the words (SIL OFL 1.1, no reserved font names). */
+internal val SpaceGrotesk = FontFamily(
+    Font(R.font.space_grotesk_regular, FontWeight.Normal),
+    Font(R.font.space_grotesk_medium, FontWeight.Medium),
+)

@@ -48,11 +48,17 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
+import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.unit.Constraints
+import kotlin.math.roundToInt
 import com.sh1vvy.companion.GoogleSansFlex
 import com.sh1vvy.companion.GoogleSansFlexClock
 import com.sh1vvy.companion.Scheme
 import com.sh1vvy.companion.R
 import com.sh1vvy.companion.cards.CardStage
+import com.sh1vvy.companion.cards.SEAT_BOTTOM
+import com.sh1vvy.companion.cards.SEAT_RIGHT
+import com.sh1vvy.companion.cards.avatarSide
 import com.sh1vvy.companion.cards.Glyph
 import com.sh1vvy.companion.cards.GlyphIcon
 import com.sh1vvy.companion.cards.cardUnit
@@ -186,9 +192,17 @@ fun StandbyLayout(
                 val limits = bounds.copy(minWidth = 0, minHeight = 0, maxWidth = lane.roundToPx(), maxHeight = h)
                 val head = children[0].measure(limits)
                 val clock = children[1].measure(limits)
+                val full = cards?.fullScreen == true
                 // Keep the rail and close target inside the screen at both drift extremes.
-                val card = children[2].measure(limits.copy(maxHeight = cardRoom.roundToPx().coerceAtLeast(1)))
+                val card = children[2].measure(
+                    if (full) Constraints.fixed(w, bounds.maxHeight)
+                    else limits.copy(maxHeight = cardRoom.roundToPx().coerceAtLeast(1)),
+                )
                 val open = compact().coerceIn(0f, 1f)
+                if (full) return@Layout layout(w, bounds.maxHeight) {
+                    val edge = (DRIFT_X + 16.dp).roundToPx() + lane.roundToPx() / 2
+                    wordsLayout(head, clock, card, w, bounds.maxHeight, edge, h, open, displayInk())
+                }
                 val edge = (DRIFT_X + 16.dp).roundToPx()
                 val left = edge + lane.roundToPx() / 2
                 val right = w - left
@@ -240,6 +254,35 @@ fun StandbyLayout(
                 listening.draw(this, spot.ear(pose()) ?: Offset(size.width * 0.66f, size.height * 0.4f), at.x * DRIFT_X.toPx(), at.y, compact(), displayInk())
             }
         }
+    }
+}
+
+/**
+ * Words take the whole screen: the face eases from its standby place into the bottom-right seat the words leave
+ * for it, the clock fades out (the words keep a corner clock of their own), and the words come up over all.
+ */
+private fun Placeable.PlacementScope.wordsLayout(
+    head: Placeable, clock: Placeable, card: Placeable, w: Int, screenH: Int, left: Int, h: Int, open: Float, displayInk: Float,
+) {
+    val ease = 1f - (1f - open) * (1f - open)
+    val aspect = w.toFloat() / screenH
+    val side = avatarSide(aspect) * screenH
+    val scale = lerp(1f, side / head.height.coerceAtLeast(1), ease)
+    val seatX = w * (1f - SEAT_RIGHT) - side / 2
+    val seatY = screenH * (1f - SEAT_BOTTOM) - side / 2
+    head.placeWithLayer(
+        (lerp(left.toFloat(), seatX, ease) - head.width / 2f).roundToInt(),
+        (lerp(h / 2f, seatY, ease) - head.height / 2f).roundToInt(),
+    ) {
+        scaleX = scale
+        scaleY = scale
+    }
+    // Gone before the words arrive, and not left behind as an invisible touch target.
+    if (open < 0.6f) clock.placeWithLayer(w - left - clock.width / 2, h / 2 - clock.height / 2) {
+        alpha = (1f - open / 0.6f).coerceIn(0f, 1f)
+    }
+    if (open > 0f) card.placeWithLayer(0, 0) {
+        alpha = ((open - 0.35f) / 0.65f).coerceIn(0f, 1f) * displayInk
     }
 }
 
