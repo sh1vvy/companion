@@ -284,8 +284,9 @@ private fun TodayBody(card: TodayCard, h24: Boolean, type: Type, unit: Dp, revea
 @Composable
 private fun AlarmBody(card: AlarmCard, now: ZonedDateTime, h24: Boolean, type: Type, unit: Dp, reveal: () -> Float, onAction: (CardAction) -> Unit) {
     val locale = LocalConfiguration.current.locales[0]
-    val (digits, half) = bigTime(card.at.toLocalTime(), h24)
-    val day = dayWord(card.at.toLocalDate(), now.toLocalDate(), stringResource(R.string.today), stringResource(R.string.tomorrow), locale)
+    val at = card.at.withZoneSameInstant(now.zone)
+    val (digits, half) = bigTime(at.toLocalTime(), h24)
+    val day = dayWord(at.toLocalDate(), now.toLocalDate(), stringResource(R.string.today), stringResource(R.string.tomorrow), locale)
     val about = when {
         card.skipped -> stringResource(R.string.alarm_skipped, day)
         card.repeats != null -> "$day · ${card.repeats}"
@@ -387,7 +388,8 @@ private fun PlaybackBody(card: PlaybackCard, nowMs: Long, type: Type, unit: Dp, 
 @Composable
 private fun ReminderBody(card: ReminderCard, now: ZonedDateTime, h24: Boolean, type: Type, unit: Dp, reveal: () -> Float, onAction: (CardAction) -> Unit) {
     val locale = LocalConfiguration.current.locales[0]
-    val day = dayWord(card.at.toLocalDate(), now.toLocalDate(), stringResource(R.string.today), stringResource(R.string.tomorrow), locale)
+    val at = card.at.withZoneSameInstant(now.zone)
+    val day = dayWord(at.toLocalDate(), now.toLocalDate(), stringResource(R.string.today), stringResource(R.string.tomorrow), locale)
     val showMuseFooter = card.id == MUSE_SLOT && (card.kept || card.at.isAfter(now))
     Column(
         Modifier.fillMaxWidth().padding(top = unit * 2.5f).rise(reveal, 1)
@@ -406,7 +408,7 @@ private fun ReminderBody(card: ReminderCard, now: ZonedDateTime, h24: Boolean, t
             maxLines = 3, overflow = TextOverflow.Ellipsis,
         )
         BasicText(
-            if (card.done) stringResource(R.string.reminder_done) else stringResource(R.string.day_at, day, spokenTime(card.at.toLocalTime(), h24)),
+            if (card.done) stringResource(R.string.reminder_done) else stringResource(R.string.day_at, day, spokenTime(at.toLocalTime(), h24)),
             Modifier.rise(reveal, 2),
             style = type.small.copy(fontFeatureSettings = "tnum"),
             maxLines = 1, overflow = TextOverflow.Ellipsis,

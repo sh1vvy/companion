@@ -68,11 +68,11 @@ private fun JSONObject.decodeAlarm(now: ZonedDateTime): AlarmCard? {
     val time = optTime("at") ?: return null
     val explicitDate = optDate("date")
     val zoned = if (explicitDate != null) {
-        explicitDate.atTime(time).atZone(now.zone)
+        explicitDate.atTime(time).atZone(now.zone).let {
+            if (it.isAfter(now)) it else it.withLaterOffsetAtOverlap()
+        }
     } else {
-        now.toLocalDate().atTime(time).atZone(now.zone)
-            .let { if (it.isAfter(now)) it else it.withLaterOffsetAtOverlap() }
-            .let { if (it.isAfter(now)) it else it.plusDays(1) }
+        nextOccurrence(time, now)
     }
     return AlarmCard(MUSE_SLOT, zoned, optText("repeats", TITLE_LIMIT))
 }
@@ -93,7 +93,10 @@ private fun JSONObject.decodeReminder(now: ZonedDateTime): ReminderCard? {
     val title = optText("title", TITLE_LIMIT) ?: return null
     val time = optTime("at") ?: return null
     val date = optDate("date") ?: now.toLocalDate()
-    return ReminderCard(MUSE_SLOT, title, date.atTime(time).atZone(now.zone))
+    val zoned = date.atTime(time).atZone(now.zone).let {
+        if (it.isAfter(now)) it else it.withLaterOffsetAtOverlap()
+    }
+    return ReminderCard(MUSE_SLOT, title, zoned)
 }
 
 private fun JSONObject.decodeDelivery(): DeliveryCard? {

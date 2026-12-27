@@ -100,6 +100,7 @@ fun StandbyLayout(
     val spot = remember { Spot() }
     BoxWithConstraints(modifier.fillMaxSize().background(Color.Black), Alignment.Center) {
         val wide = maxWidth > maxHeight
+        val portraitLift = if (home != null) 36.dp else min(120.dp, maxHeight * 0.135f)
         val drifting = Modifier.graphicsLayer {
             val at = drift()
             // While the voice glows on the bottom edge, the stack keeps out of its way, gliding with the field.
@@ -110,7 +111,16 @@ fun StandbyLayout(
             // A card makes the stack taller, so it travels less up and down. It's never up for long.
             val card = cards?.compact?.invoke() ?: 0f
             translationX = at.x * DRIFT_X.toPx() + (cards?.nudge?.invoke() ?: 0f) * (1f - card)
-            translationY = minOf(at.y, lowest) * (if (wide) DRIFT_Y_WIDE else DRIFT_Y).toPx() * lerp(1f, CARD_DRIFT, card)
+            val desiredY = minOf(at.y, lowest) * (if (wide) DRIFT_Y_WIDE else DRIFT_Y).toPx() * lerp(1f, CARD_DRIFT, card)
+            translationY = if (wide) {
+                desiredY
+            } else {
+                // Keep large-text portrait stacks inside the viewport on shorter screens while preserving full drift when room allows.
+                val halfSlack = (maxHeight.toPx() - size.height) / 2f
+                val topRoom = halfSlack.coerceAtLeast(0f)
+                val bottomRoom = (halfSlack + portraitLift.toPx() * (1f - card)).coerceAtLeast(0f)
+                desiredY.coerceIn(-topRoom, bottomRoom)
+            }
         }
         val compact = { cards?.compact?.invoke() ?: 0f }
         // Reserve the bottom throughout a call so changing turns never moves the controls.
@@ -185,13 +195,12 @@ fun StandbyLayout(
                 }
             }
         } else {
-            val lift = if (home != null) 36.dp else min(120.dp, maxHeight * 0.135f)
             Column(drifting, Arrangement.Center, Alignment.CenterHorizontally) {
                 face()
                 words()
                 if (cards != null) Box(Modifier.fold(share = compact).graphicsLayer { alpha = displayInk() }) { cards.content(unit) }
                 // Lifts the group a little above centre, where the eye expects it.
-                Spacer(Modifier.fold { 1f - compact() }.height(lift))
+                Spacer(Modifier.fold { 1f - compact() }.height(portraitLift))
             }
         }
         // Over everything and pinned to the bottom edge in both orientations. Only its dots slide with the drift.

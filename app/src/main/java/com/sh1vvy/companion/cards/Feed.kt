@@ -170,7 +170,7 @@ fun KeepCardsFresh(shelf: Shelf = Shelf.Main, city: City) {
         shelf.onAction = { card, action -> if (!context.keep(card, action)) feed.acted(card, action) }
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             context.phoneCardData(city).collect { data ->
-                shelf.stock(feed.cards(data, ZoneId.systemDefault()))
+                shelf.stock(feed.cards(data, data.zone ?: ZoneId.systemDefault()))
                 feed.comingDue(data, Instant.now())?.let(shelf::bringForward)
             }
         }

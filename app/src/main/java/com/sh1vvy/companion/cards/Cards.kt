@@ -66,6 +66,8 @@ data class CardData(
     val minute: Instant = Instant.EPOCH,
     /** Today's journal, read only for this phone's own card. Null where it isn't read at all. */
     val journal: List<JournalEntry>? = null,
+    /** Zone used to project [today], [events], [reminders], and [journal], so zone changes never collapse. */
+    val zone: ZoneId? = null,
 )
 
 private val changes = MutableStateFlow(0L)
@@ -199,7 +201,8 @@ private fun Context.localCardData(): Flow<CardData> = combine(ticks(60_000), cha
         alarm?.let { Instant.ofEpochMilli(it.triggerTime).atZone(now.zone) },
         store.todayReminders(now),
         minute = now.truncatedTo(java.time.temporal.ChronoUnit.MINUTES).toInstant(),
-        journal = journal.day(now.toLocalDate()))
+        journal = journal.day(now.toLocalDate()),
+        zone = now.zone)
 }
 
 // The cache keeps a good forecast for 15 minutes but retries a failed one after a minute.

@@ -3,20 +3,40 @@ package com.sh1vvy.companion.standby
 import android.content.res.Configuration
 import android.os.LocaleList
 import android.text.format.DateFormat
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.SemanticsConfiguration
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.unit.dp
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
 import app.cash.paparazzi.Snapshot
 import app.cash.paparazzi.SnapshotHandler
 import com.android.resources.Density
+import com.android.resources.ScreenOrientation
+import com.sh1vvy.companion.cards.AlarmCard
+import com.sh1vvy.companion.cards.CardView
+import com.sh1vvy.companion.cards.Glyph
+import com.sh1vvy.companion.cards.ReminderCard
+import com.sh1vvy.companion.cards.spokenTime
 import com.sh1vvy.companion.face.FacePose
+import com.sh1vvy.companion.face.poseAt
+import com.sh1vvy.companion.muse.Wake
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import java.lang.reflect.Proxy
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -173,5 +193,172 @@ class StandbyDateLocaleTest {
         }
         assertTrue("expected available locales to be checked", checked > 50)
         assertTrue("locale pattern failures (${failures.size}):\n${failures.take(20).joinToString("\n")}", failures.isEmpty())
+    }
+
+    @Test fun crossZoneAlarmAndReminderCardsAndGlanceProjectIntoCurrentZone() {
+        val kolkata = ZoneId.of("Asia/Kolkata")
+        val london = ZoneId.of("Europe/London")
+        val ny = ZoneId.of("America/New_York")
+        // 2026-12-28 00:30 IST == 2026-12-27 19:00 GMT == 2026-12-27 14:00 EST (crosses midnight in London & NY).
+        val istTarget = ZonedDateTime.of(2026, 12, 28, 0, 30, 0, 0, kolkata)
+        val londonNow = ZonedDateTime.of(2026, 12, 27, 12, 0, 0, 0, london)
+        val nyNow = ZonedDateTime.of(2026, 12, 27, 7, 0, 0, 0, ny)
+
+        // 2026-12-27 17:30 IST == 2026-12-27 12:00 GMT (exact noon in London).
+        val istNoonLondon = ZonedDateTime.of(2026, 12, 27, 17, 30, 0, 0, kolkata)
+        // 2026-12-28 05:30 IST == 2026-12-28 00:00 GMT (exact midnight in London).
+        val istMidnightLondon = ZonedDateTime.of(2026, 12, 28, 5, 30, 0, 0, kolkata)
+
+        var glanceLondon24 = ""
+        var glanceLondon12 = ""
+        var glanceNoon12 = ""
+        var glanceMidnight12 = ""
+        val cardTexts = mutableMapOf<String, List<String>>()
+
+        fun collectCard(label: String, card: com.sh1vvy.companion.cards.Card, now: ZonedDateTime, h24: Boolean) {
+            paparazzi.snapshot {
+                val uk = Configuration(LocalConfiguration.current).apply { setLocales(LocaleList(Locale.UK)) }
+                CompositionLocalProvider(LocalConfiguration provides uk) {
+                    val owner = (LocalView.current as RootForTest).semanticsOwner
+                    Box(Modifier.onGloballyPositioned {
+                        cardTexts[label] = owner.getAllSemanticsNodes(mergingEnabled = false)
+                            .mapNotNull { it.config.getOrNull(SemanticsProperties.Text)?.joinToString("") { s -> s.text } }
+                    }) {
+                        CardView(card, now, 0L, h24, 3.6.dp, { 1f }, { 1f }, {}, {})
+                    }
+                }
+            }
+        }
+
+        paparazzi.snapshot {
+            val uk = Configuration(LocalConfiguration.current).apply { setLocales(LocaleList(Locale.UK)) }
+            CompositionLocalProvider(LocalConfiguration provides uk) {
+                glanceLondon24 = lineText(Glance.Alarm(istTarget), londonNow, h24 = true)
+                glanceLondon12 = lineText(Glance.Alarm(istTarget), londonNow, h24 = false)
+                glanceNoon12 = lineText(Glance.Alarm(istNoonLondon), londonNow, h24 = false)
+                glanceMidnight12 = lineText(Glance.Alarm(istMidnightLondon), londonNow, h24 = false)
+            }
+        }
+
+        assertEquals("Alarm at 19:00", glanceLondon24)
+        assertEquals("alarm at 7:00 pm", glanceLondon12.lowercase(Locale.ROOT))
+        assertEquals("alarm at 12:00 pm", glanceNoon12.lowercase(Locale.ROOT))
+        assertEquals("alarm at 12:00 am", glanceMidnight12.lowercase(Locale.ROOT))
+
+        collectCard("alarmLondon12", AlarmCard("a1", istTarget), londonNow, h24 = false)
+        collectCard("alarmNy24", AlarmCard("a2", istTarget), nyNow, h24 = true)
+        collectCard("alarmMidnightLondon12", AlarmCard("a3", istMidnightLondon), londonNow, h24 = false)
+        collectCard("reminderLondon12", ReminderCard("r1", "Call", istTarget), londonNow, h24 = false)
+        collectCard("reminderNy24", ReminderCard("r2", "Call", istTarget), nyNow, h24 = true)
+
+        // IST Dec 28 00:30 is Today 7:00 pm in London and Today 14:00 in New York (NOT Tomorrow 12:30 am).
+        assertTrue("expected 7:00 pm in London: ${cardTexts["alarmLondon12"]}", cardTexts["alarmLondon12"]!!.any { it == "7:00 pm" })
+        assertTrue("expected Today in London: ${cardTexts["alarmLondon12"]}", cardTexts["alarmLondon12"]!!.any { it == "Today" })
+        assertTrue("expected 14:00 in NY: ${cardTexts["alarmNy24"]}", cardTexts["alarmNy24"]!!.any { it == "14:00" })
+        assertTrue("expected Today in NY: ${cardTexts["alarmNy24"]}", cardTexts["alarmNy24"]!!.any { it == "Today" })
+        // IST Dec 28 05:30 is Tomorrow 12:00 am in London.
+        assertTrue("expected 12:00 am in London: ${cardTexts["alarmMidnightLondon12"]}", cardTexts["alarmMidnightLondon12"]!!.any { it == "12:00 am" })
+        assertTrue("expected Tomorrow in London: ${cardTexts["alarmMidnightLondon12"]}", cardTexts["alarmMidnightLondon12"]!!.any { it == "Tomorrow" })
+        // ReminderCard projects both day and time into now.zone.
+        assertTrue("expected Today at 7 pm in London: ${cardTexts["reminderLondon12"]}", cardTexts["reminderLondon12"]!!.any { it == "Today at 7 pm" })
+        assertTrue("expected Today at 14:00 in NY: ${cardTexts["reminderNy24"]}", cardTexts["reminderNy24"]!!.any { it == "Today at 14:00" })
+    }
+
+    @Test fun largeTextClockAndDateStayWithinViewportInPortraitAndLandscapeAcrossLocales() {
+        val docked = onePlus7.copy(screenWidth = 2340, screenHeight = 1080, orientation = ScreenOrientation.LANDSCAPE)
+        val compactPortrait = DeviceConfig(
+            screenWidth = 1080, screenHeight = 1920, xdpi = 480, ydpi = 480, density = Density.XXHIGH,
+            softButtons = false,
+        )
+        val compactLandscape = compactPortrait.copy(screenWidth = 1920, screenHeight = 1080, orientation = ScreenOrientation.LANDSCAPE)
+        val devices = listOf(
+            "onePlus7Portrait" to onePlus7.copy(fontScale = 2f),
+            "onePlus7Landscape" to docked.copy(fontScale = 2f),
+            "compactPortrait" to compactPortrait.copy(fontScale = 2f),
+            "compactLandscape" to compactLandscape.copy(fontScale = 2f),
+        )
+        val locales = listOf(
+            Locale.UK, Locale.US, Locale.GERMANY,
+            Locale.forLanguageTag("es-ES"), Locale.forLanguageTag("pt-BR"), Locale.forLanguageTag("ar-SA"),
+            Locale.JAPAN,
+        )
+        val zone = ZoneId.of("Asia/Kolkata")
+        val wideDay = ZonedDateTime.of(2026, 9, 30, 20, 8, 0, 0, zone)
+        val noon = ZonedDateTime.of(2026, 9, 30, 12, 0, 0, 0, zone)
+        val midnight = ZonedDateTime.of(2026, 9, 30, 0, 0, 0, 0, zone)
+
+        val failures = mutableListOf<String>()
+        for ((devName, dev) in devices) {
+            paparazzi.unsafeUpdateConfig(dev)
+            for (locale in locales) {
+                for (h24 in listOf(true, false)) {
+                    val at = if (h24) wideDay else noon
+                    for (drift in listOf(Offset(1f, 1f), Offset(-1f, -1f))) {
+                        var nodes: List<Pair<SemanticsConfiguration, Rect>> = emptyList()
+                        paparazzi.snapshot {
+                            val cfg = Configuration(LocalConfiguration.current).apply { setLocales(LocaleList(locale)) }
+                            CompositionLocalProvider(LocalConfiguration provides cfg) {
+                                val owner = (LocalView.current as RootForTest).semanticsOwner
+                                Box(Modifier.onGloballyPositioned {
+                                    nodes = owner.getAllSemanticsNodes(mergingEnabled = false).map { it.config to it.boundsInRoot }
+                                }) {
+                                    StandbyLayout(
+                                        time = clockText(at, h24),
+                                        line = lineText(Glance.Date, at, h24),
+                                        faceLabel = "Face",
+                                        lightAngle = lightAngleAt(at.toLocalTime()),
+                                        pose = { FacePose() },
+                                        drift = { drift },
+                                        ink = { 0.82f },
+                                        wakeWord = Wake.Listening,
+                                        alarm = spokenTime(LocalTime.of(23, 59), h24),
+                                        home = HomeDial("Contai  24°", HomeLine(Glyph.Calendar, "${spokenTime(LocalTime.of(23, 59), h24)}   Walk")),
+                                        digitOffset = Offset(3f, 2f),
+                                    )
+                                }
+                            }
+                        }
+                        for ((cfg, rect) in nodes) {
+                            val txt = cfg.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text } ?: continue
+                            if (rect.left < -1f || rect.top < -1f || rect.right > dev.screenWidth + 1f || rect.bottom > dev.screenHeight + 1f) {
+                                failures += "Day/$devName/${locale.toLanguageTag()}/h24=$h24/drift=$drift '$txt' rect=$rect in ${dev.screenWidth}x${dev.screenHeight}"
+                            }
+                        }
+                    }
+                }
+            }
+            // Night Words mode at midnight with wide date and wake switch.
+            for (h24 in listOf(true, false)) {
+                var nodes: List<Pair<SemanticsConfiguration, Rect>> = emptyList()
+                paparazzi.snapshot {
+                    val cfg = Configuration(LocalConfiguration.current).apply { setLocales(LocaleList(Locale.UK)) }
+                    CompositionLocalProvider(LocalConfiguration provides cfg) {
+                        val owner = (LocalView.current as RootForTest).semanticsOwner
+                        Box(Modifier.onGloballyPositioned {
+                            nodes = owner.getAllSemanticsNodes(mergingEnabled = false).map { it.config to it.boundsInRoot }
+                        }) {
+                            StandbyLayout(
+                                time = clockText(midnight, h24),
+                                line = lineText(Glance.Date, midnight, h24),
+                                faceLabel = "Face",
+                                lightAngle = lightAngleAt(midnight.toLocalTime()),
+                                pose = { poseAt(5.2, wake = 0f, sleep = 1f) },
+                                drift = { Offset(1f, 1f) },
+                                ink = { 0.64f },
+                                wakeWord = Wake.Listening,
+                                alarm = spokenTime(LocalTime.MIDNIGHT, h24),
+                            )
+                        }
+                    }
+                }
+                for ((cfg, rect) in nodes) {
+                    val txt = cfg.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text } ?: continue
+                    if (rect.left < -1f || rect.top < -1f || rect.right > dev.screenWidth + 1f || rect.bottom > dev.screenHeight + 1f) {
+                        failures += "Night/$devName/h24=$h24 '$txt' rect=$rect in ${dev.screenWidth}x${dev.screenHeight}"
+                    }
+                }
+            }
+        }
+        assertTrue("large-text viewport clipping:\n${failures.take(20).joinToString("\n")}", failures.isEmpty())
     }
 }
