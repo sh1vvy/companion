@@ -900,6 +900,32 @@ class FakeMuse:
 
 class WakeTest(unittest.TestCase):
     @mock.patch.dict("os.environ")
+    def test_missing_or_truncated_runner_fails_before_capture(self):
+        from musegadget.wakeword import WakeWordUnavailableError
+
+        with tempfile.TemporaryDirectory() as native:
+            runner = pathlib.Path(native) / "libmuse_wakeword.so"
+            for data in (None, b"", b"\x7fELF"):
+                with self.subTest(data=data):
+                    if data is not None:
+                        runner.write_bytes(data)
+                    microphone = mock.Mock()
+                    with self.assertRaises(WakeWordUnavailableError):
+                        companion_link.listen_for_wake(native, microphone)
+                    microphone.read.assert_not_called()
+
+    @mock.patch.dict("os.environ")
+    @mock.patch("musegadget.wakeword._load_library")
+    def test_rejected_embedded_model_fails_before_capture(self, load):
+        from musegadget.wakeword import WakeWordUnavailableError
+
+        load.return_value.ww_runner_create.return_value = None
+        microphone = mock.Mock()
+        with self.assertRaises(WakeWordUnavailableError):
+            companion_link.listen_for_wake("/native", microphone)
+        microphone.read.assert_not_called()
+
+    @mock.patch.dict("os.environ")
     @mock.patch("musegadget.wakeword.WakeWordDetector")
     def test_resamples_until_first_wake_then_releases(self, factory):
         detector = factory.return_value.__enter__.return_value

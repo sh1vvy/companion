@@ -10,6 +10,7 @@ import com.sh1vvy.companion.muse.WakeRecovery
 import com.sh1vvy.companion.muse.canListen
 import com.sh1vvy.companion.muse.FRAME_BYTES
 import com.sh1vvy.companion.muse.rms
+import com.sh1vvy.companion.muse.wakeEnabled
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import org.junit.Assert.assertEquals
@@ -130,6 +131,67 @@ class WakeTest {
                 } else false
             },
         )
+    }
+
+    @Test fun onlyStoredBooleanTrueOptsIn() {
+        assertFalse(wakeEnabled(emptyMap<String, Any>()))
+        for (value in listOf(null, false, "true", "1", 1, 1L, 1f, setOf("true"))) {
+            assertFalse(wakeEnabled(mapOf("hey_muse" to value)))
+        }
+        assertTrue(wakeEnabled(mapOf("hey_muse" to true)))
+    }
+
+    @Test fun rapidTogglesIgnoreLateStartsDetectionsAndLoadFailures() {
+        val h = Harness()
+        val wake = h.controller
+        wake.setResumed(true)
+        repeat(20) {
+            wake.setEnabled(true)
+            wake.setEnabled(false)
+        }
+        assertTrue(h.started.all { it.cancelled })
+        wake.setEnabled(true)
+        val current = h.started.last()
+        for (old in h.started.dropLast(1)) {
+            wake.onFirstFrame(old)
+            assertFalse(wake.onFinished(old, detected = old.id % 2 == 0, attemptedCapture = false,
+                paired = true, wanted = true, canBeginCall = true))
+        }
+        assertEquals(21, h.started.size)
+        assertEquals(Wake.Starting, wake.state)
+        assertTrue(h.persisted.last())
+        wake.onFirstFrame(current)
+        assertEquals(Wake.Listening, wake.state)
+        wake.setEnabled(false)
+        wake.onFirstFrame(current)
+        assertEquals(Wake.Off, wake.state)
+        assertFalse(h.persisted.last())
+    }
+
+    @Test fun unpairDuringBackoffCannotReviveOldRetryOrOverrideOptOut() {
+        val h = Harness(enabled = true)
+        val wake = h.controller
+        wake.setResumed(true)
+        val old = h.started.single()
+        assertFalse(wake.onFinished(old, detected = false, attemptedCapture = true,
+            paired = true, wanted = true, canBeginCall = true))
+        val retry = h.retries.single().first
+        wake.setLink(Link.Unpaired)
+        assertTrue(old.cancelled)
+        assertEquals(Wake.Off, wake.state)
+        wake.setLink(Link.Connecting)
+        wake.onRetryTimer(retry)
+        wake.setLink(Link.Connected)
+        assertEquals(2, h.started.size)
+        assertTrue(h.persisted.isEmpty())
+        wake.onFirstFrame(h.started.last())
+        assertEquals(Wake.Listening, wake.state)
+        wake.setLink(Link.Unpaired)
+        wake.setEnabled(false)
+        wake.setLink(Link.Connected)
+        assertEquals(Wake.Off, wake.state)
+        assertEquals(2, h.started.size)
+        assertEquals(listOf(false), h.persisted)
     }
 
     @Test fun startsListeningOnlyAfterFirstFrameAndNeverDoubleStarts() {

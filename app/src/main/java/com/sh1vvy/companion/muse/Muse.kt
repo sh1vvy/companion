@@ -193,7 +193,7 @@ class Muse private constructor(private val context: Context) {
     private val _wakeWord = MutableStateFlow(Wake.Off)
     val wakeWord: StateFlow<Wake> = _wakeWord
     private val wake: WakeController<WakeInput> = WakeController(
-        enabled = preferences.all["hey_muse"] == true,
+        enabled = wakeEnabled(preferences.all),
         initialLink = _link.value,
         persistEnabled = { on -> preferences.edit { putBoolean("hey_muse", on) } },
         hasPermission = { context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED },
