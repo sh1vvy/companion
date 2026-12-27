@@ -247,7 +247,7 @@ private fun CallRow(call: CallStrip, lineInk: () -> Float, wide: Boolean) {
         val end = stringResource(R.string.hang_up)
         Row(
             Modifier.heightIn(min = 48.dp).border(1.dp, EndInk.copy(alpha = 0.7f), RoundedCornerShape(50))
-                .pressable(end, call.onEnd).padding(start = 16.dp, end = 20.dp),
+                .pressable(end, onClick = call.onEnd).padding(start = 16.dp, end = 20.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             GlyphIcon(Glyph.Phone, 20.dp, EndInk, Modifier.graphicsLayer { rotationZ = 135f })
@@ -338,7 +338,7 @@ private fun Words(
         }
         if (alarm != null) {
             Row(
-                Modifier.padding(top = 14.dp).graphicsLayer { alpha = lineInk() }.semantics(mergeDescendants = true) {},
+                Modifier.padding(top = 14.dp).graphicsLayer { alpha = lineInk() }.alarmLabel(alarm),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 GlyphIcon(Glyph.Alarm, 18.dp, AlarmInk)

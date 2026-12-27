@@ -102,6 +102,7 @@
     <string name="movie_seats">Seats</string>
     <string name="today_schedule">Schedule</string>
     <string name="today_all_day">All day</string>
+    <string name="delivery_pending">Pending</string>
     <string name="delivery_status">Status</string>
     <string name="reminder_due">Due</string>
     <string name="reminder_snoozed">Snoozed</string>
