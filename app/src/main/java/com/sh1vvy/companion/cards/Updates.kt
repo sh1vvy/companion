@@ -5,9 +5,11 @@ import android.content.Intent
 import androidx.core.net.toUri
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import com.google.gson.Strictness
+import com.google.gson.stream.JsonReader
+import com.google.gson.stream.JsonToken
 import com.sh1vvy.companion.BuildConfig
 import kotlinx.coroutines.ensureActive
-import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.net.URL
@@ -20,25 +22,86 @@ private const val MAX_BYTES = 256L * 1024 * 1024
 
 internal data class Update(val tag: String, val code: Int, val url: String, val digest: String, val bytes: Long)
 
-internal fun parseRelease(json: String, installed: Int): Update? {
-    val release = JSONObject(json)
-    if (release.getBoolean("draft") || release.getBoolean("prerelease")) return null
-    val tag = release.getString("tag_name")
-    require(tag.matches(Regex("""v[0-9]+\.[0-9]+\.[0-9]+""")))
-    val assets = release.getJSONArray("assets")
-    val asset = (0 until assets.length()).map { assets.getJSONObject(it) }.single {
-        it.getString("name").matches(Regex("""companion-[1-9][0-9]*\.apk"""))
+private const val MAX_RELEASE_CHARS = 1024 * 1024
+private val assetStrings = setOf("name", "browser_download_url", "digest")
+private val apkName = Regex("""companion-[1-9][0-9]*\.apk""")
+
+// Stream past unrelated metadata. Android's JSONObject accepts non-JSON syntax and coerces types.
+private inline fun JsonReader.fields(read: (String) -> Unit) {
+    beginObject()
+    val seen = mutableSetOf<String>()
+    while (hasNext()) {
+        val key = nextName()
+        require(seen.add(key))
+        read(key)
     }
-    val name = asset.getString("name")
-    val code = name.removePrefix("companion-").removeSuffix(".apk").toInt()
+    endObject()
+}
+
+private fun JsonReader.readApk(): Map<String, String>? {
+    var apk: Map<String, String>? = null
+    beginArray()
+    while (hasNext()) {
+        val asset = mutableMapOf<String, String>()
+        fields { key ->
+            when {
+                key == "size" && peek() == JsonToken.NUMBER -> asset[key] = nextString()
+                key in assetStrings && peek() == JsonToken.STRING -> asset[key] = nextString()
+                else -> skipValue()
+            }
+        }
+        if (apkName.matches(asset.getValue("name"))) {
+            require(apk == null)
+            apk = asset
+        }
+    }
+    endArray()
+    return apk
+}
+
+internal fun parseRelease(json: String, installed: Int): Update? {
+    require(json.length <= MAX_RELEASE_CHARS)
+    var draft: Boolean? = null
+    var prerelease: Boolean? = null
+    var version: String? = null
+    var apk: Map<String, String>? = null
+    try {
+        JsonReader(json.reader()).use { reader ->
+            reader.strictness = Strictness.STRICT
+            reader.fields { key ->
+                when (key) {
+                    "draft" -> draft = reader.nextBoolean()
+                    "prerelease" -> prerelease = reader.nextBoolean()
+                    "tag_name" -> {
+                        require(reader.peek() == JsonToken.STRING)
+                        version = reader.nextString()
+                    }
+                    "assets" -> apk = reader.readApk()
+                    else -> reader.skipValue()
+                }
+            }
+            require(reader.peek() == JsonToken.END_DOCUMENT)
+        }
+    } catch (_: IOException) {
+        throw IllegalArgumentException()
+    }
+    if (requireNotNull(draft) || requireNotNull(prerelease)) return null
+    val tag = requireNotNull(version)
+    require(tag.matches(Regex("""v[0-9]+\.[0-9]+\.[0-9]+""")))
+    val asset = requireNotNull(apk)
+    val name = asset.getValue("name")
+    val code = requireNotNull(name.removePrefix("companion-").removeSuffix(".apk").toIntOrNull())
     if (code <= installed) return null
     val url = "https://github.com/$REPO/releases/download/$tag/$name"
-    require(asset.getString("browser_download_url") == url)
-    val digest = asset.getString("digest")
+    require(asset.getValue("browser_download_url") == url)
+    val digest = asset.getValue("digest")
     require(digest.matches(Regex("sha256:[a-f0-9]{64}")))
-    return Update(tag, code, url, digest.substringAfter(':'), asset.getLong("size").also {
-        require(it in 1..MAX_BYTES)
-    })
+    val bytes = asset.getValue("size").toLong()
+    require(bytes in 1..MAX_BYTES)
+    val update = Update(tag, code, url, digest.substringAfter(':'), bytes)
+    // All filename characters are ASCII, so this is also the byte count.
+    require(update.filename.length <= 255)
+    return update
 }
 
 private fun <T> fetch(url: String, read: (HttpsURLConnection) -> T): T {
@@ -62,7 +125,7 @@ internal fun latest(): Update? = fetch("https://api.github.com/repos/$REPO/relea
         while (true) {
             val n = reader.read(buffer)
             if (n < 0) break
-            require(result.length + n <= 1024 * 1024)
+            require(result.length + n <= MAX_RELEASE_CHARS)
             result.append(buffer, 0, n)
         }
         result.toString()
