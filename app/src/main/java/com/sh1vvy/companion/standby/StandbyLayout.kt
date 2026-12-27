@@ -85,6 +85,8 @@ fun StandbyLayout(
     weather: String? = null,
     alarm: String? = null,
     call: CallStrip? = null,
+    digitOffset: Offset = Offset.Zero,
+    displayInk: () -> Float = { 1f },
 ) {
     val spot = remember { Spot() }
     BoxWithConstraints(modifier.fillMaxSize().background(Color.Black), Alignment.Center) {
@@ -109,13 +111,13 @@ fun StandbyLayout(
         val face = @Composable {
             Face(
                 pose, lightAngle,
-                Modifier.shrink { lerp(1f, FACE_COMPACT, compact()) }.size(faceSize)
+                Modifier.shrink { lerp(1f, FACE_COMPACT, compact()) }.size(faceSize).graphicsLayer { alpha = displayInk() }
                     .onGloballyPositioned { spot.face = it; onFace(it) }.semantics { contentDescription = faceLabel },
             )
         }
         val words = @Composable {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Words(time, line, clockSize, lineWidth, ink, lineInk, wakeWord, onWakeWord, weather, alarm, compact, keepLine)
+                Words(time, line, clockSize, lineWidth, { ink() * displayInk() }, lineInk, wakeWord, onWakeWord, weather, alarm, compact, keepLine, digitOffset)
                 if (call != null) CallRow(call, lineInk)
             }
         }
@@ -209,14 +211,18 @@ private class Spot {
 private fun Words(
     time: String, line: String, clockSize: Dp, lineWidth: Dp, ink: () -> Float, lineInk: () -> Float,
     wakeWord: Wake?, onWakeWord: (Boolean) -> Unit,
-    weather: String?, alarm: String?, compact: () -> Float, keepLine: Boolean,
+    weather: String?, alarm: String?, compact: () -> Float, keepLine: Boolean, digitOffset: Offset,
 ) {
     // The clock fits the screen, not the font setting. The line under it does follow the setting.
     val clock = with(LocalDensity.current) { clockSize.toSp() }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         BasicText(
             time,
-            Modifier.shrink { lerp(1f, CLOCK_COMPACT, compact()) }.graphicsLayer { alpha = ink() },
+            Modifier.shrink { lerp(1f, CLOCK_COMPACT, compact()) }.graphicsLayer {
+                alpha = ink()
+                translationX = digitOffset.x
+                translationY = digitOffset.y
+            },
             style = TextStyle(
                 color = HearthInk, fontFamily = InstrumentSans, fontSize = clock, lineHeight = clock,
                 textAlign = TextAlign.Center, letterSpacing = (-0.045).em, fontFeatureSettings = "tnum",

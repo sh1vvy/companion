@@ -68,6 +68,15 @@ class StandbyPictures {
 
     @Test fun asleep() = draw("asleep", "11:48", "Alarm at 5:00 AM", LocalTime.of(23, 48), FacePose(eyeOpen = 0f, sleep = 1f), 0.64f)
 
+    @Test fun quietAfternoon() = paparazzi.snapshot("quiet") {
+        StandbyLayout(
+            "14:18", "Sunday, 27 December", "", lightAngleAt(LocalTime.of(14, 18)),
+            { poseAt(5.2, wake = 0f, sleep = 0f) }, { Offset(1f, -1f) }, { 0.6f },
+            digitOffset = com.sh1vvy.companion.standby.digitShift(0),
+            displayInk = { com.sh1vvy.companion.standby.displayInk(1_800_000, true, true) },
+        )
+    }
+
     @Test fun woken() = draw("woken", "2:16", "Alarm at 5:00 AM", LocalTime.of(2, 16), poseAt(5.2, wake = 1f, sleep = 1f), 0.82f)
 
     // In a call.

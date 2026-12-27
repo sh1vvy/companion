@@ -163,18 +163,26 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
     }
     val dayInk = animateFloatAsState(if (alone) 0.6f else 0.82f, tween(4_000), label = "dayInk")
 
+    // A sensor can lift the eyes, never arm the second tap at night or reset the idle timer.
+    val nearby = rememberApproach(prefs.proximity, prefs.motion, !engaged && !deck.customizing && deck.showing == null)
+    val looking = nearby && !awake
+    val care = rememberDisplayCare(touches, prefs.idleDim, prefs.microDim)
     val moving = remember { ValueAnimator.areAnimatorsEnabled() }
     val wake = animateFloatAsState(
-        if (awake) 1f else 0f,
+        if (awake) 1f else if (looking) 0.65f else 0f,
         // Quick and a little springy to wake, slow to settle.
-        if (awake) spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessLow) else tween(2_600, easing = FastOutSlowInEasing),
+        when {
+            awake -> spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessLow)
+            looking -> tween(650)
+            else -> tween(2_600, easing = FastOutSlowInEasing)
+        },
         label = "wake",
     )
     val sleep = animateFloatAsState(if (night) 1f else 0f, tween(4_000, easing = FastOutSlowInEasing), label = "sleep")
     val seconds = rememberFaceClock(
         pace = when {
             !moving -> Pace.Still
-            awake -> Pace.Awake
+            awake || looking -> Pace.Awake
             night -> Pace.Asleep
             else -> Pace.Resting
         },
@@ -194,7 +202,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
         night = { sleep.value },
     )
 
-    MatchTheRoom(night, awake, ringing = ring != null)
+    if (prefs.roomLight) MatchTheRoom(night, awake, ringing = ring != null)
 
     // The chime and buzz, while it rings and the app is in front.
     val ringer = remember { Ringer(context) }
@@ -312,6 +320,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
     val still = { lerp(lerp(dayInk.value, minOf(dayInk.value, 0.64f), sleep.value), 1f, (wake.value * (1f - 0.5f * sleep.value)).coerceIn(0f, 1f)) }
     val tapLabel = stringResource(if (ring != null) R.string.answer else if (inCall) R.string.hang_up else if (link != Link.Unpaired) R.string.talk else R.string.wake)
     val connectLabel = stringResource(if (ring != null) R.string.decline else if (deck.showing != null) R.string.cards_customize else R.string.connect)
+    val customizeLabel = stringResource(R.string.customize)
     val nextLabel = stringResource(R.string.card_next)
     val previousLabel = stringResource(R.string.card_previous)
     val standbyLabel = stringResource(R.string.card_close)
@@ -353,7 +362,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
                 call == Call.On.Listening -> R.string.face_listening
                 call == Call.On.Thinking -> R.string.face_thinking
                 call == Call.On.Speaking -> R.string.face_speaking
-                awake -> R.string.face_awake
+                awake || looking -> R.string.face_awake
                 night -> R.string.face_asleep
                 else -> R.string.face_resting
             },
@@ -361,6 +370,8 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
         lightAngle = lightAngleAt(moment.now.toLocalTime()),
         pose = standbyPose,
         drift = drift,
+        digitOffset = if (prefs.shiftClock && !night) digitShift(moment.now.toEpochSecond() / 60) else Offset.Zero,
+        displayInk = { lerp(care.value, 1f, sleep.value) },
         // A call can last hours, and is about the face: the clock steps back, but the line stays readable.
         ink = { lerp(still(), CALL_INK, talk.value) },
         lineInk = { emphasis.value * lerp(still(), CALL_LINE_INK, talk.value) },
@@ -398,7 +409,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
         modifier = Modifier
             .graphicsLayer { alpha = 1f - ringShown.value }
             .onGloballyPositioned { screenAt = it }
-            .cardSwipes(deck)
+            .cardSwipes(deck, customize = !engaged)
             .pointerInput(ring) {
                 var wasAwake = false
                 detectTapGestures(onLongPress = { held(isFace(it)) }, onTap = { tapped(isFace(it), wasAwake) }, onPress = { at ->
@@ -421,9 +432,10 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
                     true
                 }
                 onLongClick(if (inCall) tapLabel else connectLabel) { held(ring == null); true }
-                if (places.isNotEmpty() && !engaged) customActions = listOfNotNull(
-                    CustomAccessibilityAction(nextLabel) { deck.released(Swipe.Forward); true },
-                    CustomAccessibilityAction(previousLabel) { deck.released(Swipe.Back); true },
+                if (!engaged) customActions = listOfNotNull(
+                    CustomAccessibilityAction(customizeLabel) { deck.customizing = true; true },
+                    if (places.isEmpty()) null else CustomAccessibilityAction(nextLabel) { deck.released(Swipe.Forward); true },
+                    if (places.isEmpty()) null else CustomAccessibilityAction(previousLabel) { deck.released(Swipe.Back); true },
                     if (deck.showing != null) CustomAccessibilityAction(standbyLabel) { deck.close(); true } else null,
                 )
             },
@@ -623,15 +635,74 @@ private data class Glide(val from: Offset, val to: Offset, val since: Double) {
         lerp(from, to, FastOutSlowInEasing.transform(((seconds - since) / DRIFT_S).coerceIn(0.0, 1.0).toFloat()))
 }
 
+@Composable
+private fun rememberApproach(proximity: Boolean, motion: Boolean, standby: Boolean): Boolean {
+    if (!standby || (!proximity && !motion)) return false
+    val context = LocalContext.current
+    val owner = LocalLifecycleOwner.current
+    var nearby by remember(proximity, motion) { mutableStateOf(false) }
+    LaunchedEffect(owner, proximity, motion) {
+        owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            try {
+                context.approaches(proximity, motion).collect {
+                    nearby = true
+                    delay(5_000)
+                    nearby = false
+                }
+            } finally {
+                nearby = false
+            }
+        }
+    }
+    return nearby
+}
+
+/** Sleep between transitions. A long call still gets the face and clock protection. */
+@Composable
+private fun rememberDisplayCare(touches: Int, idleDim: Boolean, microDim: Boolean): State<Float> {
+    val since = remember(touches) { SystemClock.elapsedRealtime() }
+    val owner = LocalLifecycleOwner.current
+    var target by remember { mutableFloatStateOf(1f) }
+    LaunchedEffect(owner, since, idleDim, microDim) {
+        owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                val idle = SystemClock.elapsedRealtime() - since
+                target = displayInk(idle, idleDim, microDim)
+                val phase = idle % DIM_PERIOD_MS
+                when {
+                    microDim && idle >= DIM_PERIOD_MS && phase < DIP_MS -> delay(DIP_MS - phase)
+                    microDim -> delay(DIM_PERIOD_MS - phase)
+                    idleDim && idle < DEEP_IDLE_MS -> delay(DEEP_IDLE_MS - idle)
+                    else -> break
+                }
+            }
+        }
+    }
+    return animateFloatAsState(target, tween(4_000), label = "displayCare")
+}
+
 /** Follows the light in the room, for this app only. Without a light sensor the phone's setting stays. */
 @Composable
 private fun MatchTheRoom(night: Boolean, awake: Boolean, ringing: Boolean = false) {
     val window = LocalActivity.current?.window ?: return
     val context = LocalContext.current
-    val lux by remember { context.roomLight() }.collectAsStateWithLifecycle(null)
+    val owner = LocalLifecycleOwner.current
+    val lux by produceState<Float?>(null, owner, context) {
+        owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            try {
+                context.roomLight().collect { value = it }
+            } finally {
+                value = null
+            }
+        }
+    }
     val level = remember { Animatable(-1f) }
     // Bright enough to notice from across the room while Muse calls, still gentle in the dark.
     val target = lux?.let { brightnessFor(it, night, awake).let { b -> if (ringing) maxOf(b, ringBrightness(night)) else b } } ?: return
+    DisposableEffect(window) {
+        val previous = window.attributes.screenBrightness
+        onDispose { window.attributes = window.attributes.apply { screenBrightness = previous } }
+    }
     // Ignore flicker, so a passing shadow doesn't make the screen pulse.
     var settled by remember { mutableStateOf(target) }
     if (abs(target - settled) > maxOf(0.008f, settled * 0.15f)) settled = target

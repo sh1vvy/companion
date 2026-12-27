@@ -167,7 +167,7 @@ fun rememberDeck(
 }
 
 /** Swipes sideways between standby and the cards, and down back to standby. Taps pass straight through. */
-fun Modifier.cardSwipes(deck: DeckState): Modifier = pointerInput(deck) {
+fun Modifier.cardSwipes(deck: DeckState, customize: Boolean): Modifier = pointerInput(deck, customize) {
     var dx = 0f
     var dy = 0f
     var since = 0L
@@ -175,7 +175,9 @@ fun Modifier.cardSwipes(deck: DeckState): Modifier = pointerInput(deck) {
     detectDragGestures(
         onDragStart = { dx = 0f; dy = 0f; since = System.currentTimeMillis(); deck.touched() },
         onDragEnd = {
-            deck.released(swipeMeans(dx / density, dy / density, System.currentTimeMillis() - since))
+            val swipe = swipeMeans(dx / density, dy / density, System.currentTimeMillis() - since)
+            if (customize && swipe == Swipe.Down && deck.showing == null) deck.customizing = true
+            deck.released(swipe)
         },
         onDragCancel = { deck.released(Swipe.None) },
     ) { change, amount ->

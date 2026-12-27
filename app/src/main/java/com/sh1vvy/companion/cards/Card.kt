@@ -114,6 +114,12 @@ data class CardPrefs(
     val recedeAfterS: Int = 30,
     /** How Muse calling is announced, besides the screen. */
     val ringAlert: RingAlert = RingAlert.Sound,
+    val roomLight: Boolean = true,
+    val proximity: Boolean = false,
+    val motion: Boolean = false,
+    val shiftClock: Boolean = true,
+    val microDim: Boolean = true,
+    val idleDim: Boolean = true,
 ) {
     companion object {
         val RecedeChoices = listOf(10, 30, 60)

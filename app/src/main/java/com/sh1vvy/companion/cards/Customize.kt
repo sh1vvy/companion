@@ -119,6 +119,15 @@ fun Customize(
                     }
                 }
             }
+            Spacer(Modifier.padding(vertical = 16.dp).fillMaxWidth().height(1.dp).background(Rule))
+            BasicText(stringResource(R.string.room_note), Modifier.padding(bottom = 8.dp), style = Note)
+            Switch(stringResource(R.string.customize_room_light), prefs.roomLight) { onChange(prefs.copy(roomLight = it)) }
+            Switch(stringResource(R.string.customize_proximity), prefs.proximity) { onChange(prefs.copy(proximity = it)) }
+            Switch(stringResource(R.string.customize_motion), prefs.motion) { onChange(prefs.copy(motion = it)) }
+            BasicText(stringResource(R.string.care_note), Modifier.padding(top = 18.dp, bottom = 8.dp), style = Note)
+            Switch(stringResource(R.string.customize_shift_clock), prefs.shiftClock) { onChange(prefs.copy(shiftClock = it)) }
+            Switch(stringResource(R.string.customize_micro_dim), prefs.microDim) { onChange(prefs.copy(microDim = it)) }
+            Switch(stringResource(R.string.customize_idle_dim), prefs.idleDim) { onChange(prefs.copy(idleDim = it)) }
             BasicText(stringResource(R.string.customize_night), Modifier.padding(top = 26.dp), style = Note)
         }
     }
@@ -131,7 +140,7 @@ private fun Switch(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
         Modifier.fillMaxWidth().heightIn(min = 52.dp).toggleable(on, role = Role.Switch, onValueChange = onChange),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BasicText(label, Modifier.weight(1f), style = Body)
+        BasicText(label, Modifier.weight(1f).padding(end = 12.dp), style = Body)
         Box(
             Modifier.size(46.dp, 26.dp).background(if (on) Chosen else Track, RoundedCornerShape(50)),
             contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart,

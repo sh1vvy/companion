@@ -20,6 +20,12 @@ class PrefsStore(context: Context) {
             .putBoolean(ALARM, next.showAlarm)
             .putInt(RECEDE, next.recedeAfterS)
             .putString(RING, next.ringAlert.name)
+            .putBoolean("roomLight", next.roomLight)
+            .putBoolean("proximity", next.proximity)
+            .putBoolean("motion", next.motion)
+            .putBoolean("shiftClock", next.shiftClock)
+            .putBoolean("microDim", next.microDim)
+            .putBoolean("idleDim", next.idleDim)
             .apply()
     }
 
@@ -28,6 +34,12 @@ class PrefsStore(context: Context) {
         val shown = file.getStringSet(SHOWN, null)
             ?.mapNotNullTo(HashSet()) { name -> CardKind.entries.firstOrNull { it.name == name } }
         return CardPrefs(
+            roomLight = file.getBoolean("roomLight", defaults.roomLight),
+            proximity = file.getBoolean("proximity", defaults.proximity),
+            motion = file.getBoolean("motion", defaults.motion),
+            shiftClock = file.getBoolean("shiftClock", defaults.shiftClock),
+            microDim = file.getBoolean("microDim", defaults.microDim),
+            idleDim = file.getBoolean("idleDim", defaults.idleDim),
             shown = shown ?: defaults.shown,
             clock24 = when (file.getInt(CLOCK, 0)) { 24 -> true; 12 -> false; else -> null },
             showAlarm = file.getBoolean(ALARM, defaults.showAlarm),

@@ -7,7 +7,13 @@ one thing that matters right now. Built for AMOLED, so most of the screen is swi
 
 **Today:** the standby home. It breathes, blinks, looks around, wakes when you touch it and sleeps from
 10:30pm to 5am. Hold the face to pair it with Muse, Meta's personal assistant. It keeps the screen on while it's in
-front, drifting and dimming so nothing burns in.
+front, drifting and dimming to reduce burn-in.
+
+Swipe down on standby or hold a card to open **Customize**. Room brightness follows the light sensor
+by default. You can also wake the face briefly with a nearby hand or by moving the phone. Both options
+start off and need the corresponding sensor. Readings stay on the phone and are never saved or logged.
+A sensor wake leaves the two-tap night gesture intact. The daytime clock shifts a few extra pixels
+each minute. The face and clock dim briefly every five quiet minutes and further after half an hour.
 
 **Talking:** tap the face and speak. You can speak over Muse to interrupt a reply. While Muse is talking, the phone
 keeps the microphone to itself and only cuts in after about a third of a second of real speech, so its own voice,

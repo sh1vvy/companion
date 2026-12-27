@@ -112,8 +112,7 @@ internal fun todayCard(day: LocalDate, events: List<AgendaItem>, zone: ZoneId): 
 /** Puts the phone's cards on [this], replacing the last lot. Quiet: the phone's own news never pops up by itself. */
 fun Shelf.stock(cards: List<Card>) = restock({ it.id.startsWith(PHONE_CARD) }, cards)
 
-/** shivvy is in Durgapur. */
-val HOME = City.Durgapur
+val HOME = City.Contai
 
 /**
  * Keeps the phone's cards on [shelf] while the screen is up, and asks once for the calendar, so Today has

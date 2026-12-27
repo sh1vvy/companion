@@ -128,4 +128,12 @@
         <item quantity="one">%1$d minute</item>
         <item quantity="other">%1$d minutes</item>
     </plurals>
+    <string name="customize_room_light">Match room brightness</string>
+    <string name="customize_proximity">Wake when a hand comes close</string>
+    <string name="customize_motion">Wake when the phone moves</string>
+    <string name="customize_shift_clock">Shift the daytime digits</string>
+    <string name="customize_micro_dim">Dim briefly every five minutes</string>
+    <string name="customize_idle_dim">Dim further after 30 quiet minutes</string>
+    <string name="room_note">Sensors work only on this screen. Readings stay on your phone. Waking the face never starts a call.</string>
+    <string name="care_note">For the OLED screen</string>
 </resources>
