@@ -30,12 +30,13 @@ LONGEST_S = 6 * 60 * 60
 
 GUIDE = """# Companion
 
-An old Android phone kept on a desk or bedside as a calm, always-on companion. It shows a small face, the
-time and one line of text. Its owner sleeps from 10:30pm to 5am, when it stays dim.
+Portrait or landscape. DayClock can show weather and a rotating line. Dim from 22:30 to 05:00.
+Default weather city: Contai unless the owner specifies another. Live music controls are local and opt-in.
+Hold a card for Customize, including version and optional GitHub updates. Only the owner can install.
 
 `device.health` returns its battery level and whether it is charging.
 To call the owner on Companion, invoke `call.ring` once with {}. It returns ringing or busy.
-Ringing lasts up to 30 seconds. Only if the owner answers will the phone start a voice call.
+Rings for up to 30 seconds, off screen only with Ring when I’m closed enabled. Only if the owner answers will the phone start a voice call.
 Use `cards.show` proactively whenever a glance would help, including while speaking or listening.
 Pick the component that best fits what the owner asked about (movie for films, showtimes or tickets; weather,
 today, alarm, playback, reminder, delivery for their domains; generic for any other concise fact or answer).

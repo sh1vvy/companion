@@ -28,8 +28,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.edit
+import com.sh1vvy.companion.BuildConfig
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -93,10 +103,10 @@ fun Customize(
             if (wide) {
                 Row(horizontalArrangement = Arrangement.spacedBy(56.dp)) {
                     Column(Modifier.weight(1f)) { cards(); music() }
-                    Column(Modifier.weight(1f)) { standby(); calls(); night() }
+                    Column(Modifier.weight(1f)) { standby(); calls(); UpdateCard(); night() }
                 }
             } else {
-                cards(); music(); standby(); calls(); night()
+                cards(); music(); standby(); calls(); UpdateCard(); night()
             }
         }
     }
@@ -231,3 +241,81 @@ private val Track = Color(0xFF2A241F)
 private val Knob = Color(0xFF8A7D6F)
 private val Chosen = Color(0xFFEDBF88)
 private val ChosenInk = Color(0xFF1A120A)
+
+@Composable
+private fun UpdateCard() {
+    val context = LocalContext.current
+    val settings = remember { context.getSharedPreferences("updates", 0) }
+    var enabled by remember { mutableStateOf(settings.getBoolean("github", false)) }
+    Spacer(Modifier.padding(vertical = 18.dp).fillMaxWidth().height(1.dp).background(Rule))
+    BasicText("Companion ${BuildConfig.VERSION_NAME} · Build ${BuildConfig.VERSION_CODE}", style = Body)
+    Switch("Check GitHub for updates", enabled) {
+        enabled = it
+        settings.edit { putBoolean("github", it) }
+    }
+    BasicText("Checks when you open Customize. Downloads only when you tap.", style = Note)
+    if (!enabled) return
+
+    var release by remember { mutableStateOf<Update?>(null) }
+    var apk by remember { mutableStateOf<File?>(null) }
+    var downloading by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("Checking for updates…") }
+    val installHint = "If Android asks, allow installs from Companion, then return and tap Install again."
+    LaunchedEffect(downloading) {
+        try {
+            val update = release
+            if (update == null) {
+                val (found, cached) = withContext(Dispatchers.IO) {
+                    val found = latest()
+                    found to found?.let { cachedUpdate(context, it) }
+                }
+                release = found
+                apk = cached
+                message = when {
+                    found == null -> "No newer release available."
+                    cached != null -> installHint
+                    else -> ""
+                }
+            } else if (downloading) {
+                apk = withContext(Dispatchers.IO) { download(context, update) }
+                message = installHint
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            message = if (downloading) "Couldn’t download or verify the update." else "Couldn’t check. Reopen Customize to retry."
+        } finally {
+            downloading = false
+        }
+    }
+    val ready = apk
+    ReleaseCard(release?.tag, message, downloading, ready != null) {
+        if (ready == null) {
+            message = "Downloading… Keep Customize open."
+            downloading = true
+        } else {
+            try {
+                openInstaller(context, ready)
+            } catch (_: Exception) {
+                apk = null
+                message = "Couldn’t open the installer. Try downloading again."
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ReleaseCard(tag: String?, message: String, downloading: Boolean, ready: Boolean, onTap: () -> Unit) {
+    Column(Modifier.padding(top = 12.dp).fillMaxWidth().border(1.dp, Border, RoundedCornerShape(18.dp)).padding(16.dp)) {
+        if (tag != null) {
+            BasicText("Companion $tag is available", style = Body)
+            if (!downloading) {
+                BasicText(
+                    if (!ready) "Download update" else "Install update",
+                    Modifier.heightIn(min = 48.dp).pressable(null, onTap).padding(vertical = 12.dp), style = Body.copy(color = Chosen),
+                )
+            }
+        }
+        if (message.isNotEmpty()) BasicText(message, style = Note)
+    }
+}
