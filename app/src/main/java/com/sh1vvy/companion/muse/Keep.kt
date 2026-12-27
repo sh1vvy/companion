@@ -44,3 +44,39 @@ fun afterLink(end: String, wanted: Boolean, paired: Boolean, backoff: Backoff): 
 
 /** The service only makes sense once there's a Muse to stay connected to. */
 fun keepsService(link: Link): Boolean = link != Link.Unpaired
+
+/**
+ * When the default network should cut a wait between attempts short. A new network says so at once, as before;
+ * it says so again the moment it becomes usable, since Android reports a network before it's validated (a Wi-Fi to
+ * mobile switch) and an unblocked one (this ROM's per-app network switch, Data Saver) without a new network at all.
+ * Nothing else nudges, so signal-strength changes can't hammer Muse with reconnects.
+ */
+class NetworkWatch {
+    private var current: Long? = null
+    private var validated = false
+    private var blocked = false
+    private val usable get() = validated && !blocked
+
+    /** A new default network. Always worth one more try. */
+    @Synchronized fun available(network: Long): Boolean {
+        current = network
+        validated = false
+        blocked = false
+        return true
+    }
+
+    @Synchronized fun validated(network: Long, now: Boolean): Boolean = change(network) { validated = now }
+
+    @Synchronized fun blocked(network: Long, now: Boolean): Boolean = change(network) { blocked = now }
+
+    @Synchronized fun lost(network: Long) {
+        if (network == current) current = null
+    }
+
+    private inline fun change(network: Long, set: () -> Unit): Boolean {
+        if (network != current) return false
+        val was = usable
+        set()
+        return usable && !was
+    }
+}

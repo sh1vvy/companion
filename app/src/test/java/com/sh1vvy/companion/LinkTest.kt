@@ -5,6 +5,7 @@ import com.sh1vvy.companion.muse.Backoff
 import com.sh1vvy.companion.muse.Holder
 import com.sh1vvy.companion.muse.Holders
 import com.sh1vvy.companion.muse.Link
+import com.sh1vvy.companion.muse.NetworkWatch
 import com.sh1vvy.companion.muse.afterLink
 import com.sh1vvy.companion.muse.keepsService
 import org.junit.Assert.assertEquals
@@ -71,5 +72,53 @@ class LinkTest {
         assertFalse(keepsService(Link.Unpaired))
         assertTrue(keepsService(Link.Connecting))
         assertTrue(keepsService(Link.Connected))
+    }
+
+    @Test fun `a new network always tries again`() {
+        val watch = NetworkWatch()
+        assertTrue(watch.available(1))
+        assertTrue(watch.available(2))   // Wi-Fi to mobile
+    }
+
+    @Test fun `a network tries again once it's validated, and only then`() {
+        val watch = NetworkWatch()
+        watch.available(1)
+        assertFalse(watch.validated(1, false))
+        assertTrue(watch.validated(1, true))
+        assertFalse(watch.validated(1, true))   // signal strength and the like: no reconnect storm
+        assertFalse(watch.validated(1, false))
+        assertTrue(watch.validated(1, true))    // lost and regained validation
+    }
+
+    @Test fun `unblocking a network tries again without a new network`() {
+        val watch = NetworkWatch()
+        watch.available(1)
+        watch.validated(1, true)
+        assertFalse(watch.blocked(1, true))
+        assertFalse(watch.validated(1, true))   // still blocked
+        assertTrue(watch.blocked(1, false))
+        assertFalse(watch.blocked(1, false))
+    }
+
+    @Test fun `blocked from the start, then allowed`() {
+        val watch = NetworkWatch()
+        watch.available(1)
+        assertFalse(watch.blocked(1, true))
+        assertFalse(watch.validated(1, true))
+        assertTrue(watch.blocked(1, false))
+    }
+
+    @Test fun `only the current network counts`() {
+        val watch = NetworkWatch()
+        watch.available(1)
+        watch.available(2)
+        assertFalse(watch.validated(1, true))
+        assertFalse(watch.blocked(1, false))
+        watch.lost(1)                           // the old one going doesn't forget the new one
+        assertTrue(watch.validated(2, true))
+        watch.lost(2)
+        assertFalse(watch.blocked(2, false))
+        assertTrue(watch.available(2))          // back again: a new start
+        assertTrue(watch.validated(2, true))
     }
 }

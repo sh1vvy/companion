@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
@@ -38,8 +39,17 @@ class LinkService : Service() {
     private var holding = false
     private val notice by lazy { RingNotice(this) }
 
+    private val watch = NetworkWatch()
     private val network = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) = muse.retryNow()
+        override fun onAvailable(network: Network) = nudge(watch.available(network.networkHandle))
+        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) =
+            nudge(watch.validated(network.networkHandle, caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)))
+        // Android 10 and newer. Unblocking never calls onAvailable again.
+        override fun onBlockedStatusChanged(network: Network, blocked: Boolean) =
+            nudge(watch.blocked(network.networkHandle, blocked))
+        override fun onLost(network: Network) = watch.lost(network.networkHandle)
+
+        private fun nudge(now: Boolean) { if (now) muse.retryNow() }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
