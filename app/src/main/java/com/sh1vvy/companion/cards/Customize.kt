@@ -154,6 +154,14 @@ fun Customize(
                 onChange(prefs.copy(ringAway = it))
             }
             BasicText(stringResource(R.string.customize_ring_away_about), style = Note)
+            Spacer(Modifier.padding(top = 20.dp, bottom = 6.dp).fillMaxWidth().height(1.dp).background(Rule))
+            BasicText(stringResource(R.string.customize_journal), Modifier.padding(top = 12.dp), style = Body.copy(color = Low))
+            Switch(stringResource(R.string.customize_evening), prefs.eveningPrompt) { onChange(prefs.copy(eveningPrompt = it)) }
+            BasicText(stringResource(R.string.customize_evening_about), style = Note)
+            Switch(stringResource(R.string.customize_muse_journal), prefs.museJournal, Modifier.padding(top = 10.dp)) {
+                onChange(prefs.copy(museJournal = it))
+            }
+            BasicText(stringResource(R.string.customize_muse_journal_about), style = Note)
             BasicText(stringResource(R.string.customize_night), Modifier.padding(top = 26.dp), style = Note)
         }
     }

@@ -80,6 +80,13 @@ import com.sh1vvy.companion.cards.deckOf
 import com.sh1vvy.companion.cards.rememberDeck
 import com.sh1vvy.companion.cards.spokenTime
 import com.sh1vvy.companion.cards.withPhoneAlarm
+import com.sh1vvy.companion.cards.CardAction
+import com.sh1vvy.companion.cards.JournalCard
+import com.sh1vvy.companion.cards.JOURNAL_CARD
+import com.sh1vvy.companion.cards.JournalWrite
+import com.sh1vvy.companion.cards.eveningPromptDue
+import com.sh1vvy.companion.cards.withEvening
+import com.sh1vvy.companion.cards.writeJournal
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -144,7 +151,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
     val song = playback.card
     val musicActive = song?.playing == true
     val places = remember(shelved, moment, prefs, push, song) {
-        deckOf(withPush(withPhoneAlarm(shelved, moment.nextAlarm, moment.now) + listOfNotNull(song), push?.card), prefs)
+        deckOf(withPush(withEvening(withPhoneAlarm(shelved, moment.nextAlarm, moment.now), prefs, moment.now) + listOfNotNull(song), push?.card), prefs)
     }
     val dayHome = !night && call == Call.None && glanceFor(moment.copy(nextAlarm = null)) == Glance.Date
     val deck = rememberDeck(shelf, places, prefs, engaged, push, ring != null, inlineUpdates = dayHome)
@@ -157,8 +164,17 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
         if (talking && playing) offered = true
     }
     val h24 = prefs.clock24 ?: DateFormat.is24HourFormat(context)
-    BackHandler(deck.customizing || deck.showing != null) {
-        if (deck.customizing) deck.customizing = false else deck.close()
+    BackHandler(deck.customizing || deck.writing || deck.showing != null) {
+        if (deck.writing) deck.stopWriting(clear = false) else if (deck.customizing) deck.customizing = false else deck.close()
+    }
+    // The evening question, if chosen: the journal comes forward once, at 10 pm, only onto a quiet standby.
+    val asked = remember { context.getSharedPreferences(EVENING_FILE, Context.MODE_PRIVATE) }
+    LaunchedEffect(moment.now.toLocalTime().hour, moment.now.toLocalTime().minute, prefs.eveningPrompt, engaged) {
+        val askedOn = asked.getString(EVENING_ASKED, null)?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
+        if (!eveningPromptDue(moment.now, prefs, askedOn, engaged) || deck.showing != null || deck.customizing || deck.writing) return@LaunchedEffect
+        val page = places.firstOrNull { it.id == JOURNAL_CARD } ?: return@LaunchedEffect
+        asked.edit().putString(EVENING_ASKED, moment.now.toLocalDate().toString()).apply()
+        deck.show(page)
     }
     // A failure is read in passing. A missed call stays until someone touches the screen, or it was never seen.
     LaunchedEffect(call) {
@@ -445,7 +461,8 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
                 onAction = { action ->
                     deck.touched()
                     haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-                    if (card is PlaybackCard && card.id == LOCAL_PLAYBACK) playback.act(card, action)
+                    if (card is JournalCard && action == CardAction.Write) deck.write(card.evening)
+                    else if (card is PlaybackCard && card.id == LOCAL_PLAYBACK) playback.act(card, action)
                     else shelf.act(card, action)
                 },
                 onClose = deck::close,
@@ -542,9 +559,24 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
             prefs, h24,
             onChange = { next ->
                 if (next.ringAway && !prefs.ringAway) allowRingAway() else store.update { next }
+                // What Muse is told it may do changes, so it's told again.
+                if (next.museJournal != prefs.museJournal) muse.relink()
             },
             onDone = { deck.customizing = false }, onTouch = deck::touched,
             musicAccess = playback.granted, onMusicSettings = playback::settings,
+        )
+    }
+    AnimatedVisibility(deck.writing, enter = fadeIn(tween(220)), exit = fadeOut(tween(320))) {
+        JournalWrite(
+            moment.now.toLocalDate(), deck.draftTitle, deck.draftBody, deck.writingEvening,
+            onTitle = { deck.draftTitle = it }, onBody = { deck.draftBody = it },
+            onSave = {
+                if (context.writeJournal(deck.draftTitle, deck.draftBody)) {
+                    haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                    deck.stopWriting(clear = true)
+                }
+            },
+            onCancel = { deck.stopWriting(clear = true) }, onTouch = deck::touched,
         )
     }
     }
@@ -781,3 +813,6 @@ private const val CARD_NIGHT_INK = 0.6f
 /** Slightly under 1/12 s, to land on that frame instead of the one after it. */
 private const val SLOW_FRAME_MS = 73L
 private const val DRIFT_S = 6.0
+
+private const val EVENING_FILE = "journal_prompt"
+private const val EVENING_ASKED = "asked_on"

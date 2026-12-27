@@ -35,6 +35,8 @@ enum class Glyph(internal val d: String, internal val filled: Boolean = false, i
     Parcel("M2 7l10-5 10 5v10l-10 5-10-5zM2 7l10 5 10-5M12 12v10M7 5l10 5"),
     Ticket("M2 7a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v2.5a2.5 2.5 0 0 0 0 5V17a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-2.5a2.5 2.5 0 0 0 0-5zM15 5.5v2m0 3.5v2m0 3.5v2"),
     Message("M3 4h18v13H9l-5 4v-4H3zM8 9h8M8 13h5"),
+    /** An open notebook, a ribbon down its middle. */
+    Notebook("M2 5c3-1 7-1 10 1v15c-3-2-7-2-10-1zM22 5c-3-1-7-1-10 1v15c3-2 7-2 10-1zM5 9h4m-4 3h4m6-3h4m-4 3h4"),
     Close("M6 6l12 12M18 6 6 18"),
     /** A handset, earpiece up and to the left. Turned 135° it hangs up. */
     Phone("M5.5 3.5h3.2l1.8 4.6-2.3 1.5a11.5 11.5 0 0 0 6.2 6.2l1.5-2.3 4.6 1.8v3.2a2 2 0 0 1-2.2 2A17 17 0 0 1 3.5 5.7a2 2 0 0 1 2-2.2z"),
@@ -49,6 +51,7 @@ val CardKind.glyph: Glyph
         CardKind.Reminder -> Glyph.Bell
         CardKind.Delivery -> Glyph.Parcel
         CardKind.Movie -> Glyph.Ticket
+        CardKind.Journal -> Glyph.Notebook
         CardKind.Generic -> Glyph.Message
     }
 

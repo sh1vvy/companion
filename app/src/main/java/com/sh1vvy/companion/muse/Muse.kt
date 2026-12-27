@@ -5,6 +5,7 @@ import com.sh1vvy.companion.cards.Cards
 import com.sh1vvy.companion.cards.PrefsStore
 import com.sh1vvy.companion.cards.museCard
 import com.sh1vvy.companion.cards.museReminder
+import com.sh1vvy.companion.cards.museJournal
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioRecord
@@ -148,6 +149,15 @@ class Muse private constructor(private val context: Context) {
 
     /** Skips the rest of a wait between attempts, for when the network comes back. */
     fun retryNow() = wake()
+
+    /**
+     * Connects again, if connected, so Muse hears what this phone now offers (a switch in Customize changed it).
+     * Commands are checked again as they arrive, so nothing waits on this to take effect.
+     */
+    fun relink() = stopper.execute {
+        if (wanted && Python.isStarted()) python().callAttr("disconnect")
+        wake()
+    }
 
     private fun startLink() {
         if (!wanted || !paired) return
@@ -450,6 +460,12 @@ class Muse private constructor(private val context: Context) {
             check(synchronized(callGuard) { talking === this })
             return context.museReminder(json)   // a disk write, so outside the lock
         }
+        fun journalAllowed(): Boolean = PrefsStore.now(context).museJournal
+        // Add only. Nothing about the journal goes back, and its words are never logged.
+        fun addJournal(json: String): Boolean {
+            check(synchronized(callGuard) { talking === this })
+            return context.museJournal(json, journalAllowed())
+        }
 
         fun onReady() = change { copy(ready = true) }
         fun onThinking(now: Boolean) = change { copy(thinking = now) }
@@ -484,6 +500,9 @@ class Muse private constructor(private val context: Context) {
         fun showCard(json: String) = Cards.show(museCard(json))
         fun clearCard() = Cards.clear()
         fun addReminder(json: String): Boolean = context.museReminder(json)
+        fun journalAllowed(): Boolean = PrefsStore.now(context).museJournal
+        // Add only. Nothing about the journal goes back, and its words are never logged.
+        fun addJournal(json: String): Boolean = context.museJournal(json, journalAllowed())
 
         fun health(): String {
             val now = context.readMoment()

@@ -145,4 +145,25 @@
         <item quantity="one">%1$d minute</item>
         <item quantity="other">%1$d minutes</item>
     </plurals>
+    <string name="card_journal">Journal</string>
+    <string name="journal_empty">Nothing written yet today.</string>
+    <string name="journal_evening">What got in the way today?</string>
+    <string name="journal_evening_about">One line is enough. Small things count.</string>
+    <string name="journal_write">Write</string>
+    <string name="journal_write_it">Write it down</string>
+    <string name="journal_added">Added to your journal</string>
+    <string name="journal_save">Save</string>
+    <string name="journal_title_hint">What happened?</string>
+    <string name="journal_body_hint">More, if you like</string>
+    <string name="journal_private">Kept only on this phone. Nothing here is sent anywhere.</string>
+    <string name="cancel">Cancel</string>
+    <string name="customize_journal">Journal</string>
+    <string name="customize_evening">Evening question</string>
+    <string name="customize_evening_about">At 10 pm the journal comes up once and asks what got in the way today.</string>
+    <string name="customize_muse_journal">Muse can add entries</string>
+    <string name="customize_muse_journal_about">Only when you ask it to. Muse can add to the journal, but never read, list or delete what’s in it. Entries stay on this phone.</string>
+    <plurals name="journal_earlier">
+        <item quantity="one">%1$d earlier</item>
+        <item quantity="other">%1$d earlier</item>
+    </plurals>
 </resources>

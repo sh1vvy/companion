@@ -52,6 +52,8 @@ data class CardData(
     val pushed: Card? = null,
     /** The minute this was read, so time passing is news too: a reminder comes due. */
     val minute: Instant = Instant.EPOCH,
+    /** Today's journal, read only for this phone's own card. Null where it isn't read at all. */
+    val journal: List<JournalEntry>? = null,
 )
 
 private val changes = MutableStateFlow(0L)
@@ -135,7 +137,8 @@ fun Context.cardData(city: City): Flow<CardData> {
         CardData(now.toLocalDate(), agenda(now), null,
             alarm?.let { Instant.ofEpochMilli(it.triggerTime).atZone(now.zone) },
             todayReminders(store.all.keys, now),
-            minute = now.truncatedTo(java.time.temporal.ChronoUnit.MINUTES).toInstant())
+            minute = now.truncatedTo(java.time.temporal.ChronoUnit.MINUTES).toInstant(),
+            journal = journal.day(now.toLocalDate()))
     }
     // The cache keeps a good forecast for 15 minutes but retries a failed one after a minute.
     val forecast = ticks(60_000).map { weather(city) }.onStart { emit(null) }

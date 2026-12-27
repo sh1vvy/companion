@@ -35,6 +35,14 @@ class DeckState internal constructor(private val scope: CoroutineScope) {
     var last by mutableStateOf<Card?>(null)
         private set
     var customizing by mutableStateOf(false)
+    /** The journal's writing page is open. It closes after a few quiet minutes; the draft waits here meanwhile. */
+    var writing by mutableStateOf(false)
+        private set
+    /** Opened from the evening question, so the page asks it too. */
+    var writingEvening by mutableStateOf(false)
+        private set
+    var draftTitle by mutableStateOf("")
+    var draftBody by mutableStateOf("")
     /** Bumped by every touch, so the wait to recede starts over. */
     var touches by mutableIntStateOf(0)
         private set
@@ -78,8 +86,25 @@ class DeckState internal constructor(private val scope: CoroutineScope) {
 
     fun close() {
         customizing = false
+        writing = false
         show(null)
     }
+
+    fun write(evening: Boolean) {
+        writingEvening = evening
+        writing = true
+        touched()
+    }
+
+    /** Leaves the page. A saved entry's draft is gone; a cancelled one is too, on purpose. */
+    fun stopWriting(clear: Boolean) {
+        writing = false
+        if (clear) { draftTitle = ""; draftBody = "" }
+        touched()
+    }
+
+    /** Closed by time alone: the words wait in memory, never on disk, until it's opened again. */
+    internal fun writingTimedOut() { writing = false }
 
     /** Forgets a card that's gone from the shelf; if it was up, standby comes back. */
     internal fun keepUp(deck: List<Card>) {
@@ -157,8 +182,8 @@ fun rememberDeck(
         val inline = inlineUpdates && !state.open && (card is DeliveryCard || (card is PlaybackCard && card.playing))
         if (!inline && arrivalShows(card, prefs, engaged, ringing)) state.show(card)
     }
-    LaunchedEffect(state.showing, state.touches, prefs.recedeAfterS, state.customizing) {
-        if (state.showing == null || state.customizing) return@LaunchedEffect
+    LaunchedEffect(state.showing, state.touches, prefs.recedeAfterS, state.customizing, state.writing) {
+        if (state.showing == null || state.customizing || state.writing) return@LaunchedEffect
         delay(prefs.recedeAfterS * 1000L)
         state.close()
     }
@@ -166,6 +191,11 @@ fun rememberDeck(
         if (!state.customizing) return@LaunchedEffect
         delay(CUSTOMIZE_MS)
         state.customizing = false
+    }
+    LaunchedEffect(state.writing, state.touches) {
+        if (!state.writing) return@LaunchedEffect
+        delay(WRITING_MS)
+        state.writingTimedOut()
     }
     return state
 }
@@ -193,3 +223,5 @@ fun Modifier.cardSwipes(deck: DeckState): Modifier = pointerInput(deck) {
 private const val ARRIVE_FROM = 0.3f
 private const val RECEDE_MS = 900
 private const val CUSTOMIZE_MS = 60_000L
+/** Long enough to think between lines; short enough that a forgotten page never sits lit for hours. */
+private const val WRITING_MS = 4 * 60_000L
