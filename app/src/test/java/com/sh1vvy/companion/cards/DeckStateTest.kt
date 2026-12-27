@@ -37,8 +37,9 @@ class DeckStateTest {
         deck.keepUp(cards)
         deck.released(Swipe.Forward)
         settled(cards.first())
+        deck.startDrag()
         deck.dragged(0f, 240f)
-        deck.released(Swipe.Down, customize = true)
+        deck.finishDrag(Swipe.Down, customize = true)
         assertFalse(deck.customizing)
         assertEquals(null, deck.showing)
         deck.released(Swipe.Down, customize = true)
@@ -54,11 +55,13 @@ class DeckStateTest {
         deck.keepUp(cards)
         repeat(40) {
             deck.released(Swipe.Forward)
+            deck.startDrag()
             deck.dragged(0f, 160f)
-            deck.released(Swipe.None)
+            deck.finishDrag(Swipe.None)
             deck.released(Swipe.Back)
+            deck.startDrag()
             deck.dragged(-240f, 0f)
-            deck.released(Swipe.None)
+            deck.finishDrag(Swipe.None)
         }
         settled(null)
     }
@@ -100,9 +103,10 @@ class DeckStateTest {
                             deck.show(shelf[position - 1])
                         }
                         6 -> {
+                            deck.startDrag()
                             deck.dragged(240f, -10f)
                             deck.dragged(-5f, 120f)
-                            deck.released(Swipe.None)
+                            deck.finishDrag(Swipe.None)
                         }
                         else -> deck.touched()
                     }
@@ -117,6 +121,47 @@ class DeckStateTest {
                 }
             }
         }
+    }
+
+    @Test fun dismissingARemovedCardDoesNotOpenCustomizeOnRefill() = withDeck {
+        deck.keepUp(cards)
+        deck.show(cards.first())
+        settled(cards.first())
+        deck.startDrag()
+        deck.dragged(0f, 180f)
+        deck.keepUp(emptyList())
+        deck.keepUp(cards)
+        deck.finishDrag(Swipe.Down, customize = true)
+        settled(null)
+        assertFalse(deck.customizing)
+    }
+
+    @Test fun ringClosingAnInCallCardCancelsItsPendingSwipe() = withDeck {
+        deck.keepUp(cards)
+        deck.released(Swipe.Forward, customize = false)
+        settled(cards.first())
+        deck.startDrag()
+        deck.dragged(-220f, 0f)
+        deck.close()
+        deck.finishDrag(Swipe.Forward, customize = false)
+        settled(null)
+    }
+
+    @Test fun doneAndUndoBeforeRedrawSurviveDismissAndReopen() = withDeck {
+        val reminder = ReminderCard("r", "R", java.time.ZonedDateTime.parse("2026-12-27T12:00Z"))
+        val shelf = Shelf()
+        shelf.put(reminder)
+        val prior = mutableListOf<Boolean>()
+        shelf.onAction = { card, _ -> prior += (card as ReminderCard).done }
+        deck.keepUp(shelf.cards.value)
+        deck.released(Swipe.Forward)
+        settled(reminder)
+        repeat(2) { shelf.act(reminder, CardAction.Done) }
+        deck.released(Swipe.Down)
+        deck.keepUp(shelf.cards.value)
+        deck.released(Swipe.Back)
+        settled(reminder)
+        assertEquals(listOf(false, true), prior)
     }
 
     // Start each launch immediately and advance only on explicit frames. Child failures fail the test.
