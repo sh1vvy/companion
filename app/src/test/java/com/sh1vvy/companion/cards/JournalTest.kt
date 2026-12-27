@@ -154,4 +154,70 @@ class JournalTest {
         assertFalse(unwritable.add(entry, zone))
         assertEquals(emptyList<JournalEntry>(), unwritable.day(LocalDate.of(2026, 12, 28)))
     }
+
+    @Test fun appendAfterTornTailKeepsTheNextEntry() {
+        val book = JournalBook(folder.root)
+        val day = now.toLocalDate()
+        val file = folder.root.resolve("$day.jsonl")
+        val torn = """{"at":12"""
+        file.writeText(torn)
+        val entry = JournalEntry(now.toInstant(), "A")
+        assertTrue(book.add(entry, zone))
+        assertTrue(file.readText().startsWith(torn))
+        assertTrue(book.day(day) == listOf(entry))
+    }
+
+    @Test fun completeUnterminatedRecordAndIdenticalAddsSurviveReopening() {
+        val day = now.toLocalDate()
+        val entry = JournalEntry(now.toInstant(), "A")
+        folder.root.resolve("$day.jsonl").writeText(entry.line())
+        assertTrue(JournalBook(folder.root).add(entry, zone))
+        assertTrue(JournalBook(folder.root).day(day) == listOf(entry, entry))
+    }
+
+    @Test fun corruptAndOversizedRowsCannotCrowdOutAValidSave() {
+        val day = now.toLocalDate()
+        val entry = JournalEntry(now.toInstant(), "A")
+        val file = folder.root.resolve("$day.jsonl")
+        file.bufferedWriter().use { out ->
+            out.appendLine(entry.line())
+            repeat(JOURNAL_PER_DAY - 3) { out.appendLine(entry.copy(title = " ").line()) }
+            out.appendLine(entry.copy(title = "a".repeat(JOURNAL_TITLE_CHARS + 1)).line())
+            out.appendLine(entry.copy(body = "b".repeat(JOURNAL_BODY_CHARS + 1)).line())
+            out.appendLine(entry.copy(body = "c".repeat(100_000)).line())
+        }
+        val book = JournalBook(folder.root)
+        val next = entry.copy(at = entry.at.plusSeconds(1))
+        assertTrue(book.add(next, zone))
+        assertTrue(book.day(day) == listOf(entry, next))
+    }
+
+    @Test fun fullYearEndPageDoesNotBlockLocalMidnight() {
+        val book = JournalBook(folder.root)
+        val midnight = LocalDate.of(2027, 1, 1).atStartOfDay(zone)
+        val first = JournalEntry(midnight.toInstant(), "A")
+        val last = first.copy(at = first.at.minusMillis(1))
+        repeat(JOURNAL_PER_DAY) { assertTrue(book.add(last, zone)) }
+        assertFalse(book.add(last, zone))
+        assertTrue(book.add(first, zone))
+        assertTrue(book.day(midnight.toLocalDate()) == listOf(first))
+        assertEquals(JOURNAL_PER_DAY, book.day(midnight.toLocalDate().minusDays(1)).size)
+    }
+
+    @Test fun neverAcknowledgeAnOversizedEntryThatCannotBeReadBack() {
+        val book = JournalBook(folder.root)
+        val invalid = JournalEntry(now.toInstant(), "A", "b".repeat(JOURNAL_BODY_CHARS + 1))
+        assertFalse(book.add(invalid, zone))
+        assertTrue(book.day(now.toLocalDate()).isEmpty())
+    }
+
+    @Test fun duplicateRowsDoNotHideAnExistingRecordBeyondTheQuota() {
+        val day = now.toLocalDate()
+        val entry = JournalEntry(now.toInstant(), "A")
+        val last = entry.copy(at = entry.at.plusSeconds(1))
+        folder.root.resolve("$day.jsonl").writeText((entry.line() + "\n").repeat(JOURNAL_PER_DAY) + last.line())
+        val book = JournalBook(folder.root)
+        assertTrue(book.day(day).last() == last)
+        assertFalse(book.add(entry, zone))
+    }
 }
