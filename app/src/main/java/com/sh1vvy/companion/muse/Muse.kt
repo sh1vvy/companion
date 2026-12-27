@@ -2,6 +2,7 @@ package com.sh1vvy.companion.muse
 
 import android.Manifest
 import com.sh1vvy.companion.cards.Cards
+import com.sh1vvy.companion.cards.PrefsStore
 import com.sh1vvy.companion.cards.museCard
 import android.content.Context
 import android.content.pm.PackageManager
@@ -138,6 +139,7 @@ class Muse private constructor(private val context: Context) {
 
     fun release(who: Holder) {
         if (!holders.release(who)) return
+        // Nobody left to keep the link, so nobody left to ring for.
         synchronized(callGuard) { (_call.value as? Call.Ringing)?.let { finishRing(it, Reply.Cancelled) } }
         wake()
         stopper.execute { if (!wanted && Python.isStarted()) python().callAttr("disconnect") }
@@ -194,7 +196,11 @@ class Muse private constructor(private val context: Context) {
     private var talking: Talk? = null   // guarded by callGuard, with _call
 
     private val main = Handler(Looper.getMainLooper())
-    private var standby = false
+    private val _standby = MutableStateFlow(false)
+    /** Standby is on screen, so it draws and sounds any ring itself. */
+    val standbyShown: StateFlow<Boolean> = _standby
+    private val standby get() = _standby.value
+    private val ringAway get() = PrefsStore.now(context).ringAway
     private var respond: ((Reply) -> Unit)? = null
 
     private val preferences = context.getSharedPreferences("standby", Context.MODE_PRIVATE)
@@ -281,6 +287,7 @@ class Muse private constructor(private val context: Context) {
 
     private fun setCall(next: Call) {
         if (_call.value.active && !next.active) Cards.clear()
+        if (next !== _answering.value) _answering.value = null
         _call.value = next
         refreshWake()
     }
@@ -295,13 +302,14 @@ class Muse private constructor(private val context: Context) {
     }
 
     fun standbyVisible(visible: Boolean) = synchronized(callGuard) {
-        standby = visible
-        if (!visible) (_call.value as? Call.Ringing)?.let { finishRing(it, Reply.Cancelled) }
+        _standby.value = visible
+        // With ringing away allowed, the notification takes over from the screen.
+        if (!visible && !ringAway) (_call.value as? Call.Ringing)?.let { finishRing(it, Reply.Cancelled) }
     }
 
     /** For an authenticated standby invitation. Null means busy. Replies arrive on the main thread. */
     fun incomingCall(onReply: (Reply) -> Unit): Call.Ringing? = synchronized(callGuard) {
-        if (!standby || !wanted || link.value != Link.Connected || !_call.value.available) return null
+        if (!mayRing(standby, ringAway, wanted, link.value, _call.value)) return null
         val ring = Call.Ringing(SystemClock.uptimeMillis() + 30_000L)
         respond = onReply
         setCall(ring)
@@ -311,6 +319,20 @@ class Muse private constructor(private val context: Context) {
 
     fun cancel(ring: Call.Ringing) = synchronized(callGuard) { finishRing(ring, Reply.Cancelled) }
     fun decline(ring: Call.Ringing) = synchronized(callGuard) { finishRing(ring, Reply.Declined) }
+
+    /** Decline from the notification. [until] names the ring it was posted for. */
+    fun declineRing(until: Long) = synchronized(callGuard) { sameRing(_call.value, until)?.let { finishRing(it, Reply.Declined) } }
+
+    private val _answering = MutableStateFlow<Call.Ringing?>(null)
+    /**
+     * A ring Answer was pressed for in the notification. Standby answers it as soon as it shows, the same way
+     * as its own Answer button, so the microphone is only ever opened from the screen.
+     */
+    val answering: StateFlow<Call.Ringing?> = _answering
+
+    fun askToAnswer(until: Long) = synchronized(callGuard) { _answering.value = sameRing(_call.value, until) }
+
+    fun answeringHandled() { _answering.value = null }
 
     // Under callGuard. Never run link code while holding the lock.
     private fun finishRing(ring: Call.Ringing, reply: Reply, failure: Call.Why? = null) {
@@ -359,6 +381,15 @@ class Muse private constructor(private val context: Context) {
                 setCall(callEnd(if (talk.audio.interrupted) "ended" else end, talk.ready))
             }
         }
+    }
+
+    /**
+     * The app went behind something or the screen went off. A call ends, since nothing listens from the
+     * background. A ring goes on as a notification if shivvy allowed that, and ends otherwise.
+     */
+    fun leftScreen() {
+        if (ringAway && synchronized(callGuard) { _call.value is Call.Ringing }) return
+        hangUp()
     }
 
     /** Silent and deaf at once; telling Muse goodbye happens in the background. */

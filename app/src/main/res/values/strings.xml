@@ -37,6 +37,8 @@
     <string name="call_unreachable">I couldn’t reach Muse</string>
     <string name="call_dropped">I lost Muse. Tap to try again</string>
 
+    <string name="ring_channel">Muse calling</string>
+    <string name="ring_channel_about">Muse calling while I’m closed, if chosen in Customize. Says only that Muse is calling.</string>
     <string name="link_channel">Staying with Muse</string>
     <string name="link_channel_about">Keeps me reachable by Muse while the screen is off. It never listens.</string>
     <string name="link_with_muse">Here for Muse</string>
@@ -124,6 +126,8 @@
     <string name="ring_sound">Sound</string>
     <string name="ring_vibrate">Vibrate</string>
     <string name="ring_silent">Silent</string>
+    <string name="customize_ring_away">Ring when I’m closed</string>
+    <string name="customize_ring_away_about">Muse can light the screen to call, even over the lock screen. It only says Muse is calling, and nothing listens until you answer.</string>
     <string name="customize_night">Night runs from 10:30 pm to 5 am. Tap once to wake, again to talk. Hold a card to come back here.</string>
     <plurals name="seconds">
         <item quantity="one">%1$d second</item>

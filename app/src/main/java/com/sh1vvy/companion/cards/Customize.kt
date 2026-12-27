@@ -150,6 +150,10 @@ fun Customize(
                     }
                 }
             }
+            Switch(stringResource(R.string.customize_ring_away), prefs.ringAway, Modifier.padding(top = 10.dp)) {
+                onChange(prefs.copy(ringAway = it))
+            }
+            BasicText(stringResource(R.string.customize_ring_away_about), style = Note)
             BasicText(stringResource(R.string.customize_night), Modifier.padding(top = 26.dp), style = Note)
         }
     }
@@ -157,9 +161,9 @@ fun Customize(
 
 /** A line of words with a soft switch at its end; the whole line toggles. */
 @Composable
-private fun Switch(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
+private fun Switch(label: String, on: Boolean, modifier: Modifier = Modifier, onChange: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 52.dp).toggleable(on, role = Role.Switch, onValueChange = onChange),
+        modifier.fillMaxWidth().heightIn(min = 52.dp).toggleable(on, role = Role.Switch, onValueChange = onChange),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         BasicText(label, Modifier.weight(1f), style = Body)
