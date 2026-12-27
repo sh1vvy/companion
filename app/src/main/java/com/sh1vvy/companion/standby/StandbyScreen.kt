@@ -120,7 +120,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
     val store = remember { PrefsStore(context) }
     val prefs by store.prefs.collectAsStateWithLifecycle()
     val shelf = Shelf.Main
-    KeepCardsFresh(shelf)
+    KeepCardsFresh(shelf, prefs.weatherCity)
     val shelved by shelf.cards.collectAsStateWithLifecycle()
     val push by Cards.pushed.collectAsStateWithLifecycle()
     val places = remember(shelved, moment, prefs, push) {

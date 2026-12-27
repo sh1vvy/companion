@@ -1,5 +1,10 @@
 package com.sh1vvy.companion
 
+import com.sh1vvy.companion.cards.WeatherCard
+import com.sh1vvy.companion.cards.CardStage
+import com.sh1vvy.companion.cards.CardDeckView
+import com.sh1vvy.companion.standby.CallStrip
+import java.time.ZonedDateTime
 import androidx.compose.ui.geometry.Offset
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
@@ -117,6 +122,25 @@ class StandbyPictures {
             "dockedHearing", "4:05", "I’m listening", LocalTime.of(16, 5), FacePose(wake = 1f).during(listening = 1f), 0.6f,
             lineInk = 0.85f, listening = heard(2340f, 1080f),
         )
+    }
+
+    @Test fun dockedCallCard() {
+        paparazzi.unsafeUpdateConfig(onePlus7.copy(screenWidth = 2340, screenHeight = 1080, orientation = ScreenOrientation.LANDSCAPE))
+        val field = heard(2340f, 1080f)
+        val card = WeatherCard("w", "Contai", 23, "Partly cloudy")
+        paparazzi.snapshot("dockedCallCard") {
+            StandbyLayout(
+                "20:08", "I’m listening", "", 0f, { FacePose(wake = 1f).during(listening = 1f) },
+                { Offset(1f, 1f) }, { 0.6f }, listening = field, keepLine = true,
+                call = CallStrip("1:07:23") {},
+                cards = CardStage({ 1f }) { unit ->
+                    CardDeckView(
+                        listOf(card), card, ZonedDateTime.parse("2026-12-27T20:08:00+05:30"),
+                        0L, true, unit, { 1f }, { 0.92f },
+                    )
+                },
+            )
+        }
     }
 
     @Test fun blocked() = draw("blocked", "20:08", "Allow the microphone in App info", LocalTime.of(20, 8), FacePose(wake = 1f), 1f)

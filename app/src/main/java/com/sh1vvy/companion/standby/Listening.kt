@@ -73,6 +73,7 @@ class Listening(seed: Long = 7) {
     private var base = 0f
     private var shift = 0f
     private var wide = false
+    private var cardShare = 0f
     private var level = FloatArray(0)
     private var target = FloatArray(0)
 
@@ -244,7 +245,7 @@ class Listening(seed: Long = 7) {
         val span = width + 2 * DRIFT_DP * density
         cols = floor(span / pitch).toInt() + 1
         ox = (width - (cols - 1) * pitch) / 2
-        fullRows = max(3, floor(height * (if (wide) 0.175f else 0.16f) / pitch).toInt())
+        fullRows = max(3, floor(height * (if (wide) 0.115f else 0.16f) / pitch).toInt())
         level = FloatArray(cols)
         target = FloatArray(cols)
         sprites = null
@@ -298,12 +299,14 @@ class Listening(seed: Long = 7) {
         val advance = LETTER_DP * density
         // Docked, the face is on the left and the words stay under it, clear of the line on the right.
         val margin = 24 * density
-        val left = if (wide) width * 0.12f + shift else margin
-        val right = if (wide) width * 0.58f + shift else width - margin
+        // Keep a full word in the gap between panes when a card moves the clock under the face.
+        val band = max(width * 0.185f, LETTERS * advance)
+        val left = if (wide) width * 0.28f - band / 2 else margin
+        val right = if (wide) left + band else width - margin
         val span = len * advance
         // Read left to right, like the sentence they came from: after the last word, or back at the start
         // of the line once it's full or quiet. The second row is for when the first is still taken there.
-        val start = left + (right - left) * 0.1f + shift * 0.5f
+        val start = left + (right - left) * 0.1f + (if (wide) 0f else shift * 0.5f)
         if ((0 until WORDS).none { it != w && wordLive(it) }) cursor = start
         // A partial batch can leave gaps on either row. Look beyond the first occupied slot.
         var x = if (cursor + span <= right) cursor else left
@@ -357,7 +360,8 @@ class Listening(seed: Long = 7) {
 
     // ---- drawing ----
 
-    fun draw(scope: DrawScope, ear: Offset, driftX: Float, driftY: Float) {
+    fun draw(scope: DrawScope, ear: Offset, driftX: Float, driftY: Float, compact: Float = 0f) {
+        cardShare = if (scope.size.width > scope.size.height) compact.coerceIn(0f, 1f) else 0f
         val now = clock.longValue
         val dt = if (drawnAt < 0 || now < 0) 0f else ((now - drawnAt) / 1e9f).coerceIn(0f, 0.05f)
         drawnAt = now
@@ -474,6 +478,8 @@ class Listening(seed: Long = 7) {
         val dp = density
         val adv = LETTER_DP * dp
         val cell = CELL_DP * dp
+        // Apply the current drift even to words already in flight as the card opens.
+        val offset = if (wide) shift + width * 0.22f * cardShare else 0f
         val ember = Palette.Ember.toArgb()
         val core = Palette.EmberCore.toArgb()
         for (w in 0 until WORDS) {
@@ -482,7 +488,7 @@ class Listening(seed: Long = 7) {
             for (i in 0 until wordLen[w]) {
                 val glyph = GLYPHS[wordGlyph[w * LETTERS + i]]
                 val n = glyph.size / 2
-                val cx = wordX[w] + i * adv + adv / 2
+                val cx = wordX[w] + i * adv + adv / 2 + offset
                 val peelAt = peel(i).toFloat()
                 val rise = min(age, peelAt) * RISE_DP * dp
                 if (age < peelAt) {
@@ -549,7 +555,8 @@ class Listening(seed: Long = 7) {
         val dy = y - ear.y
         // In portrait sweep below the line, then rise along the outside of the clock.
         val rim = width - (18 + jitter * 9) * density
-        val x1 = if (wide) x + (ear.x - x) * 0.15f else rim
+        val liftX = x + (ear.x - x) * 0.15f
+        val x1 = if (wide) liftX + (width * 0.5f + shift - liftX) * cardShare else rim
         val y1 = if (wide) y - dy * 0.45f else y - 12 * density
         val x2 = if (wide) ear.x + (44 + jitter * 26) * density else rim
         val y2 = ear.y + dy * 0.32f + jitter * 18 * density

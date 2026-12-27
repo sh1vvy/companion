@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -102,46 +103,74 @@ fun StandbyLayout(
             translationY = minOf(at.y, lowest) * (if (wide) DRIFT_Y_WIDE else DRIFT_Y).toPx() * lerp(1f, CARD_DRIFT, card)
         }
         val compact = { cards?.compact?.invoke() ?: 0f }
-        val faceSize = if (wide) min(maxHeight * 0.86f, maxWidth * 0.42f) else min(maxWidth * 0.72f, maxHeight * 0.42f)
-        val clockSize = if (wide) min(maxWidth * 0.145f, 150.dp) else min(maxWidth * 0.21f, 150.dp)
-        val gap = maxWidth * 0.03f
-        val lineWidth = if (wide) maxWidth * 0.46f else maxWidth - (DRIFT_X + 8.dp) * 2
+        // Reserve the bottom throughout a call so changing turns never moves the controls.
+        val talking = wide && (call != null || listening != null)
+        val lane = (maxWidth - DRIFT_X * 2) * 0.47f
+        val room = if (talking) maxHeight * 0.82f else maxHeight
+        val faceSize = if (wide) min(room - DRIFT_Y_WIDE * 2, lane) else min(maxWidth * 0.72f, maxHeight * 0.42f)
+        val clockSize = if (wide) min(min(lane * 0.39f, room * 0.34f), 150.dp) else min(maxWidth * 0.21f, 150.dp)
+        val lineWidth = if (wide) lane else maxWidth - (DRIFT_X + 8.dp) * 2
         val face = @Composable {
             Face(
                 pose, lightAngle,
-                Modifier.shrink { lerp(1f, FACE_COMPACT, compact()) }.size(faceSize)
+                Modifier.shrink { if (wide) 1f else lerp(1f, FACE_COMPACT, compact()) }.size(faceSize)
                     .onGloballyPositioned { spot.face = it; onFace(it) }.semantics { contentDescription = faceLabel },
             )
         }
         val words = @Composable {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Words(time, line, clockSize, lineWidth, ink, lineInk, wakeWord, onWakeWord, weather, alarm, compact, keepLine)
-                if (call != null) CallRow(call, lineInk)
+                if (call != null) CallRow(call, lineInk, wide)
             }
         }
-        val unit = cardUnit(maxWidth, maxHeight)
-        val stage = @Composable {
-            if (cards != null) Box(Modifier.fold(vertical = !wide, share = compact)) { cards.content(unit) }
-        }
-
+        val unit = cardUnit(maxWidth, room)
         if (wide) {
-            Row(drifting, Arrangement.Center, Alignment.CenterVertically) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    face()
-                    // Beside a card the clock sits under the face, as it does upright.
-                    if (cards != null) Box(Modifier.fold { compact() }) { words() }
+            // Measure each pane independently. The same clock and End target travel below
+            // the face while the card takes their place, without squeezing the incoming card.
+            Layout(
+                content = {
+                    Box { face() }
+                    Box { words() }
+                    Box { cards?.content?.invoke(unit) }
+                },
+                modifier = drifting.fillMaxSize(),
+            ) { children, bounds ->
+                val w = bounds.maxWidth
+                val h = room.roundToPx()
+                val limits = bounds.copy(minWidth = 0, minHeight = 0, maxWidth = lane.roundToPx(), maxHeight = h)
+                val head = children[0].measure(limits)
+                val clock = children[1].measure(limits)
+                val card = children[2].measure(limits)
+                val open = compact().coerceIn(0f, 1f)
+                val left = (w - lane.roundToPx()) / 2
+                val right = w - left
+                val available = (h - clock.height - 24.dp.roundToPx()).coerceAtLeast(1)
+                // Lift the face before the digits cross into its lane.
+                val lift = (open * 2f).coerceAtMost(1f)
+                val cross = ((open - 0.2f) / 0.68f).coerceIn(0f, 1f)
+                val scale = lerp(1f, minOf(0.68f, available.toFloat() / head.height), lift)
+                val scaledHeight = (head.height * scale).toInt()
+                layout(w, bounds.maxHeight) {
+                    val center = h / 2
+                    head.placeWithLayer(left - head.width / 2, center - head.height / 2 - (lift * clock.height / 2).toInt()) {
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                    clock.place(
+                        right - clock.width / 2 - ((right - left) * cross).toInt(),
+                        center - clock.height / 2 + (scaledHeight * lift / 2).toInt(),
+                    )
+                    if (open > 0f) card.placeWithLayer(right - card.width / 2, center - card.height / 2) {
+                        alpha = ((open - 0.6f) / 0.4f).coerceIn(0f, 1f)
+                    }
                 }
-                Spacer(Modifier.fold(vertical = false) { 1f - compact() }.width(gap))
-                if (cards != null) Box(Modifier.fold(vertical = false) { 1f - compact() }) { words() } else words()
-                Spacer(Modifier.fold(vertical = false, share = compact).width(gap * 2))
-                stage()
             }
         } else {
             val lift = min(120.dp, maxHeight * 0.135f)
             Column(drifting, Arrangement.Center, Alignment.CenterHorizontally) {
                 face()
                 words()
-                stage()
+                if (cards != null) Box(Modifier.fold(share = compact)) { cards.content(unit) }
                 // Lifts the group a little above centre, where the eye expects it.
                 Spacer(Modifier.fold { 1f - compact() }.height(lift))
             }
@@ -151,7 +180,7 @@ fun StandbyLayout(
             Canvas(Modifier.fillMaxSize().onGloballyPositioned { spot.screen = it }) {
                 listening.clock.longValue   // a new frame redraws this, and only this
                 val at = drift()
-                listening.draw(this, spot.ear(pose()) ?: Offset(size.width * 0.66f, size.height * 0.4f), at.x * DRIFT_X.toPx(), at.y)
+                listening.draw(this, spot.ear(pose()) ?: Offset(size.width * 0.66f, size.height * 0.4f), at.x * DRIFT_X.toPx(), at.y, compact())
             }
         }
     }
@@ -166,9 +195,9 @@ fun StandbyLayout(
 class CallStrip(val elapsed: String?, val onEnd: () -> Unit)
 
 @Composable
-private fun CallRow(call: CallStrip, lineInk: () -> Float) {
+private fun CallRow(call: CallStrip, lineInk: () -> Float, wide: Boolean) {
     Row(
-        Modifier.padding(top = 22.dp).graphicsLayer { alpha = lineInk() * CALL_ROW_INK },
+        Modifier.padding(top = if (wide) 12.dp else 22.dp).graphicsLayer { alpha = lineInk() * CALL_ROW_INK },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (call.elapsed != null) {

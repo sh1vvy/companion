@@ -128,6 +128,6 @@ fun Modifier.fold(vertical: Boolean = true, share: () -> Float): Modifier = layo
 
 /** The card area's unit for a screen this size: a hundredth of the phone's width, upright. */
 fun cardUnit(width: Dp, height: Dp): Dp =
-    if (width > height) minOf(width * 0.4f, height * 0.9f) / 100f
+    if (width > height) minOf(width * 0.4f, height * 0.84f) / 100f
     else minOf(width, height * 0.461f) / 100f
 

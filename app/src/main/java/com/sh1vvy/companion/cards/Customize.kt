@@ -75,6 +75,22 @@ fun Customize(
                 Switch(stringResource(kind.label), kind in prefs.shown) { on ->
                     onChange(prefs.copy(shown = if (on) prefs.shown + kind else prefs.shown - kind))
                 }
+                if (kind == CardKind.Weather && kind in prefs.shown) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        City.entries.forEach { city ->
+                            val selected = city == prefs.weatherCity
+                            Box(
+                                Modifier.weight(1f).heightIn(min = 48.dp)
+                                    .background(if (selected) Chosen else Color.Black, RoundedCornerShape(50))
+                                    .border(1.dp, if (selected) Chosen else Border, RoundedCornerShape(50))
+                                    .selectable(selected, role = Role.RadioButton) { onChange(prefs.copy(weatherCity = city)) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                BasicText(city.name, style = Body.copy(fontSize = 15.sp, color = if (selected) ChosenInk else Low))
+                            }
+                        }
+                    }
+                }
             }
             Spacer(Modifier.padding(vertical = 10.dp).fillMaxWidth().height(1.dp).background(Rule))
             Switch(stringResource(R.string.customize_24h), h24) { onChange(prefs.copy(clock24 = it)) }

@@ -10,6 +10,10 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 
 class FeedTest {
+    @Test fun defaultForecastIsContai() {
+        assertEquals(City.Contai, CardPrefs().weatherCity)
+    }
+
     private val zone = ZoneId.of("Asia/Kolkata")
     private val now = ZonedDateTime.of(2026, 12, 27, 9, 10, 0, 0, zone)
     private val day: LocalDate = now.toLocalDate()

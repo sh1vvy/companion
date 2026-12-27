@@ -9,7 +9,6 @@ import com.sh1vvy.companion.cards.AgendaItem
 import com.sh1vvy.companion.cards.AlarmCard
 import com.sh1vvy.companion.cards.CardData
 import com.sh1vvy.companion.cards.CardFeed
-import com.sh1vvy.companion.cards.City
 import com.sh1vvy.companion.cards.Reminder
 import com.sh1vvy.companion.cards.Weather
 import com.sh1vvy.companion.cards.deckOf
@@ -141,6 +140,11 @@ class CardsPictures {
         card("dockedCard", song)
     }
 
+    @Test fun dockedOpening() {
+        paparazzi.unsafeUpdateConfig(docked)
+        card("dockedOpening", weather, compact = 0.7f)
+    }
+
     @Test fun dockedWeather() {
         paparazzi.unsafeUpdateConfig(docked)
         card("dockedWeather", weather)
@@ -169,12 +173,22 @@ class CardsPictures {
                 AgendaItem("Interview prep", morning.withHour(11).withMinute(0).toInstant(), false),
                 AgendaItem("Mock call", morning.withHour(16).withMinute(30).toInstant(), false),
             ),
-            Weather(City.Durgapur, 22.6, 2), morning.plusHours(20), false,
+            Weather(CardPrefs().weatherCity, 22.6, 2), morning.plusHours(20), false,
             listOf(Reminder("Stretch", morning.withHour(9).withMinute(0).toInstant())),
         ),
         zone,
     )
     private val phoneDeck get() = deckOf(withPhoneAlarm(phone, morning.plusHours(20), morning), CardPrefs())
+
+    @Test fun dockedPhoneWeather() {
+        paparazzi.unsafeUpdateConfig(docked)
+        card("dockedPhoneWeather", phoneDeck[0], places = phoneDeck, drift = Offset(-1f, 1f))
+    }
+
+    @Test fun dockedCustomize() {
+        paparazzi.unsafeUpdateConfig(docked)
+        customize()
+    }
 
     @Test fun phoneWeather() = card("phoneWeather", phoneDeck[0], places = phoneDeck)
     @Test fun phoneToday() = card("phoneToday", phoneDeck[1], places = phoneDeck)

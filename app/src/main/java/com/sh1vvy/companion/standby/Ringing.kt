@@ -93,7 +93,7 @@ fun RingingLayout(
         val wide = maxWidth > maxHeight
         val w = maxWidth
         val h = maxHeight
-        val faceSize = if (wide) min(maxHeight * 0.78f, maxWidth * 0.40f) else min(maxWidth * 0.86f, maxHeight * 0.46f)
+        val faceSize = if (wide) min(maxHeight * 0.72f, maxWidth * 0.40f) else min(maxWidth * 0.86f, maxHeight * 0.46f)
         val face = @Composable {
             Box(Modifier.size(faceSize).drawBehind { drawRipples(since(), glow) }) {
                 Face(
@@ -108,10 +108,10 @@ fun RingingLayout(
         if (wide) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 face()
-                Spacer(Modifier.width(w * 0.06f))
+                Spacer(Modifier.width(w * 0.08f))
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     title()
-                    Spacer(Modifier.height(h * 0.17f))
+                    Spacer(Modifier.height(min(54.dp, h * 0.13f)))
                     buttons(w * 0.08f)
                 }
             }
