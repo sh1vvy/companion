@@ -17,7 +17,9 @@ import com.sh1vvy.companion.cards.JournalWrite
 import com.sh1vvy.companion.cards.MUSE_SLOT
 import com.sh1vvy.companion.cards.TodayCard
 import com.sh1vvy.companion.face.FacePose
+import com.sh1vvy.companion.face.poseAt
 import com.sh1vvy.companion.face.talking
+import com.sh1vvy.companion.standby.CARD_NIGHT_INK
 import com.sh1vvy.companion.standby.CallStrip
 import com.sh1vvy.companion.standby.StandbyLayout
 import com.sh1vvy.companion.standby.lightAngleAt
@@ -55,13 +57,17 @@ class JournalPictures {
     private val empty = JournalCard(JOURNAL_CARD, day, emptyList())
     private val today = TodayCard("t", day, listOf(TodayCard.Event(LocalTime.of(10, 0), "Portfolio review")))
 
-    private fun card(name: String, card: JournalCard, at: ZonedDateTime = afternoon, places: List<Card> = listOf(today, card), drift: Offset = Offset.Zero) =
+    private fun card(
+        name: String, card: JournalCard, at: ZonedDateTime = afternoon, places: List<Card> = listOf(today, card),
+        drift: Offset = Offset.Zero, night: Boolean = false,
+    ) =
         paparazzi.snapshot(name) {
             StandbyLayout(
                 time = clock(at), line = "Sunday, 27 December", faceLabel = "", lightAngle = lightAngleAt(at.toLocalTime()),
-                pose = { FacePose() }, drift = { drift }, ink = { 0.82f },
+                pose = { if (night) poseAt(5.2, wake = 1f, sleep = 1f) else FacePose() },
+                drift = { drift }, ink = { if (night) 0.64f else 0.82f },
                 cards = CardStage({ 1f }) { unit ->
-                    CardDeckView(places, card, at, 0L, false, unit, reveal = { 1f }, ink = { 0.92f })
+                    CardDeckView(places, card, at, 0L, false, unit, reveal = { 1f }, ink = { if (night) CARD_NIGHT_INK else 0.92f })
                 },
             )
         }
@@ -69,6 +75,7 @@ class JournalPictures {
     private fun clock(at: ZonedDateTime) = "${(at.hour + 11) % 12 + 1}:%02d".format(at.minute)
 
     @Test fun journal() = card("journal", page)
+    @Test fun journalAtNight() = card("journalAtNight", page, at = evening.plusHours(1), night = true)
     @Test fun journalEmpty() = card("journalEmpty", empty)
     @Test fun journalFuller() = card("journalFuller", fuller)
     @Test fun journalEvening() = card("journalEvening", empty.copy(evening = true), at = evening)
