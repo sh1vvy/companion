@@ -29,6 +29,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DoubleState
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -166,8 +167,9 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
     val h24 = prefs.clock24 ?: DateFormat.is24HourFormat(context)
     val tomorrow = now.plusDays(1).toLocalDate()
     val preview = night && now.toLocalTime() >= prefs.bedtime && prefs.privateBriefs && CardKind.Today in prefs.shown
-    val upcoming by produceState<TodayCard?>(null, preview, now.toEpochSecond() / 60) {
-        value = if (!preview) null else withContext(Dispatchers.IO) {
+    val previewMinute = if (preview) now.toEpochSecond() / 60 else -1L
+    val upcoming by produceState<TodayCard?>(null, previewMinute) {
+        value = if (previewMinute < 0) null else withContext(Dispatchers.IO) {
             context.agenda(now.plusDays(1))?.let { todayCard(tomorrow, it, now.zone) }
         }
     }
@@ -203,10 +205,12 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
         if (deck.writing) deck.stopWriting(clear = false) else if (deck.customizing) deck.customizing = false else deck.close()
     }
     // The evening question, if chosen: the journal comes forward once, at 10 pm, only onto a quiet standby.
-    val asked = remember { context.getSharedPreferences(EVENING_FILE, Context.MODE_PRIVATE) }
-    LaunchedEffect(moment.now.toLocalTime().hour, moment.now.toLocalTime().minute, prefs.eveningPrompt, engaged) {
+    val eveningMinute = if (eveningPromptDue(moment.now, prefs, askedOn = null, engaged)) moment.now.toEpochSecond() / 60 else -1L
+    LaunchedEffect(eveningMinute) {
+        if (eveningMinute < 0 || deck.showing != null || deck.customizing || deck.writing) return@LaunchedEffect
+        val asked = context.getSharedPreferences(EVENING_FILE, Context.MODE_PRIVATE)
         val askedOn = (asked.all[EVENING_ASKED] as? String)?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
-        if (!eveningPromptDue(moment.now, prefs, askedOn, engaged) || deck.showing != null || deck.customizing || deck.writing) return@LaunchedEffect
+        if (!eveningPromptDue(moment.now, prefs, askedOn, engaged)) return@LaunchedEffect
         val page = places.firstOrNull { it.id == JOURNAL_CARD } ?: return@LaunchedEffect
         asked.edit { putString(EVENING_ASKED, moment.now.toLocalDate().toString()) }
         deck.show(page)
@@ -405,12 +409,11 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
             muse.hangUp()
         } else misses++
     }
-    var screenAt by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    var faceAt by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val bounds = remember { TouchBounds() }
     // Asked for at each touch, not when it was laid out: the face drifts.
     fun isFace(at: Offset): Boolean {
-        val screen = screenAt?.takeIf { it.isAttached } ?: return false
-        val face = faceAt?.takeIf { it.isAttached } ?: return false
+        val screen = bounds.screen?.takeIf { it.isAttached } ?: return false
+        val face = bounds.face?.takeIf { it.isAttached } ?: return false
         return screen.localBoundingBoxOf(face).contains(at)
     }
 
@@ -486,7 +489,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
         // A call can last hours, and is about the face: the clock steps back, but the line stays readable.
         ink = { lerp(still(), CALL_INK, talk.value) },
         lineInk = { emphasis.value * lerp(still(), CALL_LINE_INK, talk.value) },
-        onFace = { faceAt = it },
+        onFace = { bounds.face = it },
         listening = hearing,
         wakeWord = if (link != Link.Unpaired && !engaged) wakeWord else null,
         onWakeWord = { on ->
@@ -532,7 +535,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
         },
         modifier = Modifier
             .graphicsLayer { alpha = 1f - ringShown.value }
-            .onGloballyPositioned { screenAt = it }
+            .onGloballyPositioned { bounds.screen = it }
             .cardSwipes(deck, customize = !engaged)
             .pointerInput(ring) {
                 var wasAwake = false
@@ -588,7 +591,8 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
             answer()
         }
     }
-    if (ring != null || ringShown.value > 0f) {
+    val ringVisible by remember { derivedStateOf { ringShown.value > 0f } }
+    if (ring != null || ringVisible) {
         RingingLayout(
             name = stringResource(R.string.ring_name),
             faceLabel = stringResource(R.string.face_ringing),
@@ -691,8 +695,9 @@ private fun rememberVoice(on: Boolean, voice: () -> Float): State<Float> {
  */
 @Composable
 private fun rememberListening(muse: Muse, call: Call, moving: Boolean, dim: () -> Float, night: () -> Float): Listening? {
+    if (!call.active) return null
     val on = call == Call.On.Listening || call == Call.Starting
-    val field = remember(call.active) { Listening() }
+    val field = remember { Listening() }
     androidx.compose.runtime.SideEffect { field.replying = call == Call.On.Speaking }
     val voice = muse::voice
     // The words said, straight into the field: nothing else sees or keeps them.
@@ -894,22 +899,31 @@ internal suspend fun Animatable<Float, AnimationVector1D>.matchBrightness(
 
 @Composable
 private fun clockText(at: ZonedDateTime, h24: Boolean): String {
-    val pattern = if (h24) "HH:mm" else "h:mm"
-    return at.format(DateTimeFormatter.ofPattern(pattern, currentLocale()))
+    val locale = currentLocale()
+    val formatter = remember(h24, locale) { DateTimeFormatter.ofPattern(if (h24) "HH:mm" else "h:mm", locale) }
+    return at.format(formatter)
 }
 
 @Composable
 private fun lineText(glance: Glance, now: ZonedDateTime, h24: Boolean): String = when (glance) {
     is Glance.LowBattery -> stringResource(R.string.battery_low, glance.percent)
     is Glance.Alarm -> {
-        val pattern = if (h24) "HH:mm" else "h:mm a"
-        val time = glance.at.format(DateTimeFormatter.ofPattern(pattern, currentLocale()))
-        stringResource(R.string.alarm_at, time)
+        val locale = currentLocale()
+        val formatter = remember(h24, locale) { DateTimeFormatter.ofPattern(if (h24) "HH:mm" else "h:mm a", locale) }
+        stringResource(R.string.alarm_at, glance.at.format(formatter))
     }
     Glance.Date -> {
         val locale = currentLocale()
-        now.format(DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "EEEEdMMMM"), locale))
+        val formatter = remember(locale) {
+            DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "EEEEdMMMM"), locale)
+        }
+        now.format(formatter)
     }
+}
+
+private class TouchBounds {
+    var screen: LayoutCoordinates? = null
+    var face: LayoutCoordinates? = null
 }
 
 @Composable

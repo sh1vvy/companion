@@ -273,8 +273,13 @@ private class Spot {
 // Let a single line grow with system text, but allow it to fit back down to its
 // original minimum when the adjacent switch or weather leaves little room.
 @Composable
-internal fun fitLine(low: Int, high: Int): TextAutoSize = with(LocalDensity.current) {
-    TextAutoSize.StepBased(if (fontScale > 1f) low.dp.toSp() else low.sp, high.sp, 0.5.sp)
+internal fun fitLine(low: Int, high: Int): TextAutoSize {
+    val density = LocalDensity.current
+    return remember(low, high, density) {
+        with(density) {
+            TextAutoSize.StepBased(if (fontScale > 1f) low.dp.toSp() else low.sp, high.sp, 0.5.sp)
+        }
+    }
 }
 
 @Composable

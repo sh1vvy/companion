@@ -16,8 +16,6 @@ import android.os.Build
 import android.os.Process
 import android.util.Log
 import androidx.annotation.Keep
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import kotlin.math.log10
 import kotlin.math.sqrt
 
@@ -409,11 +407,16 @@ internal class PlayQueue {
 
 /** 0 to 32767. */
 internal fun rms(pcm: ByteArray): Float {
-    val samples = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
-    if (!samples.hasRemaining()) return 0f
-    val count = samples.remaining()
+    val count = pcm.size ushr 1
+    if (count == 0) return 0f
     var sum = 0.0
-    while (samples.hasRemaining()) samples.get().toDouble().let { sum += it * it }
+    var i = 0
+    val limit = count shl 1
+    while (i < limit) {
+        val sample = ((pcm[i].toInt() and 0xFF) or (pcm[i + 1].toInt() shl 8)).toShort().toDouble()
+        sum += sample * sample
+        i += 2
+    }
     return sqrt(sum / count).toFloat()
 }
 

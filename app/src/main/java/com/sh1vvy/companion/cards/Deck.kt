@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,7 +55,7 @@ class DeckState internal constructor(private val scope: CoroutineScope) {
     internal var width = 1f
 
     /** Something's showing, or still leaving. */
-    val open: Boolean get() = showing != null || compact.value > 0f || compact.isRunning
+    val open: Boolean by derivedStateOf { showing != null || compact.value > 0f || compact.isRunning }
 
     fun touched() { touches++ }
 

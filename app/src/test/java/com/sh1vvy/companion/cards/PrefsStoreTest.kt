@@ -219,4 +219,12 @@ class PrefsStoreTest {
         assertTrue(CardKind.Journal in prefs.shown)
         assertEquals(CardPrefs(), PrefsStore.decode(legacy + ("hidden" to emptySet<String>())))
     }
+
+    @Test fun nowReflectsUpdatesDirectly() {
+        val file = MemoryPrefs()
+        val store = PrefsStore(file)
+        assertEquals(CardPrefs(), PrefsStore.now(file))
+        store.update { it.copy(ringAway = true, museJournal = true, weatherCity = City.Durgapur) }
+        assertEquals(store.prefs.value, PrefsStore.now(file))
+    }
 }
