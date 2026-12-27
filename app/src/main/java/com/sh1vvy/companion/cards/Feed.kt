@@ -11,6 +11,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.edit
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -149,7 +150,7 @@ fun KeepCardsFresh(shelf: Shelf = Shelf.Main, city: City) {
         val asked = context.getSharedPreferences("cards", Context.MODE_PRIVATE)
         if (context.checkSelfPermission(Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED &&
             asked.all[ASKED_CALENDAR] != true) {
-            asked.edit().putBoolean(ASKED_CALENDAR, true).apply()
+            asked.edit { putBoolean(ASKED_CALENDAR, true) }
             askCalendar.launch(Manifest.permission.READ_CALENDAR)
         }
     }

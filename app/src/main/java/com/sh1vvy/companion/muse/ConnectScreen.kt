@@ -2,6 +2,7 @@ package com.sh1vvy.companion.muse
 
 import android.Manifest
 import android.animation.ValueAnimator
+import android.annotation.SuppressLint
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -87,6 +88,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+/** Android 12+ only: [pair] checks `SDK_INT >= S` before reading these, so older phones never see them. */
+@SuppressLint("InlinedApi")
 private val Nearby = arrayOf(Manifest.permission.BLUETOOTH_ADVERTISE, Manifest.permission.BLUETOOTH_CONNECT)
 private const val IDLE_MS = 3 * 60_000L
 private const val KEYS_PAGE = "https://gadgets.muse.ai/settings/sdk-tokens"

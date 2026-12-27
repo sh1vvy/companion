@@ -218,7 +218,7 @@ private fun WeatherBody(card: WeatherCard, h24: Boolean, type: Type, unit: Dp, r
         }
         SunOverHills(Modifier.padding(top = unit * 1f, bottom = unit * 1.4f).rise(reveal, 2))
         if (card.hours.isNotEmpty()) {
-            RetroDivider(dashed = false, Modifier.padding(bottom = unit * 2.4f).rise(reveal, 3))
+            RetroDivider(Modifier.padding(bottom = unit * 2.4f).rise(reveal, 3), dashed = false)
             Row(Modifier.fillMaxWidth().rise(reveal, 3), horizontalArrangement = Arrangement.SpaceBetween) {
                 card.hours.take(5).forEach { hour ->
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -252,7 +252,7 @@ private fun TodayBody(card: TodayCard, h24: Boolean, type: Type, unit: Dp, revea
             style = adaptiveHeadline(date, type, unit),
             maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
-        RetroDivider(dashed = false, Modifier.padding(top = unit * 3f, bottom = unit * 2.4f))
+        RetroDivider(Modifier.padding(top = unit * 3f, bottom = unit * 2.4f), dashed = false)
         if (card.events.isEmpty()) {
             BasicText(
                 stringResource(R.string.today_clear),
@@ -316,7 +316,7 @@ private fun AlarmBody(card: AlarmCard, now: ZonedDateTime, h24: Boolean, type: T
             style = type.small, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         if (card.canSkip) {
-            RetroDivider(dashed = true, Modifier.padding(top = unit * 3.6f, bottom = unit * 3f).rise(reveal, 3))
+            RetroDivider(Modifier.padding(top = unit * 3.6f, bottom = unit * 3f).rise(reveal, 3), dashed = true)
             Pill(
                 stringResource(if (card.skipped) R.string.alarm_restore else R.string.alarm_skip), type, unit,
                 Modifier.fillMaxWidth().rise(reveal, 3),
@@ -358,7 +358,7 @@ private fun PlaybackBody(card: PlaybackCard, nowMs: Long, type: Type, unit: Dp, 
             }
         }
         if (card.id != MUSE_SLOT) {
-            RetroDivider(dashed = false, Modifier.padding(top = unit * 2.8f, bottom = unit * 2.2f).rise(reveal, 3))
+            RetroDivider(Modifier.padding(top = unit * 2.8f, bottom = unit * 2.2f).rise(reveal, 3), dashed = false)
             Row(
                 Modifier.fillMaxWidth().rise(reveal, 3),
                 horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically,
@@ -410,7 +410,7 @@ private fun ReminderBody(card: ReminderCard, now: ZonedDateTime, h24: Boolean, t
         )
         if (card.id == MUSE_SLOT) {
             if (showMuseFooter) {
-                RetroDivider(dashed = true, Modifier.padding(top = unit * 3.6f, bottom = unit * 3f).rise(reveal, 3))
+                RetroDivider(Modifier.padding(top = unit * 3.6f, bottom = unit * 3f).rise(reveal, 3), dashed = true)
                 // Muse's card can be kept as a reminder of the phone's own, once, while it's still to come.
                 // As tall as the pill it replaces, so nothing moves under the finger.
                 if (card.kept) {
@@ -428,7 +428,7 @@ private fun ReminderBody(card: ReminderCard, now: ZonedDateTime, h24: Boolean, t
             }
             return
         }
-        RetroDivider(dashed = true, Modifier.padding(top = unit * 3.6f, bottom = unit * 3f).rise(reveal, 3))
+        RetroDivider(Modifier.padding(top = unit * 3.6f, bottom = unit * 3f).rise(reveal, 3), dashed = true)
         Row(Modifier.fillMaxWidth().rise(reveal, 3), horizontalArrangement = Arrangement.SpaceBetween) {
             Pill(stringResource(if (card.done) R.string.undo else R.string.done), type, unit) { onAction(CardAction.Done) }
             if (!card.done && !card.snoozed) Pill(stringResource(R.string.reminder_later, SNOOZE_MIN), type, unit) { onAction(CardAction.Later(SNOOZE_MIN)) }
@@ -460,7 +460,7 @@ private fun DeliveryBody(card: DeliveryCard, type: Type, unit: Dp, reveal: () ->
             )
         }
         if (steps.isNotEmpty()) {
-            RetroDivider(dashed = true, Modifier.padding(top = unit * 3.4f, bottom = unit * 2.8f).rise(reveal, 2))
+            RetroDivider(Modifier.padding(top = unit * 3.4f, bottom = unit * 2.8f).rise(reveal, 2), dashed = true)
             steps.forEachIndexed { i, step ->
                 DeliveryStepRow(
                     step = step,

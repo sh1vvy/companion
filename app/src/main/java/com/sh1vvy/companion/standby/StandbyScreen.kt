@@ -57,6 +57,7 @@ import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.core.content.edit
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -204,7 +205,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
         val askedOn = (asked.all[EVENING_ASKED] as? String)?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
         if (!eveningPromptDue(moment.now, prefs, askedOn, engaged) || deck.showing != null || deck.customizing || deck.writing) return@LaunchedEffect
         val page = places.firstOrNull { it.id == JOURNAL_CARD } ?: return@LaunchedEffect
-        asked.edit().putString(EVENING_ASKED, moment.now.toLocalDate().toString()).apply()
+        asked.edit { putString(EVENING_ASKED, moment.now.toLocalDate().toString()) }
         deck.show(page)
     }
     // A failure is read in passing. A missed call stays until someone touches the screen, or it was never seen.

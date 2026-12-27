@@ -36,6 +36,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntOffset
 import androidx.core.content.edit
 import com.sh1vvy.companion.BuildConfig
 import kotlinx.coroutines.CancellationException
@@ -266,7 +267,7 @@ private fun Switch(label: String, on: Boolean, modifier: Modifier = Modifier, on
         BasicText(label, Modifier.weight(1f).padding(end = 16.dp), style = Body)
         Box(Modifier.size(SWITCH_W, SWITCH_H).background(track, RoundedCornerShape(50)), contentAlignment = Alignment.CenterStart) {
             Box(
-                Modifier.offset(x = KNOB_INSET + (SWITCH_W - KNOB - KNOB_INSET * 2) * at).size(KNOB)
+                Modifier.offset { IntOffset((KNOB_INSET + (SWITCH_W - KNOB - KNOB_INSET * 2) * at).roundToPx(), 0) }.size(KNOB)
                     .background(knob, CircleShape),
             )
         }

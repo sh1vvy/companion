@@ -11,6 +11,8 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.withTranslation
 import com.sh1vvy.companion.Palette
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -378,7 +380,7 @@ class Listening(seed: Long = 7) {
                 floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP,
             )
         }
-        val halo: Bitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).also { bmp ->
+        val halo: Bitmap = createBitmap(64, 64, Bitmap.Config.ARGB_8888).also { bmp ->
             val c = android.graphics.Canvas(bmp)
             val ember = Palette.Ember.toArgb()
             fun a(alpha: Float) = (ember and 0xFFFFFF) or ((alpha * 255).roundToInt() shl 24)
@@ -416,11 +418,10 @@ class Listening(seed: Long = 7) {
         val a = (0.06f + 0.3f * heard) * shown * max(alive, heard)
         if (a < 0.004f) return
         s.pool.alpha = (a * 255).roundToInt().coerceIn(0, 255)
-        canvas.save()
-        canvas.translate(width / 2 + shift, base + 20 * density)
-        canvas.scale(1f, 0.32f)
-        canvas.drawCircle(0f, 0f, r, s.pool)
-        canvas.restore()
+        canvas.withTranslation(width / 2 + shift, base + 20 * density) {
+            scale(1f, 0.32f)
+            drawCircle(0f, 0f, r, s.pool)
+        }
     }
 
     private fun drawHill(canvas: android.graphics.Canvas, s: Sprites, shown: Float) {

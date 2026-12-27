@@ -320,7 +320,7 @@ internal fun Modifier.retroCardFrame(unit: Dp, motif: RetroMotif = RetroMotif.Pl
 
 /** Fine horizontal divider inside a retro card, solid or ticket-perforation dashed. */
 @Composable
-internal fun RetroDivider(dashed: Boolean = false, modifier: Modifier = Modifier) {
+internal fun RetroDivider(modifier: Modifier = Modifier, dashed: Boolean = false) {
     Canvas(modifier.fillMaxWidth().height(1.dp)) {
         val dash = 4.dp.toPx()
         drawLine(
