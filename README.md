@@ -28,7 +28,7 @@ keeps the microphone to itself and only cuts in after about a third of a second 
 room noise, a cough or a door never stop a reply. Tap **End** or the face to end the call. At night the first tap only wakes it.
 The call also ends by itself about ten seconds after Muse finishes if nobody speaks, and leaving the app ends it too.
 Hanging up never waits for a slow reply to finish, and leaving pairing cancels it at any point, even while it
-is still checking the network.
+is still checking the network. Pairing again straight after a cancel starts cleanly: the earlier cancel can't stop it.
 
 **Camera sharing** is prepared but not available. Meta's SDK can play video from Muse but can't send it from the
 phone yet, so this build never shows the camera switch and never opens the camera, although Android lists the
@@ -61,11 +61,12 @@ A movie card shows one screening as a ticket stub or up to four showtimes. Leave
 The device guide lists each component and its fields. A new card replaces the last Muse card.
 It fades on dismissal, `cards.clear`, call end or expiry after 30 seconds. Customize can hide a
 kind, and **Back to standby after** sets how long an untouched card stays (10, 30 or 60 seconds; 30 by default).
-Ringing takes priority.
+A Muse weather card whose high is below its low shows neither the high nor the low. Ringing takes priority.
 
 Card text has line breaks and text-direction controls removed, and long text is shortened with an ellipsis.
 This applies to Muse cards, calendar titles, reminders, journal previews and music titles. Calendar events
-with no title are left out. Anyone nearby can read the display. Send public information only. Keep secrets,
+with no title, or with a missing or unreadable start, end or all-day flag, are left out; an event with no duration
+still shows on its day. Anyone nearby can read the display. Send public information only. Keep secrets,
 codes and transcripts out of cards. Showing a card alone never schedules anything or controls playback.
 Tap **Remind me** on a future reminder card to save it locally. When you ask Muse to remind you,
 `reminders.add` can save one directly, up to six days ahead, by local time or minutes from now.
@@ -92,7 +93,8 @@ the face). Turn on **Follow phone playback**, then tap **Allow notification acce
 sessions while the home screen is active. It doesn't read notification text or save song details.
 Switch tracking off in Customize to stop, or use **Manage notification access** to revoke the grant.
 
-Swipe to see the track and artist. Playing sessions come first, with TIDAL preferred among ties.
+Swipe to see the track and artist. A track whose title is blank or only invisible characters shows no card.
+Playing sessions come first, with TIDAL preferred among ties.
 Tap previous, play/pause or next, or tap or drag the position bar. Available controls depend on
 the player. During a conversation, playing music can come forward once if the screen is free.
 It recedes like the other cards. A Muse playback card remains read-only.
@@ -153,7 +155,7 @@ PYTHONDONTWRITEBYTECODE=1 uv run -q --no-project --python 3.11 --with 'cryptogra
   --with 'websockets==17.2' app/src/test/python/test_companion_link.py
 ```
 
-On `main` at bf56715 that is 408 Gradle unit tests and 70 Python tests, all passing. Lint reports seven warnings:
+On `main` at f8fd9c0 that is 419 Gradle unit tests and 75 Python tests, all passing. Lint reports seven warnings:
 a newer Gradle, four newer library versions, no x86_64 build for ChromeOS, and a newer coroutines BOM. The BOM
 is a test-only pin that keeps Paparazzi's coroutines at the app's 1.8.1, so recheck it whenever the app's
 coroutines version changes. All seven are left in place on purpose.
