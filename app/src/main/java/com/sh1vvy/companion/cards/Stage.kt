@@ -1,8 +1,6 @@
 package com.sh1vvy.companion.cards
 
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,7 +16,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp as mix
 import androidx.compose.ui.util.lerp
@@ -33,6 +30,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.sh1vvy.companion.R
+import com.sh1vvy.companion.Scheme
+import com.sh1vvy.companion.Motion
 import java.time.ZonedDateTime
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -107,6 +106,9 @@ fun CardDeckView(
                 val fadeX = if (size.width > 0f) (1f - abs(x) / (size.width * 0.9f)).coerceIn(0f, 1f) else 1f
                 val fadeY = if (size.height > 0f) (1f - y / (size.height * 0.8f)).coerceIn(0f, 1f) else 1f
                 alpha = fadeX * fadeY
+                val scale = lerp(0.91f, 1f, reveal().coerceIn(0f, 1f)) * lerp(0.94f, 1f, fadeX * fadeY)
+                scaleX = scale
+                scaleY = scale
             },
         )
         Rail(places, destinations, card.id, unit, ink, reveal, onGo)
@@ -124,7 +126,7 @@ private fun Rail(places: List<Card>, destinations: List<String>, at: String, uni
             key(place?.id) {
                 val on = place?.id == at
                 // The dash stretches and warms as its card arrives, instead of jumping between dots.
-                val stretch by animateFloatAsState(if (on) 1f else 0f, tween(RAIL_MS, easing = FastOutSlowInEasing), label = "rail")
+                val stretch by animateFloatAsState(if (on) 1f else 0f, Motion.fastSpatial(), label = "rail")
                 Box(
                     // A finger's height to aim at, however small the dots are drawn.
                     Modifier.size(target, maxOf(unit * 11, 48.dp))
@@ -134,7 +136,7 @@ private fun Rail(places: List<Card>, destinations: List<String>, at: String, uni
                 ) {
                     Box(
                         Modifier.size(unit * lerp(1.5f, 5f, stretch), unit * 1.5f).drawBehind {
-                            drawRoundRect(mix(RailRest, Gold, stretch), Offset.Zero, Size(size.width, size.height), CornerRadius(size.height / 2))
+                            drawRoundRect(mix(Scheme.outline, Scheme.primary, stretch.coerceIn(0f, 1f)), Offset.Zero, Size(size.width, size.height), CornerRadius(size.height / 2))
                         },
                     )
                 }
@@ -170,10 +172,6 @@ fun Modifier.fold(vertical: Boolean = true, share: () -> Float): Modifier = layo
         if (s > 0f) p.placeWithLayer(0, 0) { alpha = s }
     }
 }
-
-private const val RAIL_MS = 260
-/** A dot not on show: quiet, but still findable (3:1) at daytime card brightness. */
-private val RailRest = Color(0xFF6E5F50)
 
 /** The card area's unit for a screen this size: a hundredth of the phone's width, upright. */
 fun cardUnit(width: Dp, height: Dp): Dp =

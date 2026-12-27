@@ -1,11 +1,10 @@
 package com.sh1vvy.companion.cards
 
 import android.os.SystemClock
+import com.sh1vvy.companion.Motion
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -77,14 +76,14 @@ class DeckState internal constructor(private val scope: CoroutineScope) {
             drop.snapTo(0f)
             if (card != null && wasOpen) {
                 slide.snapTo(from * width * ARRIVE_FROM)
-                slide.animateTo(0f, spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow))
+                slide.animateTo(0f, Motion.defaultSpatial())
             } else slide.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
         }
         scope.launch {
             if (card != null) compact.animateTo(1f, spring(dampingRatio = 0.9f, stiffness = 260f))
             // Receding is slow on purpose: it should feel like the room settling, not a door shutting.
             else {
-                compact.animateTo(0f, tween(RECEDE_MS, easing = FastOutSlowInEasing))
+                compact.animateTo(0f, spring(dampingRatio = 1f, stiffness = 150f))
                 if (showing == null) last = null
             }
         }
@@ -328,7 +327,6 @@ fun Modifier.cardSwipes(deck: DeckState, customize: () -> Boolean): Modifier = p
 }
 
 private const val ARRIVE_FROM = 0.3f
-private const val RECEDE_MS = 900
 private const val CUSTOMIZE_MS = 60_000L
 /** Long enough to think between lines; short enough that a forgotten page never sits lit for hours. */
 private const val WRITING_MS = 4 * 60_000L
