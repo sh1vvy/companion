@@ -59,7 +59,7 @@ private val Linen = Color(0xFFC6BBAA)
 @Composable
 internal fun DayClock(
     time: String, date: String, home: HomeDial, alarm: String?, width: Dp, size: Dp,
-    ink: () -> Float, compact: () -> Float, wake: @Composable () -> Unit,
+    ink: () -> Float, compact: () -> Float, digitOffset: Offset = Offset.Zero, wake: @Composable () -> Unit,
 ) {
     val type = TextStyle(fontFamily = InstrumentSans, color = Linen, fontSize = 16.sp, lineHeight = 22.sp)
     val fit = fitLine(12, 17)
@@ -79,7 +79,11 @@ internal fun DayClock(
                 withStyle(SpanStyle(color = Apricot)) { append(":") }
                 append(time.substringAfter(':'))
             },
-            Modifier.shrink { 1f - .58f * compact() }.graphicsLayer { alpha = ink() }
+            Modifier.shrink { 1f - .58f * compact() }.graphicsLayer {
+                alpha = ink()
+                translationX = digitOffset.x
+                translationY = digitOffset.y
+            }
                 .drawWithContent {
                     drawContent()
                     val y = this.size.height * .515f
