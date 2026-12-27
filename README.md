@@ -132,7 +132,7 @@ PYTHONDONTWRITEBYTECODE=1 uv run -q --no-project --python 3.11 --with 'cryptogra
   --with 'websockets==17.2' app/src/test/python/test_companion_link.py
 ```
 
-On `main` at 3f33162 that is 323 Gradle unit tests and 32 Python tests, all passing. Lint reports six warnings:
+On `main` at edcb43c that is 338 Gradle unit tests and 33 Python tests, all passing. Lint reports six warnings:
 a newer Gradle, four newer library versions and no x86_64 build for ChromeOS. They are left in place on purpose.
 
 ### Building with Hey Muse
