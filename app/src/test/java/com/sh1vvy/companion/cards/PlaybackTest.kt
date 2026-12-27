@@ -1,5 +1,6 @@
 package com.sh1vvy.companion.cards
 
+import android.media.MediaMetadata.*
 import android.media.session.PlaybackState
 import org.junit.Assert.*
 import org.junit.Test
@@ -74,5 +75,44 @@ class PlaybackTest {
         assertEquals(20, song.positionAt(0))
         assertEquals(180, song.positionAt(999999))
         assertEquals(0, song.copy(lengthS = 0).positionAt(5000))
+    }
+
+    @Test fun partialMetadataUsesTheFirstReadableLabel() {
+        val fields = mutableMapOf<String, String>()
+        assertNull(playbackLabels(fields::get))
+        fields[METADATA_KEY_ALBUM_ARTIST] = "June"
+        fields[METADATA_KEY_TITLE] = " \n\u202e"
+        assertNull(playbackLabels(fields::get))
+        fields[METADATA_KEY_DISPLAY_TITLE] = " Winter\nSun "
+        assertEquals("Winter Sun" to "June", playbackLabels(fields::get))
+        fields[METADATA_KEY_DISPLAY_SUBTITLE] = "Live"
+        fields[METADATA_KEY_TITLE] = "Song"
+        assertEquals("Song" to "Live", playbackLabels(fields::get))
+        fields[METADATA_KEY_ARTIST] = "Artist"
+        assertEquals("Song" to "Artist", playbackLabels(fields::get))
+        assertEquals("Song" to "", playbackLabels(mapOf(METADATA_KEY_TITLE to "Song")::get))
+    }
+
+    @Test fun invisibleLabelsDoNotMaskDisplayMetadata() {
+        val fields = mapOf(
+            METADATA_KEY_TITLE to "\u200b\ufeff",
+            METADATA_KEY_DISPLAY_TITLE to "Winter",
+            METADATA_KEY_ARTIST to "\u200e",
+            METADATA_KEY_DISPLAY_SUBTITLE to "June",
+        )
+        assertEquals("Winter" to "June", playbackLabels(fields::get))
+        val joined = "👩‍🎤"
+        assertEquals(joined to "", playbackLabels(mapOf(METADATA_KEY_TITLE to joined)::get))
+    }
+
+    @Test fun sessionTimesSaturateBeforeConversionToInt() {
+        assertEquals(0, playbackSeconds(Long.MIN_VALUE))
+        assertEquals(0, playbackSeconds(-1))
+        assertEquals(1, playbackSeconds(1999))
+        assertEquals(Int.MAX_VALUE, playbackSeconds(Long.MAX_VALUE))
+        val huge = song.copy(positionS = playbackSeconds(Long.MAX_VALUE))
+        assertEquals(180, huge.positionAt(Long.MAX_VALUE))
+        assertEquals(0, huge.copy(lengthS = playbackSeconds(-1)).positionAt(Long.MAX_VALUE))
+        assertEquals(Int.MAX_VALUE, song.copy(lengthS = playbackSeconds(Long.MAX_VALUE)).positionAt(Long.MAX_VALUE))
     }
 }

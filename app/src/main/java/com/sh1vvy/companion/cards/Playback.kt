@@ -77,18 +77,28 @@ internal fun playbackRate(state: Int, speed: Float): Float? = when (state) {
     else -> null
 }
 
+internal fun playbackLabels(read: (String) -> CharSequence?): Pair<String, String>? {
+    // Ignore format-only placeholders, but preserve joiners inside readable labels.
+    fun text(key: String) = read(key)?.toString()?.let { cardText(it) }?.takeIf { label ->
+        label.any { !it.isWhitespace() && it.category != CharCategory.FORMAT }
+    }
+    val title = text(MediaMetadata.METADATA_KEY_TITLE) ?: text(MediaMetadata.METADATA_KEY_DISPLAY_TITLE) ?: return null
+    val artist = text(MediaMetadata.METADATA_KEY_ARTIST) ?: text(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)
+        ?: text(MediaMetadata.METADATA_KEY_ALBUM_ARTIST).orEmpty()
+    return title to artist
+}
+
+internal fun playbackSeconds(ms: Long) = (ms / 1000).coerceIn(0, Int.MAX_VALUE.toLong()).toInt()
+
 private fun MediaController.readCard(fallbackService: String): PlaybackCard? {
     val state = playbackState ?: return null
     val rate = playbackRate(state.state, state.playbackSpeed) ?: return null
     val playing = state.state != PlaybackState.STATE_PAUSED
     val meta = metadata ?: return null
-    fun text(key: String) = meta.getText(key)?.toString()?.let { cardText(it) }?.takeIf { it.isNotBlank() }
-    val title = text(MediaMetadata.METADATA_KEY_TITLE) ?: text(MediaMetadata.METADATA_KEY_DISPLAY_TITLE) ?: return null
-    val artist = text(MediaMetadata.METADATA_KEY_ARTIST) ?: text(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)
-        ?: text(MediaMetadata.METADATA_KEY_ALBUM_ARTIST).orEmpty()
-    val length = (meta.getLong(MediaMetadata.METADATA_KEY_DURATION) / 1000).coerceIn(0, Int.MAX_VALUE.toLong()).toInt()
+    val (title, artist) = playbackLabels(meta::getText) ?: return null
+    val length = playbackSeconds(meta.getLong(MediaMetadata.METADATA_KEY_DURATION))
     return PlaybackCard(
-        LOCAL_PLAYBACK, title, artist, length, (state.position.coerceAtLeast(0) / 1000).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+        LOCAL_PLAYBACK, title, artist, length, playbackSeconds(state.position),
         state.lastPositionUpdateTime.takeIf { it > 0 } ?: SystemClock.elapsedRealtime(), playing,
         if (packageName == TIDAL) "TIDAL" else fallbackService,
         controls(state.actions, playing, length), rate,
