@@ -18,7 +18,8 @@ A proximity reading outside the sensor's own range is ignored. A sensor wake lea
 each minute. The face, clock, line, cards, call row, Hey Muse switch and listening glow dim briefly every
 five quiet minutes and further after half an hour. These three burn-in options are on by default and can be
 switched off in Customize. Customize also chooses a 24-hour clock (follows the phone by default) and whether the next alarm shows (on).
-With large text, choices of three or more stack one per line and bedtimes show two per row, so no label is cut off.
+With large text, choices of three or more stack one per line and bedtimes show two per row, so no label is cut off,
+and in portrait the drifting face, clock and line stay on screen.
 If a saved setting is damaged, it falls back to its default, and card kinds you hid stay hidden.
 While Customize or the journal page is open, taps, holds and swipes don't reach standby underneath. A ring or a call
 closes both; during a call, a Muse card already showing stays up.
@@ -75,7 +76,8 @@ rail tap that lands after its card has changed does nothing.
 Card text has line breaks and text-direction controls removed, and long text is shortened with an ellipsis.
 This applies to Muse cards, calendar titles, reminders, journal previews and music titles. Calendar events
 with no title, or with a missing or unreadable start, end or all-day flag, are left out; an event with no duration
-still shows on its day. Anyone nearby can read the display. Send public information only. Keep secrets,
+still shows on its day. Cancelled events are left out, and the same event listed twice at the same start shows once.
+Events keep their real order even in the hour when the clocks go back. Anyone nearby can read the display. Send public information only. Keep secrets,
 codes and transcripts out of cards. Showing a card alone never schedules anything or controls playback.
 Tap **Remind me** on a future reminder card to save it locally. When you ask Muse to remind you,
 `reminders.add` can save one directly, up to six days ahead, by local time or minutes from now.
@@ -85,7 +87,9 @@ Undo in quick succession counts both taps, even before the screen redraws, and t
 later time the card shows. A snooze moves the reminder in one step, so it never shows at both times, and a snooze past
 midnight keeps its new time after a restart. Companion holds up to 64
 saved reminders; a damaged saved reminder is skipped and doesn't use up a place. **Remind me** saves once: a tap after the card has expired, faded or been replaced saves nothing.
-An alarm card shows its time in the phone's current time zone. It appears in Companion’s deck, so use Clock for an alarm.
+Alarm and reminder cards, and the alarm under the clock, show their time in the phone's current time zone, and
+the cards refresh when the day or the time zone changes. A Muse alarm or reminder time that happens twice when the
+clocks go back uses the later one once the first has passed. An alarm card appears in Companion’s deck, so use Clock for an alarm.
 Muse gets no calendar, alarm, playback or reminder data.
 
 **Journal** is a card of its own. Tap **Write** to add a line and, if you like, a few more. The card previews each
@@ -108,7 +112,9 @@ the face). Turn on **Follow phone playback**, then tap **Allow notification acce
 sessions while the home screen is active. It doesn't read notification text or save song details.
 Switch tracking off in Customize to stop, or use **Manage notification access** to revoke the grant.
 
-Swipe to see the track and artist. A track whose title is blank or only invisible characters shows no card.
+Swipe to see the track and artist. A track whose title is blank or only invisible characters shows no card. Invisible padding before a title or artist
+is dropped, so the words show instead of a lone ellipsis, and a field the player fills with something other than text is ignored.
+The DayClock line shows a track playing on the phone until it ends.
 Playing sessions come first, with TIDAL preferred among ties.
 Tap previous, play/pause or next, or tap or drag the position bar. Available controls depend on
 the player. During a conversation, playing music can come forward once if the screen is free.
@@ -175,7 +181,7 @@ PYTHONDONTWRITEBYTECODE=1 uv run -q --no-project --python 3.11 --with 'cryptogra
   --with 'websockets==17.2' app/src/test/python/test_companion_link.py
 ```
 
-On `main` at bf017a9 that is 568 Gradle unit tests and 100 Python tests, all passing. Lint reports seven warnings:
+On `main` at 462936c that is 588 Gradle unit tests and 119 Python tests, all passing. Lint reports seven warnings:
 a newer Gradle, four newer library versions, no x86_64 build for ChromeOS, and a newer coroutines BOM. The BOM
 is a test-only pin that keeps Paparazzi's coroutines at the app's 1.8.1, so recheck it whenever the app's
 coroutines version changes. All seven are left in place on purpose.
