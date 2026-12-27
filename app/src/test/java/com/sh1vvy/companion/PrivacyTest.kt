@@ -74,4 +74,40 @@ class PrivacyTest {
             .flatMap { file -> withThrowable.findAll(file.readText()).map { "${file.name}: ${it.value}" } }.toList()
         assertEquals(emptyList<String>(), offenders)
     }
+
+    @Test fun logsInterpolateOnlyReviewedValues() {
+        // Every value a log line can carry, reviewed: class names, Python function names, a recognizer error code,
+        // a retry delay, a setup packet kind. Nothing heard, said, shown or kept, and no token.
+        val reviewed = setOf(
+            "it.javaClass.simpleName", "e.javaClass.simpleName", "name", "error", "next.inMs / 1000", "what",
+        )
+        val files = source("src/main/java").walkTopDown().filter { it.extension == "kt" }.toList()
+        val logged = files.flatMap { file ->
+            Regex("""Log\.[a-z]+\(\s*TAG\s*,\s*"((?:[^"\\]|\\.)*)"\s*\)""").findAll(file.readText()).map { file.name to it }
+        }
+        // Each Log call is a single string literal after TAG, so the templates below are all it can print.
+        val calls = files.sumOf { Regex("""Log\.[a-z]+\(""").findAll(it.readText()).count() }
+        assertEquals(calls, logged.size)
+        val values = logged.flatMap { (file, call) ->
+            Regex("""\$\{([^}]*)}|\$([A-Za-z_]\w*)""").findAll(call.groupValues[1])
+                .map { file to (it.groupValues[1].ifEmpty { it.groupValues[2] }) }
+        }
+        assertEquals(emptyList<Pair<String, String>>(), values.filter { it.second !in reviewed })
+        // Nothing else writes to logcat or stdout behind Log's back.
+        val other = Regex("""\bprintln\(|\bprint\(|System\.(out|err)|printStackTrace\(|Timber\.""")
+        assertEquals(emptyList<String>(), files.filter { other.containsMatchIn(it.readText()) }.map { it.name })
+    }
+
+    @Test fun pythonLogsCarryOnlyClassNamesAndStatusCodes() {
+        // The SDK's own loggers are silenced in companion_link._quiet_logs; ours may add only these values.
+        val python = source("src/main/python").listFiles { it: File -> it.extension == "py" }!!.toList()
+        val call = Regex("""\blog\.\w+\(\s*"(?:[^"\\]|\\.)*"\s*((?:,[^\n]*)?)\)\s*$""", RegexOption.MULTILINE)
+        val args = python.flatMap { file -> call.findAll(file.readText()).map { it.groupValues[1].removePrefix(",").trim() } }
+            .filter { it.isNotEmpty() }
+        val reviewed = setOf("type(exc).__name__", "exc.status", "args.exc_type.__name__", "unraisable.exc_type.__name__")
+        assertEquals(emptyList<String>(), args.filter { it !in reviewed })
+        val logCalls = python.sumOf { Regex("""\blog\.\w+\(""").findAll(it.readText()).count() }
+        assertEquals(logCalls, call.findAll(python.joinToString("\n") { it.readText() }).count())
+        assertEquals(emptyList<String>(), python.filter { Regex("""\bprint\(|sys\.std(out|err)|traceback""").containsMatchIn(it.readText()) }.map { it.name })
+    }
 }

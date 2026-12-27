@@ -123,7 +123,7 @@ class Muse private constructor(private val context: Context) {
 
     fun cancelPairing() {
         cancelled = true
-        stopper.execute { if (Python.isStarted()) python().callAttr("cancel_pairing") }
+        stopper.execute { if (Python.isStarted()) quietly("cancel_pairing") }
     }
 
     /** Leaves the last result behind, for the next time the screen opens. */
@@ -145,14 +145,14 @@ class Muse private constructor(private val context: Context) {
         // Nobody left to keep the link, so nobody left to ring for.
         synchronized(callGuard) { (_call.value as? Call.Ringing)?.let { finishRing(it, Reply.Cancelled) } }
         wake()
-        stopper.execute { if (!wanted && Python.isStarted()) python().callAttr("disconnect") }
+        stopper.execute { if (!wanted && Python.isStarted()) quietly("disconnect") }
     }
 
     /** Skips the rest of a wait between attempts, for when the network comes back. */
     fun retryNow() {
         wake()
         stopper.execute {
-            if (wanted && Python.isStarted()) python().callAttr("network_available")
+            if (wanted && Python.isStarted()) quietly("network_available")
         }
     }
 
@@ -161,7 +161,7 @@ class Muse private constructor(private val context: Context) {
      * Commands are checked again as they arrive, so nothing waits on this to take effect.
      */
     fun relink() = stopper.execute {
-        if (wanted && Python.isStarted()) python().callAttr("disconnect")
+        if (wanted && Python.isStarted()) quietly("disconnect")
         wake()
     }
 
@@ -425,7 +425,7 @@ class Muse private constructor(private val context: Context) {
         main.post(talk.hearing::stop)
         stopper.execute {
             talk.audio.close()
-            if (Python.isStarted()) python().callAttr("hang_up", talk.number)
+            if (Python.isStarted()) quietly("hang_up", talk.number)
         }
     }
 
@@ -491,6 +491,15 @@ class Muse private constructor(private val context: Context) {
             signs = signs.to()
             if (talking === this) _call.value = signs.call()
         }
+    }
+
+    /**
+     * For [stopper]: nothing else catches there, and an uncaught PyException would crash the app with the Python
+     * error's text in logcat. Class names only.
+     */
+    private fun quietly(name: String, vararg args: Any) {
+        runCatching { python().callAttr(name, *args) }
+            .onFailure { Log.w(TAG, "$name failed (${it.javaClass.simpleName})") }
     }
 
     private fun python(): PyObject {
