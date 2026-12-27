@@ -14,6 +14,59 @@ import kotlin.random.Random
 class DeckStateTest {
     private val cards = listOf(DeliveryCard("a", "A"), DeliveryCard("b", "B"), DeliveryCard("c", "C"))
 
+    @Test fun replacingAnExistingMuseSlotStillLetsTheLastSwipeReachStandby() {
+        val old = Push("", "old")
+        val current = Push("", "new")
+        val deck = withPush(withPush(cards, old), current)
+        assertEquals(null, stepFrom(deck, current.id, forward = true))
+        assertEquals(cards + current, deck)
+        assertEquals(cards, withPush(deck, null))
+    }
+
+    @Test fun thousandsOfRepeatedPushesKeepOneSlotAndOnlyTheLatestTimerCanClearIt() {
+        try {
+            val prefs = CardPrefs()
+            val payload = Push("title", "body")
+            var previous: Presentation? = null
+            repeat(10_000) { i ->
+                val card = if (i % 3 == 0) DeliveryCard(MUSE_SLOT, "order") else payload
+                Cards.show(card)
+                val current = checkNotNull(Cards.pushed.value)
+                previous?.let { Cards.expire(it) }
+                assertTrue(Cards.pushed.value === current)
+                val deck = deckOf(withPush(cards, current.card), prefs)
+                assertEquals(cards.size + 1, deck.size)
+                assertEquals(card, deck.single { it.id == MUSE_SLOT })
+                previous = current
+            }
+            Cards.expire(checkNotNull(previous))
+            assertEquals(null, Cards.pushed.value)
+        } finally {
+            Cards.clear()
+        }
+    }
+
+    @Test fun repeatedRestocksAndDismissalsBetweenFramesLeaveOnlyTheLatestSelection() = withDeck {
+        val shelf = Shelf()
+        repeat(300) { i ->
+            val local = cards.first().copy(title = "revision $i")
+            shelf.restock({ true }, cards + local)
+            val push = Push("", "update $i")
+            deck.keepUp(withPush(shelf.cards.value, push))
+            deck.show(push)
+            deck.startDrag()
+            deck.keepUp(shelf.cards.value)
+            deck.finishDrag(Swipe.Forward)
+            assertEquals(null, deck.showing)
+            deck.go(cards.first())
+            assertEquals(local, deck.last)
+            deck.close()
+            if (i % 7 == 0) frames(1)
+        }
+        deck.go(cards.first())
+        settled(cards.first().copy(title = "revision 299"))
+    }
+
     @Test fun selectionFollowsIdUntilRemovedAndAnInterruptedRecedeKeepsTheNewCard() = withDeck {
         deck.keepUp(cards)
         deck.show(cards[1])

@@ -218,9 +218,13 @@ fun swipeMeans(dx: Float, dy: Float, ms: Long): Swipe {
  * own card for it waits, so the same reminder isn't there twice.
  */
 fun withPush(cards: List<Card>, push: Card?): List<Card> {
-    if (push == null) return cards
+    // A previously assembled deck may already contain the slot. Swipes locate cards by id.
+    if (push == null) return if (cards.none { it.id == MUSE_SLOT }) cards else cards.filterNot { it.id == MUSE_SLOT }
     val same = (push as? ReminderCard)?.takeIf { it.kept }
-    return cards.filterNot { same != null && it is ReminderCard && it.title == same.title && it.at.toInstant() == same.at.toInstant() } + push
+    return cards.filterNot {
+        it.id == MUSE_SLOT ||
+            (same != null && it is ReminderCard && it.title == same.title && it.at.toInstant() == same.at.toInstant())
+    } + push
 }
 
 /** Only Muse can bring a card forward during a conversation. Ringing takes priority. */
