@@ -18,6 +18,7 @@ import androidx.compose.ui.text.*
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
+import com.sh1vvy.companion.GoogleSansFlexClock
 import com.sh1vvy.companion.InstrumentSans
 import com.sh1vvy.companion.R
 import com.sh1vvy.companion.cards.*
@@ -94,7 +95,7 @@ internal fun DayClock(
                     val y = this.size.height * .515f
                     drawLine(Color.Black, Offset(0f, y), Offset(this.size.width, y), 1.25.dp.toPx())
                 },
-            style = type.copy(color = HearthInk, fontSize = clock, lineHeight = clock,
+            style = type.copy(fontFamily = GoogleSansFlexClock, color = HearthInk, fontSize = clock, lineHeight = clock,
                 letterSpacing = (-.045).em, fontFeatureSettings = "tnum", textAlign = TextAlign.Center),
             maxLines = 1,
         )
