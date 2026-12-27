@@ -108,14 +108,18 @@ JDK 17 or newer, Android SDK 36, and Python 3.11 on your PATH (or its path in `C
 64-bit ARM phones with Android 8 or later. Pairing needs your own SDK token from
 [gadgets.muse.ai](https://gadgets.muse.ai/settings/sdk-tokens), pasted on the phone. Never put one in this repo.
 
+For local APKs on macOS or Linux, set `ANDROID_HOME` (usually `~/Library/Android/sdk` on macOS) and install
+NDK `28.2.13676358` there, or point `ANDROID_NDK_HOME` at that NDK. From the repository root run
+
 ```sh
-./gradlew :app:installDebug           # onto a connected phone
+tools/build-wakeword.sh              # once per checkout and after deleting the root build directory
 ./gradlew :app:recordPaparazziDebug   # run the tests and redraw the screens in app/src/test/snapshots
 ./gradlew :app:lintDebug :app:assembleDebug
+./gradlew :app:installDebug           # onto a connected phone
 ```
 
-Without a `local.properties`, set `ANDROID_HOME` (on macOS usually `~/Library/Android/sdk`). The Python tests
-run outside Gradle:
+Unit tests and lint can run without the native runner. Without a `local.properties`, set `ANDROID_HOME`.
+The Python tests run outside Gradle:
 
 ```sh
 PYTHONDONTWRITEBYTECODE=1 uv run -q --no-project --python 3.11 --with 'cryptography==42.0.8' \
@@ -128,13 +132,11 @@ The **Hey Muse** GitHub Actions workflow builds the arm64 runner, runs the tests
 CI signs with a temporary debug key. To keep an existing pairing, build with the original local signing key.
 The artifact also includes the native library and notices under the two generated build folders.
 
-For local builds on macOS or Linux, set `ANDROID_HOME` and install NDK `28.2.13676358` there, or set
-`ANDROID_NDK_HOME` to that NDK. From the repository root run `tools/build-wakeword.sh` before
-`./gradlew :app:assembleDebug`. Repeat after deleting the root build directory. The script fetches the
+`tools/build-wakeword.sh` fetches the
 [matching SDK runner](https://github.com/facebookincubator/muse-gadget-sdk/tree/761f983d3670eebe3bd8c917dd642cb24f507a1c/linux/wakeword),
 uses its checksum-verified dependencies and invokes NDK Clang directly. No CMake is required.
 Gradle picks up `build/wakeword/arm64-v8a/libmuse_wakeword.so` and `build/wakeword-assets/`.
-Without the runner, enabling Hey Muse shows “unavailable” and leaves tap-to-talk working.
+Debug and release APK packaging fails if the runner is missing or empty.
 
 Independent project, not made or endorsed by Meta. The typeface is Instrument Sans, under the
 [SIL Open Font License](app/src/main/assets/licenses/instrument_sans_OFL.txt).

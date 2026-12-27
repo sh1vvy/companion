@@ -6,6 +6,24 @@ plugins {
     id("app.cash.paparazzi")
 }
 
+val wakewordDir = rootProject.layout.projectDirectory.dir("build/wakeword")
+val checkWakewordRunner = tasks.register("checkWakewordRunner") {
+    val runner = wakewordDir.file("arm64-v8a/libmuse_wakeword.so").asFile
+    doLast {
+        if (!runner.isFile || runner.length() == 0L) {
+            throw GradleException(
+                "Hey Muse runner is missing or empty at $runner. " +
+                    "Run tools/build-wakeword.sh from the repository root, then retry the build."
+            )
+        }
+    }
+}
+
+// Check before writing an APK, while keeping unit tests and lint independent of the NDK.
+tasks.matching { it.name == "packageDebug" || it.name == "packageRelease" }.configureEach {
+    dependsOn(checkWakewordRunner)
+}
+
 android {
     namespace = "com.sh1vvy.companion"
     compileSdk = 36
@@ -18,7 +36,7 @@ android {
         ndk { abiFilters += "arm64-v8a" }
     }
     // The SDK checks for a real file before loading the runner through ctypes.
-    sourceSets.getByName("main").jniLibs.srcDir("../build/wakeword")
+    sourceSets.getByName("main").jniLibs.srcDir(wakewordDir)
     sourceSets.getByName("main").assets.srcDir("../build/wakeword-assets")
     packaging.jniLibs.useLegacyPackaging = true
     // Already stripped by the matching NDK in tools/build-wakeword.sh.
