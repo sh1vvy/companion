@@ -55,8 +55,8 @@ class Shelf {
 
     /** Applies [action] to the card at once, so a tap answers immediately, then passes it on. */
     fun act(card: Card, action: CardAction, nowMs: Long = System.currentTimeMillis()) {
-        // A second tap can arrive before Compose redraws Done as Undo.
-        if (card is ReminderCard && action == CardAction.Done) {
+        // Rapid taps must use the same due time and Done state as the feed, even before redraw.
+        if (card is ReminderCard && (action == CardAction.Done || action is CardAction.Later)) {
             var before = card
             _cards.update { list ->
                 val at = list.indexOfFirst { it.id == card.id && it is ReminderCard }

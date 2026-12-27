@@ -33,8 +33,17 @@ object Cards {
     }
 
     // A late timer must not dismiss the next presentation, even if its content is identical.
-    internal fun expire(update: Presentation) {
+    @Synchronized internal fun expire(update: Presentation) {
         current.compareAndSet(update, null)
+    }
+
+    // The old Keep button can still be tapped during the fade or before a replacement redraws.
+    @Synchronized internal fun keep(
+        card: Card, action: CardAction, now: ZonedDateTime, save: (Reminder) -> Boolean,
+    ): Boolean {
+        val item = keptReminder(card, action, now) ?: return false
+        if (current.value?.card == card && save(item)) show((card as ReminderCard).copy(kept = true))
+        return true
     }
 
     @Synchronized fun clear() {

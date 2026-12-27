@@ -67,11 +67,8 @@ fun Context.museReminder(json: String, now: ZonedDateTime = ZonedDateTime.now())
 }
 
 /** Keeps Muse's reminder card as one of the phone's own, and shows it kept. */
-internal fun Context.keep(card: Card, action: CardAction, now: ZonedDateTime = ZonedDateTime.now()): Boolean {
-    val item = keptReminder(card, action, now) ?: return false
-    if (addReminder(item)) Cards.show((card as ReminderCard).copy(kept = true))
-    return true
-}
+internal fun Context.keep(card: Card, action: CardAction, now: ZonedDateTime = ZonedDateTime.now()): Boolean =
+    Cards.keep(card, action, now, ::addReminder)
 
 internal const val REMINDER_CHARS = 80
 internal const val REMINDER_DAYS = 6L
