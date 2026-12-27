@@ -2,11 +2,8 @@ package com.sh1vvy.companion.standby
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.shape.RoundedCornerShape
-import com.sh1vvy.companion.cards.pressable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -60,7 +57,6 @@ import com.sh1vvy.companion.cards.fold
 import com.sh1vvy.companion.cards.shrink
 import com.sh1vvy.companion.face.Face
 import com.sh1vvy.companion.face.FacePose
-import com.sh1vvy.companion.muse.CallCamera.State
 import com.sh1vvy.companion.muse.Wake
 
 /**
@@ -148,8 +144,11 @@ fun StandbyLayout(
                     DayClock(time, line, home, alarm, lineWidth, min(lineWidth * .395f, this@BoxWithConstraints.maxHeight * .39f), effectiveInk, compact, digitOffset) {
                         if (wakeWord != null) WakeSwitch(wakeWord, onWakeWord, effectiveInk, lineWidth)
                     }
-                } else Words(time, line, clockSize, lineWidth, effectiveInk, effectiveLineInk, wakeWord, onWakeWord, weather, alarm, compact, keepLine, digitOffset)
-                if (call != null) CallRow(call, effectiveLineInk, wide)
+                } else if (call != null) {
+                    CallWords(time, line, call, clockSize, lineWidth, effectiveInk, effectiveLineInk, compact, keepLine, digitOffset, wide)
+                } else {
+                    Words(time, line, clockSize, lineWidth, effectiveInk, effectiveLineInk, wakeWord, onWakeWord, weather, alarm, compact, keepLine, digitOffset)
+                }
             }
         }
         val unit = cardUnit(maxWidth, room)
@@ -221,59 +220,6 @@ fun StandbyLayout(
  * @param elapsed null until someone is there
  */
 class CallStrip(val elapsed: String?, val camera: CameraSwitch? = null, val onEnd: () -> Unit)
-
-@Composable
-private fun CallRow(call: CallStrip, lineInk: () -> Float, wide: Boolean) {
-    Row(
-        Modifier.padding(top = if (wide) 12.dp else 22.dp).graphicsLayer { alpha = lineInk() * CALL_ROW_INK },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val camera = call.camera
-        if (camera != null && call.elapsed != null) {
-            val on = camera.state == State.Live || camera.state == State.Opening
-            val ink = if (on) Color(0xFF86E8BC) else HearthLine
-            Row(
-                Modifier.heightIn(min = 48.dp).border(1.dp, ink.copy(alpha = if (on) 1f else 0.45f), RoundedCornerShape(50))
-                    .toggleable(on, remember { MutableInteractionSource() }, null, role = Role.Switch, onValueChange = camera.change)
-                    .padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Canvas(Modifier.size(8.dp)) {
-                    if (on) drawCircle(ink) else drawCircle(ink, radius = 3.dp.toPx(), style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
-                }
-                Spacer(Modifier.width(6.dp))
-                BasicText(
-                    stringResource(when (camera.state) {
-                        State.Live -> R.string.camera_live
-                        State.Opening -> R.string.camera_opening
-                        else -> R.string.camera_off
-                    }),
-                    style = TextStyle(color = ink, fontFamily = InstrumentSans, fontSize = 15.sp),
-                    maxLines = 1,
-                )
-            }
-            Spacer(Modifier.width(10.dp))
-        }
-        if (call.elapsed != null) {
-            BasicText(
-                call.elapsed, Modifier.weight(1f, fill = false),
-                style = TextStyle(color = HearthLine, fontFamily = InstrumentSans, fontSize = 17.sp, lineHeight = 24.sp, fontFeatureSettings = "tnum"),
-                autoSize = fitLine(13, 17), maxLines = 1,
-            )
-            Spacer(Modifier.width(if (camera == null) 18.dp else 10.dp))
-        }
-        val end = stringResource(R.string.hang_up)
-        Row(
-            Modifier.heightIn(min = 48.dp).border(1.dp, EndInk.copy(alpha = 0.7f), RoundedCornerShape(50))
-                .pressable(end, onClick = call.onEnd).padding(start = 16.dp, end = 20.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            GlyphIcon(Glyph.Phone, 20.dp, EndInk, Modifier.graphicsLayer { rotationZ = 135f })
-            Spacer(Modifier.width(8.dp))
-            BasicText(stringResource(R.string.call_end), style = TextStyle(color = EndInk, fontFamily = InstrumentSans, fontSize = 16.sp, lineHeight = 22.sp))
-        }
-    }
-}
 
 /** Where the face is on screen, read while drawing because it drifts. */
 private class Spot {
@@ -412,10 +358,6 @@ internal val HearthInk = Color(0xFFF4E4CC)
 internal val HearthLine = HearthInk.copy(alpha = 0.62f / 0.82f)
 /** The next alarm, warmer than the date so the eye finds it, and no brighter. */
 private val AlarmInk = Color(0xFFB89367)
-
-/** The end of a call, the same warm rose as Decline. */
-private val EndInk = Color(0xFFE0907E)
-private const val CALL_ROW_INK = 0.8f
 
 /** How small the face and clock become beside a card. */
 private const val FACE_COMPACT = 0.6f
