@@ -379,4 +379,15 @@ class CardsPictures {
         paparazzi.unsafeUpdateConfig(docked.copy(fontScale = 2f))
         card("weather", weather, drift = Offset(1f, 1f))
     }
+
+    @Test fun customizeGroups() {
+        // Extend the viewport through the update controls and night note.
+        fun snapshot(name: String) = paparazzi.snapshot(name) {
+            Customize(CardPrefs(clock24 = true, liveMusic = true), h24 = true, onChange = {}, onDone = {}, musicAccess = true)
+        }
+        paparazzi.unsafeUpdateConfig(onePlus7.copy(screenHeight = 7400))
+        snapshot("portrait")
+        paparazzi.unsafeUpdateConfig(onePlus7.copy(screenWidth = 2340, screenHeight = 4600))
+        snapshot("docked")
+    }
 }

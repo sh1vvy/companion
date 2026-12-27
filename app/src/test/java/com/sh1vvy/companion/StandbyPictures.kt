@@ -197,4 +197,18 @@ class StandbyPictures {
         draw("night", "23:48", "Alarm at 5:00 AM", LocalTime.of(23, 48),
             FacePose(eyeOpen = 0f, sleep = 1f), 0.6f, Offset(-1f, -1f), wakeWord = Wake.Listening)
     }
+
+    @Test fun emptyDeck() {
+        // With no cards, daytime still uses the home dial, without a card stage.
+        val home = HomeDial(weather = null, line = null)
+        fun snapshot(name: String) = paparazzi.snapshot(name) {
+            StandbyLayout(
+                "16:40", "Sunday, 27 December", "", lightAngleAt(LocalTime.of(16, 40)),
+                { FacePose() }, { Offset(1f, 1f) }, { 0.82f }, wakeWord = Wake.Off, home = home,
+            )
+        }
+        snapshot("portrait")
+        paparazzi.unsafeUpdateConfig(onePlus7.copy(screenWidth = 2340, screenHeight = 1080, orientation = ScreenOrientation.LANDSCAPE))
+        snapshot("landscape")
+    }
 }
