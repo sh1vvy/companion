@@ -46,16 +46,18 @@ internal fun briefFor(
     if (!prefs.windDown || (time >= dawn.plusHours(1) && time < prefs.bedtime)) return null
     val evening = time < dawn || time >= prefs.bedtime
     val day = if (time >= prefs.bedtime) now.toLocalDate().plusDays(1) else now.toLocalDate()
+    val dayStart = day.atStartOfDay(now.zone)
+    val dayEnd = day.plusDays(1).atStartOfDay(now.zone)
     val visible = deckOf(cards, prefs)
     val weather = visible.filterIsInstance<WeatherCard>().firstOrNull { it.id == WEATHER_CARD }
     val event = visible.filterIsInstance<TodayCard>().firstOrNull { it.day == day && prefs.privateBriefs }
         ?.events?.firstOrNull { it.at == null || day > now.toLocalDate() || it.at >= time }
     val reminder = visible.filterIsInstance<ReminderCard>().filter {
-        prefs.privateBriefs && !it.done && it.at.withZoneSameInstant(now.zone).toLocalDate() <= day
+        prefs.privateBriefs && !it.done && it.at.isBefore(dayEnd)
     }.minByOrNull { it.at }
-    val wake = alarm?.withZoneSameInstant(now.zone)?.takeIf {
-        prefs.showAlarm && CardKind.Alarm in prefs.shown && it > now && it.toLocalDate() == day
-    }
+    val wake = alarm?.takeIf {
+        prefs.showAlarm && CardKind.Alarm in prefs.shown && it.isAfter(now) && !it.isBefore(dayStart) && it.isBefore(dayEnd)
+    }?.withZoneSameInstant(now.zone)
     val rows = buildList {
         if (evening && wake != null) add(Glyph.Alarm to words.alarmAt(spokenTime(wake.toLocalTime(), h24)))
         if (!evening && weather != null) {
@@ -69,8 +71,8 @@ internal fun briefFor(
             add(Glyph.Sun to words.highOf(weather.place, it))
         }
         if (!evening && reminder != null) {
-            val due = reminder.at.withZoneSameInstant(now.zone)
-            val whenText = if (due < now) words.overdue else spokenTime(due.toLocalTime(), h24)
+            val whenText = if (reminder.at.isBefore(now)) words.overdue
+            else spokenTime(reminder.at.withZoneSameInstant(now.zone).toLocalTime(), h24)
             add(Glyph.Bell to "$whenText · ${reminder.title}")
         }
     }

@@ -58,7 +58,8 @@ class CardFeed(
         val byId = LinkedHashMap<String, Pair<Reminder, Boolean>>()
         for (entry in reminders.sortedBy { it.first.due }) {
             val id = moved[entry.first] ?: reminderId(entry.first)
-            if (id !in byId || entry.first in moved) byId[id] = entry
+            val existing = byId[id]
+            if (existing == null || (!entry.second && (existing.second || entry.first in moved))) byId[id] = entry
         }
         val ids = mutableMapOf<String, Reminder>()
         for ((id, entry) in byId.entries.sortedBy { it.value.first.due }) {
@@ -93,7 +94,10 @@ class CardFeed(
             action == CardAction.Done && !card.done -> { done += item; remove(item) }
             action == CardAction.Done -> { save(item); done -= item }
             action is CardAction.Later && !card.done && action.minutes > 0 -> {
-                val later = item.copy(due = item.due.plusSeconds(action.minutes * 60L))
+                val nextDue = runCatching {
+                    item.due.plusSeconds(action.minutes * 60L).also { it.toEpochMilli() }
+                }.getOrNull() ?: return
+                val later = item.copy(due = nextDue)
                 moved.remove(item)
                 moved[later] = card.id
                 shown = shown + (card.id to later)
