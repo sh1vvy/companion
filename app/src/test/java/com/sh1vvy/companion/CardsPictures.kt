@@ -384,7 +384,7 @@ class CardsPictures {
                 onChange = {}, onDone = {}, modifier = Modifier.captureSemantics(probe))
         }
         assertEquals("Customize", probe.nodes.single { Props.PaneTitle in it.config }.config[Props.PaneTitle])
-        val columns = listOf("CARDS", "STANDBY").map { title ->
+        val columns = listOf("Cards", "Standby").map { title ->
             val heading = probe.nodes.single {
                 Props.Heading in it.config && it.config.getOrNull(Props.Text)?.singleOrNull()?.text == title
             }
