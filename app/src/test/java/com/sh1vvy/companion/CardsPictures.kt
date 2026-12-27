@@ -1,5 +1,12 @@
 package com.sh1vvy.companion
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.geometry.Offset
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
@@ -238,6 +245,12 @@ class CardsPictures {
     @Test fun phoneToday() = card("phoneToday", phoneDeck[1], places = phoneDeck)
     @Test fun phoneDeckAlarm() = card("phoneDeckAlarm", phoneDeck[2], places = phoneDeck)
     @Test fun phoneReminder() = card("phoneReminder", phoneDeck[3], places = phoneDeck)
+
+    @Test fun updateAvailable() = paparazzi.snapshot("update") {
+        Box(Modifier.fillMaxSize().background(Color.Black).padding(28.dp)) {
+            com.sh1vvy.companion.cards.ReleaseCard("v0.0.2", "", downloading = false, ready = false) {}
+        }
+    }
 
     @Test fun customize() = paparazzi.snapshot("customize") {
         Customize(CardPrefs(shown = CardKind.entries.toSet() - CardKind.Delivery), h24 = false, onChange = {}, onDone = {})
