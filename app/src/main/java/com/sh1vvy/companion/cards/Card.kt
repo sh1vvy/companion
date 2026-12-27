@@ -238,3 +238,12 @@ const val PHONE_ALARM = "phone-alarm"
 val ALARM_CARD_WITHIN: Duration = Duration.ofHours(24)
 private const val DOWN_DP = 40f
 private const val SIDEWAYS_DP = 54f
+
+internal fun CardPrefs.toggleCard(kind: CardKind): CardPrefs = if (kind in shown) {
+    copy(shown = shown - kind, liveMusic = liveMusic && kind != CardKind.Playback)
+} else {
+    copy(shown = shown + kind)
+}
+
+internal fun CardPrefs.toggleLiveMusic(): CardPrefs =
+    copy(liveMusic = !liveMusic, shown = if (liveMusic) shown else shown + CardKind.Playback)

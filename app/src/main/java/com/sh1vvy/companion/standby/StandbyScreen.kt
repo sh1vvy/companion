@@ -653,12 +653,10 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
     ) {
         Customize(
             prefs, h24,
-            onChange = { next ->
+            onChange = { change ->
                 if (!deck.customizing) return@Customize
                 deck.touched()
-                if (next.ringAway && !prefs.ringAway) allowRingAway() else store.update { next }
-                // What Muse is told it may do changes, so it's told again.
-                if (next.museJournal != prefs.museJournal) muse.relink()
+                store.customize(change, allowRingAway) { muse.relink() }
             },
             onDone = deck::closeCustomize, onTouch = deck::touched,
             musicAccess = playback.granted, onMusicSettings = { if (deck.customizing) playback.settings() },

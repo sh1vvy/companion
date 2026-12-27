@@ -79,7 +79,7 @@ import kotlinx.coroutines.withContext
 fun Customize(
     prefs: CardPrefs,
     h24: Boolean,
-    onChange: (CardPrefs) -> Unit,
+    onChange: (CardPrefs.() -> CardPrefs) -> Unit,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
     onTouch: () -> Unit = {},
@@ -102,28 +102,28 @@ fun Customize(
         val display = @Composable {
             Spacer(Modifier.padding(top = 20.dp, bottom = 6.dp).fillMaxWidth().height(1.dp).background(Rule))
             BasicText(stringResource(R.string.room_note), Modifier.padding(bottom = 8.dp), style = Note)
-            Switch(stringResource(R.string.customize_room_light), prefs.roomLight) { onChange(prefs.copy(roomLight = it)) }
-            Switch(stringResource(R.string.customize_proximity), prefs.proximity) { onChange(prefs.copy(proximity = it)) }
-            Switch(stringResource(R.string.customize_motion), prefs.motion) { onChange(prefs.copy(motion = it)) }
+            Switch(stringResource(R.string.customize_room_light), prefs.roomLight) { onChange { copy(roomLight = !roomLight) } }
+            Switch(stringResource(R.string.customize_proximity), prefs.proximity) { onChange { copy(proximity = !proximity) } }
+            Switch(stringResource(R.string.customize_motion), prefs.motion) { onChange { copy(motion = !motion) } }
             BasicText(stringResource(R.string.care_note), Modifier.padding(top = 18.dp, bottom = 8.dp), style = Note)
-            Switch(stringResource(R.string.customize_shift_clock), prefs.shiftClock) { onChange(prefs.copy(shiftClock = it)) }
-            Switch(stringResource(R.string.customize_micro_dim), prefs.microDim) { onChange(prefs.copy(microDim = it)) }
-            Switch(stringResource(R.string.customize_idle_dim), prefs.idleDim) { onChange(prefs.copy(idleDim = it)) }
+            Switch(stringResource(R.string.customize_shift_clock), prefs.shiftClock) { onChange { copy(shiftClock = !shiftClock) } }
+            Switch(stringResource(R.string.customize_micro_dim), prefs.microDim) { onChange { copy(microDim = !microDim) } }
+            Switch(stringResource(R.string.customize_idle_dim), prefs.idleDim) { onChange { copy(idleDim = !idleDim) } }
         }
         val journal = @Composable {
             Spacer(Modifier.padding(top = 20.dp, bottom = 6.dp).fillMaxWidth().height(1.dp).background(Rule))
             BasicText(stringResource(R.string.customize_journal), Modifier.padding(top = 12.dp), style = Body.copy(color = Low))
-            Switch(stringResource(R.string.customize_evening), prefs.eveningPrompt) { onChange(prefs.copy(eveningPrompt = it)) }
+            Switch(stringResource(R.string.customize_evening), prefs.eveningPrompt) { onChange { copy(eveningPrompt = !eveningPrompt) } }
             BasicText(stringResource(R.string.customize_evening_about), style = Note)
             Switch(stringResource(R.string.customize_muse_journal), prefs.museJournal, Modifier.padding(top = 10.dp)) {
-                onChange(prefs.copy(museJournal = it))
+                onChange { copy(museJournal = !museJournal) }
             }
             BasicText(stringResource(R.string.customize_muse_journal_about), style = Note)
         }
         val wind = @Composable {
             Spacer(Modifier.padding(top = 20.dp, bottom = 6.dp).fillMaxWidth().height(1.dp).background(Rule))
             Switch(stringResource(R.string.customize_wind_down, spokenTime(dawn, h24)), prefs.windDown) {
-                onChange(prefs.copy(windDown = it))
+                onChange { copy(windDown = !windDown) }
             }
             if (prefs.windDown) {
                 val largeText = LocalDensity.current.fontScale > LARGE_TEXT_SCALE
@@ -138,7 +138,7 @@ fun Customize(
                                 Box(
                                     Modifier.weight(1f).heightIn(min = 48.dp)
                                         .background(if (on) Chosen else Color.Black, PillShape)
-                                        .selectable(on, role = Role.RadioButton) { onChange(prefs.copy(bedtime = time)) }
+                                        .selectable(on, role = Role.RadioButton) { onChange { copy(bedtime = time) } }
                                         .then(if (largeText) Modifier.padding(horizontal = 8.dp, vertical = 4.dp) else Modifier),
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -154,7 +154,7 @@ fun Customize(
                     }
                 }
                 Switch(stringResource(R.string.customize_private_briefs), prefs.privateBriefs) {
-                    onChange(prefs.copy(privateBriefs = it))
+                    onChange { copy(privateBriefs = !privateBriefs) }
                 }
                 BasicText(stringResource(R.string.customize_private_briefs_about), style = Note)
             }
@@ -188,17 +188,14 @@ fun Customize(
 }
 
 @Composable
-private fun CardsGroup(prefs: CardPrefs, onChange: (CardPrefs) -> Unit) = Group(stringResource(R.string.customize_cards)) {
+private fun CardsGroup(prefs: CardPrefs, onChange: (CardPrefs.() -> CardPrefs) -> Unit) = Group(stringResource(R.string.customize_cards)) {
     CardKind.entries.forEach { kind ->
-        Switch(stringResource(kind.label), kind in prefs.shown) { on ->
-            onChange(prefs.copy(
-                shown = if (on) prefs.shown + kind else prefs.shown - kind,
-                liveMusic = prefs.liveMusic && (kind != CardKind.Playback || on),
-            ))
+        Switch(stringResource(kind.label), kind in prefs.shown) {
+            onChange { toggleCard(kind) }
         }
         if (kind == CardKind.Weather && kind in prefs.shown) {
             Choices(City.entries, prefs.weatherCity, { it.name }, Modifier.padding(bottom = 6.dp)) {
-                onChange(prefs.copy(weatherCity = it))
+                onChange { copy(weatherCity = it) }
             }
         }
     }
@@ -206,10 +203,10 @@ private fun CardsGroup(prefs: CardPrefs, onChange: (CardPrefs) -> Unit) = Group(
 
 @Composable
 private fun MusicGroup(
-    prefs: CardPrefs, musicAccess: Boolean, onChange: (CardPrefs) -> Unit, onMusicSettings: () -> Unit,
+    prefs: CardPrefs, musicAccess: Boolean, onChange: (CardPrefs.() -> CardPrefs) -> Unit, onMusicSettings: () -> Unit,
 ) = Group(stringResource(R.string.card_music)) {
-    Switch(stringResource(R.string.live_music), prefs.liveMusic) { on ->
-        onChange(prefs.copy(liveMusic = on, shown = if (on) prefs.shown + CardKind.Playback else prefs.shown))
+    Switch(stringResource(R.string.live_music), prefs.liveMusic) {
+        onChange { toggleLiveMusic() }
     }
     BasicText(stringResource(R.string.music_privacy), style = Note)
     if (prefs.liveMusic || musicAccess) {
@@ -222,26 +219,26 @@ private fun MusicGroup(
 }
 
 @Composable
-private fun StandbyGroup(prefs: CardPrefs, h24: Boolean, onChange: (CardPrefs) -> Unit) =
+private fun StandbyGroup(prefs: CardPrefs, h24: Boolean, onChange: (CardPrefs.() -> CardPrefs) -> Unit) =
     Group(stringResource(R.string.standby)) {
-        Switch(stringResource(R.string.customize_24h), h24) { onChange(prefs.copy(clock24 = it)) }
-        Switch(stringResource(R.string.customize_alarm), prefs.showAlarm) { onChange(prefs.copy(showAlarm = it)) }
+        Switch(stringResource(R.string.customize_24h), h24) { onChange { copy(clock24 = !(clock24 ?: h24)) } }
+        Switch(stringResource(R.string.customize_alarm), prefs.showAlarm) { onChange { copy(showAlarm = !showAlarm) } }
         BasicText(stringResource(R.string.customize_recede), Modifier.padding(top = 12.dp, bottom = 12.dp), style = Body)
         Choices(CardPrefs.RecedeChoices, prefs.recedeAfterS, { s ->
             if (s < 60) pluralStringResource(R.plurals.seconds, s, s) else pluralStringResource(R.plurals.minutes, s / 60, s / 60)
-        }) { onChange(prefs.copy(recedeAfterS = it)) }
+        }) { onChange { copy(recedeAfterS = it) } }
     }
 
 @Composable
-private fun CallsGroup(prefs: CardPrefs, onChange: (CardPrefs) -> Unit) = Group(stringResource(R.string.customize_ring)) {
+private fun CallsGroup(prefs: CardPrefs, onChange: (CardPrefs.() -> CardPrefs) -> Unit) = Group(stringResource(R.string.customize_ring)) {
     Choices(RingAlert.entries, prefs.ringAlert, { alert ->
         stringResource(when (alert) {
             RingAlert.Sound -> R.string.ring_sound
             RingAlert.Vibrate -> R.string.ring_vibrate
             RingAlert.Silent -> R.string.ring_silent
         })
-    }, Modifier.padding(top = 4.dp, bottom = 6.dp)) { onChange(prefs.copy(ringAlert = it)) }
-    Switch(stringResource(R.string.customize_ring_away), prefs.ringAway) { onChange(prefs.copy(ringAway = it)) }
+    }, Modifier.padding(top = 4.dp, bottom = 6.dp)) { onChange { copy(ringAlert = it) } }
+    Switch(stringResource(R.string.customize_ring_away), prefs.ringAway) { onChange { copy(ringAway = !ringAway) } }
     BasicText(stringResource(R.string.customize_ring_away_about), style = Note)
 }
 

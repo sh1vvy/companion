@@ -13,6 +13,14 @@ class PrefsStore internal constructor(private val file: SharedPreferences) {
     private val _prefs = MutableStateFlow(decode(file.all.orEmpty()))
     val prefs: StateFlow<CardPrefs> = _prefs.asStateFlow()
 
+    // Two taps can arrive before Customize redraws. Apply each edit to the latest choices.
+    internal fun customize(change: CardPrefs.() -> CardPrefs, allowRingAway: () -> Unit, relink: () -> Unit) {
+        val current = prefs.value
+        val next = current.change()
+        if (next.ringAway && !current.ringAway) allowRingAway() else update { next }
+        if (next.museJournal != current.museJournal) relink()
+    }
+
     fun update(change: (CardPrefs) -> CardPrefs) {
         val next = change(_prefs.value)
         _prefs.value = next
