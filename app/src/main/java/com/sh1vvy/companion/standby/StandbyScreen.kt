@@ -64,6 +64,7 @@ import com.sh1vvy.companion.cards.CardDeckView
 import com.sh1vvy.companion.cards.Cards
 import com.sh1vvy.companion.cards.withPush
 import com.sh1vvy.companion.cards.CardKind
+import com.sh1vvy.companion.cards.KeepCardsFresh
 import com.sh1vvy.companion.cards.CardStage
 import com.sh1vvy.companion.cards.Customize
 import com.sh1vvy.companion.cards.PlaybackCard

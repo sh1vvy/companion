@@ -34,6 +34,6 @@ class DayClockTest {
         val icons = (0L..2L).map { homeLine(cards, now.plusMinutes(it), true, true, "Audio")?.icon }
         assertEquals(setOf(Glyph.Calendar, Glyph.Music, Glyph.Parcel), icons.toSet())
         assertNull(homeLine(deckOf(cards, CardPrefs(shown = emptySet())), now, true, false, ""))
-        assertEquals(City.Contai, HOME)
+        assertEquals(City.Contai, CardPrefs().weatherCity)
     }
 }

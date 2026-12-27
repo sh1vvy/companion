@@ -53,7 +53,7 @@ class RemindersTest {
     private class Phone(vararg items: Reminder) {
         val store = items.toMutableSet()
         fun data(events: List<AgendaItem>? = null) =
-            CardData(now().toLocalDate(), events, null, null, false, store.sortedBy { it.due })
+            CardData(now().toLocalDate(), events, null, null, store.sortedBy { it.due })
         fun now() = ZonedDateTime.of(2026, 12, 27, 9, 10, 0, 0, ZoneId.of("Asia/Kolkata"))
     }
 
