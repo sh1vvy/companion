@@ -84,6 +84,16 @@ fun Customize(
         val music = @Composable { MusicGroup(prefs, musicAccess, onChange, onMusicSettings) }
         val standby = @Composable { StandbyGroup(prefs, h24, onChange) }
         val calls = @Composable { CallsGroup(prefs, onChange) }
+        val journal = @Composable {
+            Spacer(Modifier.padding(top = 20.dp, bottom = 6.dp).fillMaxWidth().height(1.dp).background(Rule))
+            BasicText(stringResource(R.string.customize_journal), Modifier.padding(top = 12.dp), style = Body.copy(color = Low))
+            Switch(stringResource(R.string.customize_evening), prefs.eveningPrompt) { onChange(prefs.copy(eveningPrompt = it)) }
+            BasicText(stringResource(R.string.customize_evening_about), style = Note)
+            Switch(stringResource(R.string.customize_muse_journal), prefs.museJournal, Modifier.padding(top = 10.dp)) {
+                onChange(prefs.copy(museJournal = it))
+            }
+            BasicText(stringResource(R.string.customize_muse_journal_about), style = Note)
+        }
         val night = @Composable {
             BasicText(stringResource(R.string.customize_night), Modifier.padding(top = 28.dp), style = Note)
         }
@@ -103,10 +113,10 @@ fun Customize(
             if (wide) {
                 Row(horizontalArrangement = Arrangement.spacedBy(56.dp)) {
                     Column(Modifier.weight(1f)) { cards(); music() }
-                    Column(Modifier.weight(1f)) { standby(); calls(); UpdateCard(); night() }
+                    Column(Modifier.weight(1f)) { standby(); calls(); journal(); UpdateCard(); night() }
                 }
             } else {
-                cards(); music(); standby(); calls(); UpdateCard(); night()
+                cards(); music(); standby(); calls(); journal(); UpdateCard(); night()
             }
         }
     }

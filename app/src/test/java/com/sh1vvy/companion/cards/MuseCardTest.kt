@@ -49,7 +49,7 @@ class MuseCardTest {
         assertFalse(arrivalShows(movie, CardPrefs(shown = CardKind.entries.toSet() - CardKind.Movie), engaged = true))
         // Saved prefs from before Movie existed should still show Movie while keeping previous choices.
         val migrated = resolveShown(hidden = null, legacyShown = setOf("Weather", "Today"))
-        assertEquals(setOf(CardKind.Weather, CardKind.Today, CardKind.Movie), migrated)
+        assertEquals(setOf(CardKind.Weather, CardKind.Today, CardKind.Movie, CardKind.Journal), migrated)
         val explicitlyHidden = resolveShown(hidden = setOf("Movie", "Delivery"), legacyShown = setOf("Weather"))
         assertFalse(CardKind.Movie in explicitlyHidden)
         assertFalse(CardKind.Delivery in explicitlyHidden)

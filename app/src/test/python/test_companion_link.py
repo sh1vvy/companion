@@ -17,6 +17,7 @@ sys.path[:0] = [str(ROOT / "app/src/main/python"), str(ROOT / "vendor/muse-gadge
 
 import card_components  # noqa: E402
 import companion_link  # noqa: E402
+import phone_journal  # noqa: E402
 from musegadget import config, identity, link_client, muse_api, network, server_hosts, tls  # noqa: E402
 from musegadget.ble_framing import ChunkAssembler, encode_chunks  # noqa: E402
 from musegadget.streaming import HTTPStatusError  # noqa: E402
@@ -189,6 +190,51 @@ class LinkTest(unittest.TestCase):
         self.assertEqual(phone.run("reminders.add", {"title": "Walk", "at": "09:00"}),
                          {"ok": False, "error": "reminder not saved"})
 
+    def test_journal_is_off_unless_allowed_and_add_only(self):
+        events = mock.Mock(spec=["journalAllowed", "addJournal"])
+        events.journalAllowed.return_value = False
+        events.addJournal.return_value = True
+        phone = companion_link.PhoneStatus(events)
+        entry = {"title": "Bus was late again", "body": "Missed the 9:10.\nWaited forty minutes."}
+        # Off: not offered, not in the guide, and refused without touching the journal.
+        self.assertNotIn("journal.add", phone.specs(node_id="x"))
+        self.assertNotIn("journal.add", companion_link.commands(events))
+        self.assertNotIn("journal.add", companion_link.guide(events))
+        self.assertEqual(phone.run("journal.add", entry), phone_journal.OFF)
+        events.addJournal.assert_not_called()
+        # On: offered and added, and nothing comes back but that it went in.
+        events.journalAllowed.return_value = True
+        self.assertIn("journal.add", phone.specs(node_id="x"))
+        self.assertIn("journal.add", companion_link.commands(events))
+        self.assertIn("`journal.add`", companion_link.guide(events))
+        from musegadget import device_guide
+        device_guide.check(companion_link.guide(events))
+        for good in (entry, {"title": "Tea on the roof"}):
+            self.assertEqual(phone.run("journal.add", good), {"ok": True, "payload": {"saved": True}})
+            self.assertEqual(json.loads(events.addJournal.call_args.args[0]), good)
+        spec = phone_journal.SPECS["journal.add"]
+        self.assertEqual(set(spec["required"]) | set(spec["optional"]), {"title", "body"})
+        events.addJournal.reset_mock()
+        for bad in (None, [], {}, {"body": "no title"}, {"title": ""}, {"title": "a" * 81},
+                    {"title": "ok", "body": "b" * 1001}, {"title": "ok", "body": " "}, {"title": "a\nb"},
+                    {"title": "ok", "id": 3}, {"title": "ok", "delete": True}, {"title": "Code 123456"},
+                    {"title": "ok", "body": "password=example"}, {"title": "ok", "body": "a\u202eb"}):
+            self.assertEqual(phone.run("journal.add", bad), {"ok": False, "error": "invalid journal parameters"})
+        events.addJournal.assert_not_called()
+        # There is nothing else to ask of it.
+        for command in ("journal.read", "journal.list", "journal.delete", "journal.search"):
+            self.assertEqual(phone.run(command, {}), {"ok": False, "error": "unsupported command"})
+        # A refusal or failure in Kotlin never echoes the entry.
+        events.addJournal.return_value = False
+        self.assertEqual(phone.run("journal.add", entry), {"ok": False, "error": "entry not saved"})
+        events.addJournal.side_effect = ValueError("Bus was late again")
+        self.assertEqual(phone.run("journal.add", entry), {"ok": False, "error": "entry not saved"})
+        # Switched off again: refused at once, even before Muse hears the list changed.
+        events.journalAllowed.return_value = False
+        self.assertEqual(phone.run("journal.add", entry), phone_journal.OFF)
+        events.journalAllowed.side_effect = RuntimeError("bridge")
+        self.assertEqual(phone.run("journal.add", entry), phone_journal.OFF)
+
     def test_standby_command_allowlist(self):
         phone = companion_link.PhoneStatus(Events())
         self.assertEqual(set(phone.specs(node_id="x")),
@@ -310,8 +356,8 @@ class WakeTest(unittest.TestCase):
 
 
 class TalkTest(unittest.TestCase):
-    def talk(self, muse, audio=None, during=None, state=config.VALID, wake=False):
-        audio, events, result = audio or FakeAudio(), CallEvents(), []
+    def talk(self, muse, audio=None, during=None, state=config.VALID, wake=False, events=None):
+        audio, events, result = audio or FakeAudio(), events or CallEvents(), []
         pairing = {"access_token": "t", "node_id": "node"}
         who = mock.Mock(paired_node_id=lambda _: "node")
         vm = {"vm_id": "vm", "vm_auth_token": "a", "is_default": True}
@@ -431,6 +477,25 @@ class TalkTest(unittest.TestCase):
         end, seen, _ = self.talk(muse, during=during)
         self.assertEqual((end, seen), ("ended", ["ready", "alarm", "movie", "clear", "reminder:Walk"]))
         self.assertIn("reminders.add", muse.options["device"].commands)
+
+    def test_journal_in_a_call_only_when_allowed(self):
+        class Journaling(CallEvents):
+            allowed = True
+            def journalAllowed(self): return self.allowed
+            def addJournal(self, data): self.seen.append("journal"); return True
+
+        for allowed in (True, False):
+            muse, events = FakeMuse(stays=True), Journaling()
+            events.allowed = allowed
+
+            def during(_):
+                run = muse.options["run_command"]
+                self.assertEqual(run("journal.add", {"title": "Printer jammed"}, None)["ok"], allowed)
+                companion_link.hang_up(7)
+
+            end, seen, _ = self.talk(muse, during=during, events=events)
+            self.assertEqual((end, "journal" in seen), ("ended", allowed))
+            self.assertEqual("journal.add" in muse.options["device"].commands, allowed)
 
     def test_hanging_up_tells_muse(self):
         muse = FakeMuse(stays=True)

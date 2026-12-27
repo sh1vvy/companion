@@ -6,7 +6,7 @@ import java.time.LocalTime
 import java.time.ZonedDateTime
 
 /** The kinds of card, in the order they sit when swiped through. */
-enum class CardKind { Weather, Today, Alarm, Playback, Reminder, Delivery, Movie, Generic }
+enum class CardKind { Weather, Today, Alarm, Playback, Reminder, Delivery, Movie, Journal, Generic }
 
 /**
  * A moment Muse (or the phone) brings to the screen. Words come as they're given: nothing here is made up, and
@@ -125,6 +125,8 @@ sealed interface CardAction {
     data object Next : CardAction
     data object Previous : CardAction
     data class Seek(val toS: Int) : CardAction
+    /** Opens the page to write a journal entry. */
+    data object Write : CardAction
 }
 
 /** How the cards behave, as chosen in Customize. */
@@ -143,6 +145,13 @@ data class CardPrefs(
      * it lights the screen and shows over the lock screen, though only to say Muse is calling.
      */
     val ringAway: Boolean = false,
+    /** At 10 pm the journal comes forward once, asking what got in the way today. Off until chosen. */
+    val eveningPrompt: Boolean = false,
+    /**
+     * Muse may add entries to the journal (`journal.add`), when asked. Add only: it can never read, list or delete
+     * them. Off until chosen, since it widens what Muse can do on the phone.
+     */
+    val museJournal: Boolean = false,
 ) {
     companion object {
         val RecedeChoices = listOf(10, 30, 60)

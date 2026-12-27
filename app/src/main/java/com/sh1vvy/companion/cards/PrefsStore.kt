@@ -24,6 +24,8 @@ class PrefsStore(context: Context) {
             .putString(CITY, next.weatherCity.name)
             .putString(RING, next.ringAlert.name)
             .putBoolean(RING_AWAY, next.ringAway)
+            .putBoolean(EVENING, next.eveningPrompt)
+            .putBoolean(MUSE_JOURNAL, next.museJournal)
             .apply()
     }
 
@@ -45,6 +47,8 @@ class PrefsStore(context: Context) {
             ringAlert = file.getString(RING, null)?.let { name -> RingAlert.entries.firstOrNull { it.name == name } }
                 ?: defaults.ringAlert,
             ringAway = file.getBoolean(RING_AWAY, defaults.ringAway),
+            eveningPrompt = file.getBoolean(EVENING, defaults.eveningPrompt),
+            museJournal = file.getBoolean(MUSE_JOURNAL, defaults.museJournal),
         )
     }
 
@@ -66,6 +70,8 @@ class PrefsStore(context: Context) {
         private const val RECEDE = "recede"
         private const val CITY = "weather_city"
         private const val RING = "ring"
+        private const val EVENING = "evening_prompt"
+        private const val MUSE_JOURNAL = "muse_journal"
     }
 }
 

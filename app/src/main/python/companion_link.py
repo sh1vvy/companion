@@ -14,6 +14,7 @@ import types
 from functools import partial
 
 import card_components
+import phone_journal
 import phone_reminders
 
 log = logging.getLogger("companion")
@@ -57,7 +58,18 @@ Use `cards.clear` with {} to dismiss it. No card, calendar, alarm, reminder or p
 COMMANDS = {**card_components.SPECS, **phone_reminders.SPECS}
 
 
+def commands(events):
+    """COMMANDS, plus `journal.add` only while the owner allows it in Customize."""
+    return {**COMMANDS, **phone_journal.SPECS} if phone_journal.allowed(events) else dict(COMMANDS)
+
+
+def guide(events):
+    return GUIDE + phone_journal.GUIDE if phone_journal.allowed(events) else GUIDE
+
+
 def _run(events, command, params, timeout_ms=None):
+    if command in phone_journal.SPECS:
+        return phone_journal.dispatch(events, command, params, timeout_ms)
     if command in phone_reminders.SPECS:
         return phone_reminders.dispatch(events, command, params, timeout_ms)
     return card_components.dispatch(events, command, params, timeout_ms)
@@ -166,10 +178,12 @@ class PhoneStatus:
         self._events = events
 
     def specs(self, **_device):
+        if phone_journal.allowed(self._events):
+            return {**self.SPECS, **phone_journal.SPECS}
         return self.SPECS
 
     def run(self, command, params, timeout_ms=None):
-        if command in COMMANDS:
+        if command in COMMANDS or command in phone_journal.SPECS:
             return _run(self._events, command, params, timeout_ms)
         if command == "call.ring":
             if params != {}:
@@ -203,7 +217,7 @@ def connect(files_dir, display_name, events):
         global _connection
         service = Companion(
             identity=identity.load_or_create(), executor=PhoneStatus(events), sdk_token=config.sdk_token(),
-            display_name=display_name, model_id="sh1vvy-companion", model_name="Companion", guide=GUIDE,
+            display_name=display_name, model_id="sh1vvy-companion", model_name="Companion", guide=guide(events),
         )
         with _guard:
             _connection = (asyncio.get_running_loop(), service)
@@ -368,7 +382,7 @@ async def _talk(audio, events, wake=False):
     session = LinkSession(
         noise_host=server_hosts.noise_host(pairing.get("noise_host")),
         vm_id=muse_api.vm_session_id(vm), vm_auth_token=vm["vm_auth_token"], app_id="hatch-web",
-        register_device=False, device=DeviceDescription(node_id, "Companion voice", __version__, COMMANDS),
+        register_device=False, device=DeviceDescription(node_id, "Companion voice", __version__, commands(events)),
         run_command=partial(_run, events),
         # Unpairing, or pairing with someone else, ends the call.
         owner_guard=lambda: config.pairing_is(owner),

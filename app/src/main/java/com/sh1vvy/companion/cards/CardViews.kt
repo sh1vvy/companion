@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -123,6 +124,7 @@ fun CardView(
             is ReminderCard -> ReminderBody(card, now, h24, type, unit, reveal, onAction)
             is DeliveryCard -> DeliveryBody(card, type, unit, reveal)
             is MovieCard -> MovieBody(card, now, h24, type, unit, reveal)
+            is JournalCard -> JournalBody(card, h24, type, unit, reveal, onAction)
         }
     }
 }
@@ -136,6 +138,7 @@ val CardKind.label: Int
         CardKind.Reminder -> R.string.card_reminder
         CardKind.Delivery -> R.string.card_delivery
         CardKind.Movie -> R.string.card_movie
+        CardKind.Journal -> R.string.card_journal
         CardKind.Generic -> R.string.card_generic
     }
 
@@ -464,6 +467,60 @@ private fun StubCell(
     }
 }
 
+/**
+ * Today's page: a notebook margin down the left with each entry's time beside it, faint rules between. The
+ * newest few, so the card stays calm however much was written. Muse's copy shows only what it just added.
+ */
+@Composable
+private fun JournalBody(card: JournalCard, h24: Boolean, type: Type, unit: Dp, reveal: () -> Float, onAction: (CardAction) -> Unit) {
+    val locale = LocalConfiguration.current.locales[0]
+    BasicText(
+        if (card.evening) stringResource(R.string.journal_evening) else cardDate(card.day, locale),
+        Modifier.padding(top = unit * 4, bottom = unit).rise(reveal, 1), style = type.headline, maxLines = 3,
+    )
+    if (card.evening) BasicText(stringResource(R.string.journal_evening_about), Modifier.rise(reveal, 1), style = type.small)
+    val shown = card.entries.takeLast(JOURNAL_SHOWN)
+    if (shown.isEmpty() && !card.evening) {
+        BasicText(stringResource(R.string.journal_empty), Modifier.padding(top = unit * 3).rise(reveal, 2), style = type.small)
+    }
+    if (shown.isNotEmpty()) Column(
+        Modifier.fillMaxWidth().padding(top = unit * 4).rise(reveal, 2)
+            // The margin, as ruled in an exercise book.
+            .drawBehind { drawRect(Margin, Offset(unit.toPx() * 15, 0f), Size(1.dp.toPx(), size.height)) },
+    ) {
+        val earlier = card.entries.size - shown.size
+        if (earlier > 0) BasicText(
+            pluralStringResource(R.plurals.journal_earlier, earlier, earlier),
+            Modifier.padding(start = unit * 19, bottom = unit * 2), style = type.small,
+        )
+        shown.forEachIndexed { i, line ->
+            Row(
+                Modifier.fillMaxWidth()
+                    .drawBehind { if (i < shown.lastIndex) drawRect(Ruled, Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx())) }
+                    .padding(vertical = unit * 2.6f),
+            ) {
+                BasicText(
+                    spokenTime(line.at, h24, tight = true), Modifier.width(unit * 15).padding(end = unit * 2, top = unit * 0.6f),
+                    style = type.small.copy(fontFeatureSettings = "tnum", textAlign = TextAlign.End), maxLines = 1,
+                )
+                Column(Modifier.padding(start = unit * 4)) {
+                    BasicText(line.title, style = type.event, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    line.body?.let { BasicText(it, Modifier.padding(top = unit * 0.6f), style = type.small, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                }
+            }
+        }
+    }
+    if (card.id == MUSE_SLOT) {
+        Box(Modifier.padding(top = unit * 5).heightIn(min = 48.dp).padding(vertical = unit * 3.5f).rise(reveal, 3), contentAlignment = Alignment.CenterStart) {
+            BasicText(stringResource(R.string.journal_added), style = type.body.copy(color = Gold), maxLines = 1)
+        }
+        return
+    }
+    Row(Modifier.padding(top = unit * 6).rise(reveal, 3)) {
+        Pill(stringResource(if (card.evening) R.string.journal_write_it else R.string.journal_write), type, unit) { onAction(CardAction.Write) }
+    }
+}
+
 /** A line of the day: its time above, what happens below, a thin mark down the left. */
 @Composable
 private fun Marked(above: String?, what: String, mark: Color, type: Type, unit: Dp, modifier: Modifier) {
@@ -591,6 +648,9 @@ internal fun rememberType(unit: Dp): Type {
 
 private const val RISE_STAGGER = 0.07f
 private const val SNOOZE_MIN = 15
+private const val JOURNAL_SHOWN = 3
+private val Margin = Color(0xFF6B3F2A)
+private val Ruled = Color(0xFF2A2119)
 
 internal val Light = Color(0xFFF4E4CC)
 internal val Low = Color(0xFFAD9E8D)

@@ -1,0 +1,119 @@
+package com.sh1vvy.companion.cards
+
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
+
+class JournalTest {
+    @get:Rule val folder = TemporaryFolder()
+    private val zone = ZoneId.of("Asia/Kolkata")
+    private val now = ZonedDateTime.of(2026, 12, 27, 16, 40, 12, 0, zone)
+    private fun at(h: Int, m: Int = 0) = now.withHour(h).withMinute(m).withSecond(0)
+
+    @Test fun entriesAreTidiedAndKeptWithinLimits() {
+        assertEquals(JournalEntry(now.toInstant(), "Bus was late again", "Missed it.\n\nWaited."),
+            journalEntry("  Bus   was late\tagain ", " Missed  it.\n\n\n\nWaited. ", now.toInstant()))
+        assertNull(journalEntry("   ", "body", now.toInstant()))
+        assertNull(journalEntry("a".repeat(JOURNAL_TITLE_CHARS + 1), null, now.toInstant()))
+        assertNotNull(journalEntry("a".repeat(JOURNAL_TITLE_CHARS), "b".repeat(JOURNAL_BODY_CHARS), now.toInstant()))
+        assertNull(journalEntry("ok", "b".repeat(JOURNAL_BODY_CHARS + 1), now.toInstant()))
+        assertNull(journalEntry("ok", "a\u0000b", now.toInstant()))
+        // A blank body is no body.
+        assertNull(journalEntry("ok", "  \n ", now.toInstant())?.body)
+    }
+
+    @Test fun aDayRoundTripsAndATornLineIsSkipped() {
+        val a = JournalEntry(at(7, 15).toInstant(), "Up early")
+        val b = JournalEntry(at(11, 2).toInstant(), "Bus \"late\"", "Line one\nline two", byMuse = true)
+        val text = b.line() + "\n" + "{\"at\":12" + "\n" + a.line() + "\n"
+        assertEquals(listOf(a, b), entriesOf(text))
+        assertEquals(emptyList<JournalEntry>(), entriesOf(""))
+    }
+
+    @Test fun theBookKeepsEachLocalDayApartAndFillsUp() {
+        val book = JournalBook(folder.root.resolve("journal"))
+        assertEquals(emptyList<JournalEntry>(), book.day(now.toLocalDate()))
+        val late = JournalEntry(now.withHour(23).withMinute(50).toInstant(), "Late thought")
+        val next = JournalEntry(now.plusDays(1).withHour(0).withMinute(10).toInstant(), "After midnight")
+        assertTrue(book.add(late, zone))
+        assertTrue(book.add(next, zone))
+        assertEquals(listOf(late), book.day(now.toLocalDate()))
+        assertEquals(listOf(next), book.day(now.toLocalDate().plusDays(1)))
+        repeat(JOURNAL_PER_DAY - 1) { assertTrue(book.add(JournalEntry(at(9, it % 60).toInstant(), "n$it"), zone)) }
+        assertFalse(book.add(JournalEntry(at(10).toInstant(), "one too many"), zone))
+        assertEquals(JOURNAL_PER_DAY, book.day(now.toLocalDate()).size)
+    }
+
+    @Test fun museCanOnlyAddWhenAllowedAndOnlyTitleAndBodyCount() {
+        val json = """{"title":"Printer jammed","body":"Before the interview"}"""
+        assertNull(museEntry(json, allowed = false, now))
+        assertEquals(JournalEntry(now.toInstant(), "Printer jammed", "Before the interview", byMuse = true), museEntry(json, allowed = true, now))
+        assertEquals(JournalEntry(now.toInstant(), "Just this", byMuse = true), museEntry("""{"title":"Just this"}""", true, now))
+        assertNull(museEntry("""{"body":"no title"}""", true, now))
+        assertNull(museEntry("not json", true, now))
+        assertNull(museEntry("""{"title":"${"a".repeat(81)}"}""", true, now))
+    }
+
+    @Test fun thePhonesCardShowsTodayOnly() {
+        val card = journalCard(now.toLocalDate(), listOf(JournalEntry(at(11, 2).toInstant(), "Bus", "late")), zone)
+        assertEquals(JournalCard(JOURNAL_CARD, now.toLocalDate(), listOf(JournalCard.Line(LocalTime.of(11, 2), "Bus", "late"))), card)
+        assertEquals(CardKind.Journal, card.kind)
+    }
+
+    @Test fun theFeedOffersTheJournalOnlyWhereItWasRead() {
+        val feed = CardFeed(save = {}, remove = {}, words = { "" })
+        val day = now.toLocalDate()
+        assertTrue(feed.cards(CardData(day, null, null, null, emptyList()), zone).none { it is JournalCard })
+        val cards = feed.cards(CardData(day, null, null, null, emptyList(), journal = emptyList()), zone)
+        assertEquals(listOf(JournalCard(JOURNAL_CARD, day, emptyList())), cards)
+        assertTrue(JOURNAL_CARD.startsWith(PHONE_CARD))   // restocked with the phone's own cards
+    }
+
+    @Test fun theEveningQuestionIsOffUntilChosenAndAskedOnce() {
+        val off = CardPrefs()
+        val on = CardPrefs(eveningPrompt = true)
+        assertFalse(off.eveningPrompt)
+        assertFalse(off.museJournal)
+        val ten = at(22, 0)
+        assertFalse(eveningPromptDue(ten, off, null, engaged = false))
+        assertTrue(eveningPromptDue(ten, on, null, engaged = false))
+        assertTrue(eveningPromptDue(at(22, 29), on, ten.toLocalDate().minusDays(1), engaged = false))
+        assertFalse(eveningPromptDue(ten, on, ten.toLocalDate(), engaged = false))     // already asked tonight
+        assertFalse(eveningPromptDue(ten, on, null, engaged = true))                   // never into a call
+        assertFalse(eveningPromptDue(at(21, 59), on, null, engaged = false))
+        assertFalse(eveningPromptDue(at(22, 30), on, null, engaged = false))           // night has begun
+        assertFalse(eveningPromptDue(ten, on.copy(shown = CardKind.entries.toSet() - CardKind.Journal), null, false))
+    }
+
+    @Test fun onlyThePhonesJournalAsksInTheEvening() {
+        val page = JournalCard(JOURNAL_CARD, now.toLocalDate(), emptyList())
+        val muse = JournalCard(MUSE_SLOT, now.toLocalDate(), emptyList())
+        val on = CardPrefs(eveningPrompt = true)
+        assertEquals(listOf(page.copy(evening = true), muse), withEvening(listOf(page, muse), on, at(22, 10)))
+        assertEquals(listOf(page), withEvening(listOf(page), on, at(18)))
+        assertEquals(listOf(page), withEvening(listOf(page), CardPrefs(), at(22, 10)))
+    }
+
+    @Test fun theJournalJoinsTheDeckForEveryoneButMuseOnlyShowsItsOwnInACall() {
+        // Saved before the journal existed: it appears, like any new kind.
+        assertTrue(CardKind.Journal in resolveShown(hidden = setOf("Movie"), legacyShown = null))
+        assertTrue(CardKind.Journal in resolveShown(hidden = null, legacyShown = setOf("Weather")))
+        val page = JournalCard(JOURNAL_CARD, now.toLocalDate(), emptyList())
+        val added = JournalCard(MUSE_SLOT, now.toLocalDate(), emptyList())
+        assertFalse(arrivalShows(page, CardPrefs(), engaged = true))
+        assertTrue(arrivalShows(added, CardPrefs(), engaged = true))
+        assertFalse(arrivalShows(added, CardPrefs(shown = CardKind.entries.toSet() - CardKind.Journal), engaged = true))
+        assertSame(page, applied(page, CardAction.Write, 0L))
+    }
+
+    @Test fun eveningRunsFromTenUntilNight() {
+        assertEquals(LocalTime.of(22, 0), EVENING_FROM)
+        assertTrue(inEvening(ZonedDateTime.of(LocalDate.of(2026, 12, 27), LocalTime.of(22, 15), zone)))
+        assertFalse(inEvening(ZonedDateTime.of(LocalDate.of(2026, 12, 27), LocalTime.of(5, 0), zone)))
+    }
+}

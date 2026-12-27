@@ -61,6 +61,7 @@ class CardFeed(
             cards += ReminderCard(id, item.text, item.due.atZone(zone), done = ticked, snoozed = item in moved)
         }
         shown = ids
+        data.journal?.let { cards += journalCard(data.today, it, zone) }
         return cards
     }
 
