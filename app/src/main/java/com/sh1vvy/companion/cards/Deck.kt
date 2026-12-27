@@ -97,6 +97,18 @@ class DeckState internal constructor(private val scope: CoroutineScope) {
         touched()
     }
 
+    // AnimatedVisibility keeps the fields and buttons alive while the writer fades out.
+    internal fun editTitle(value: String) { if (writing) draftTitle = value }
+    internal fun editBody(value: String) { if (writing) draftBody = value }
+    internal fun cancelWriting() { if (writing) stopWriting(clear = true) }
+
+    internal fun saveDraft(full: Boolean, save: (String, String) -> Boolean): Boolean {
+        if (!writing || !canSaveJournal(draftTitle, draftBody, full)) return false
+        if (!save(draftTitle, draftBody)) return false
+        stopWriting(clear = true)
+        return true
+    }
+
     /** Leaves the page. A saved entry's draft is gone; a cancelled one is too, on purpose. */
     fun stopWriting(clear: Boolean) {
         writing = false
