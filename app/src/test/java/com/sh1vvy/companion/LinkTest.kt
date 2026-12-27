@@ -121,4 +121,34 @@ class LinkTest {
         assertTrue(watch.available(2))          // back again: a new start
         assertTrue(watch.validated(2, true))
     }
+
+    @Test fun `unblocking while offline waits for validation and nudges only once`() {
+        val watch = NetworkWatch()
+        watch.available(1)
+        assertTrue(watch.validated(1, true))
+        assertFalse(watch.blocked(1, true))
+        assertFalse(watch.validated(1, false))
+        assertFalse(watch.blocked(1, false))
+        assertTrue(watch.validated(1, true))
+        assertFalse(watch.validated(1, true))
+    }
+
+    @Test fun `a blocked network cannot suppress retries on its replacement`() {
+        val watch = NetworkWatch()
+        watch.available(1)
+        watch.blocked(1, true)
+        watch.available(2)
+        assertFalse(watch.blocked(1, true))
+        assertTrue(watch.validated(2, true))
+        watch.lost(2)
+        assertFalse(watch.validated(2, false))
+        assertFalse(watch.validated(2, true))
+    }
+
+    @Test fun `unpairing during shutdown takes priority without consuming a retry`() {
+        val backoff = Backoff()
+        assertEquals(AfterLink.Retry(2_000), afterLink("error", wanted = true, paired = true, backoff))
+        assertEquals(AfterLink.Unpaired, afterLink("unpaired", wanted = false, paired = true, backoff))
+        assertEquals(4_000L, backoff.next())
+    }
 }

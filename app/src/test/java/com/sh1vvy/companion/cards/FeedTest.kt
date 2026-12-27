@@ -144,4 +144,21 @@ class FeedTest {
         // From standby a swipe reaches the first card.
         assertEquals(WEATHER_CARD, stepFrom(deck, null, forward = true)?.id)
     }
+
+    @Test fun forecastLossDropsOnlyWeatherAndRecoveryUsesTheNewReading() {
+        val item = Reminder("Walk", at(18))
+        val phone = Phone(item)
+        val feed = feed(phone)
+        val shelf = Shelf()
+        fun refresh(weather: Weather?) = shelf.stock(feed.cards(phone.data(day, weather), zone))
+
+        refresh(Weather(City.Contai, 23.0, 0))
+        val reminder = ReminderCard(reminderId(item), item.text, item.due.atZone(zone))
+        assertEquals(listOf(WeatherCard(WEATHER_CARD, "Contai", 23, "Clear"), reminder), shelf.cards.value)
+        refresh(null)
+        assertEquals(listOf(reminder), shelf.cards.value)
+        refresh(Weather(City.Contai, 21.0, 61))
+        assertEquals(listOf(reminder, WeatherCard(WEATHER_CARD, "Contai", 21, "Rain")), shelf.cards.value)
+        assertNull(shelf.arrival.value)
+    }
 }

@@ -378,6 +378,20 @@ class LinkTest(unittest.TestCase):
         finally:
             root.handlers[:], level = saved
             root.setLevel(level)
+    def test_malformed_cards_leave_the_display_untouched(self):
+        events = mock.Mock(spec=["showCard", "clearCard"])
+        for params in (
+            [{"text": "Stretch"}],
+            {"component": ["generic"], "text": "Stretch"},
+            {"component": "weather", "city": "Contai", "now_c": "23", "summary": "Clear"},
+            {"component": "note", "text": "Stretch", "extra": [{"label": "bad\nline"}]},
+        ):
+            with self.subTest(params=params):
+                self.assertEqual(card_components.dispatch(events, "cards.show", params),
+                                 {"ok": False, "error": "invalid card parameters"})
+        events.showCard.assert_not_called()
+        events.clearCard.assert_not_called()
+
     def test_card_components_limits_clipping_and_safety_boundaries(self):
         # _clip edge cases: exact fit, whitespace padding fit, word boundary, mid-word, trailing punctuation.
         self.assertEqual(card_components._clip("exact", 5), "exact")
