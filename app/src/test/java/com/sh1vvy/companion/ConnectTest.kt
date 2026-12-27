@@ -36,7 +36,7 @@ class ConnectPictures {
     )
 
     private fun draw(name: String, pairing: Pairing, connected: Boolean = false) =
-        paparazzi.snapshot(name) { ConnectLayout(pairing, connected, { poseAt(5.2, wake = 0.8f, sleep = 0f) }) }
+        paparazzi.hearth(name) { ConnectLayout(pairing, connected, { poseAt(5.2, wake = 0.8f, sleep = 0f) }) }
 
     @Test fun key() = draw("key", Pairing.NeedsKey)
     @Test fun ready() = draw("ready", Pairing.Ready)

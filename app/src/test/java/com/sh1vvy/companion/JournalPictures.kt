@@ -81,7 +81,7 @@ class JournalPictures {
         name: String, card: JournalCard, at: ZonedDateTime = afternoon, places: List<Card> = listOf(today, card),
         drift: Offset = Offset.Zero, night: Boolean = false,
     ) =
-        paparazzi.snapshot(name) {
+        paparazzi.hearth(name) {
             StandbyLayout(
                 time = clock(at), line = "Sunday, 27 December", faceLabel = "", lightAngle = lightAngleAt(at.toLocalTime()),
                 pose = { if (night) poseAt(5.2, wake = 1f, sleep = 1f) else FacePose() },
@@ -138,7 +138,7 @@ class JournalPictures {
     }
 
     /** Muse's copy, in a call, shows only what it just added. */
-    @Test fun journalAddedInCall() = paparazzi.snapshot("journalAddedInCall") {
+    @Test fun journalAddedInCall() = paparazzi.hearth("journalAddedInCall") {
         val added = JournalCard(MUSE_SLOT, day, listOf(JournalCard.Line(LocalTime.of(16, 40), "Printer jammed before the interview")))
         StandbyLayout(
             call = CallStrip("2:05") {},
@@ -174,7 +174,7 @@ class JournalPictures {
 
     private fun checkSave(name: String, title: String, body: String, disabled: Boolean, full: Boolean = false) {
         var saveDisabled: Boolean? = null
-        paparazzi.snapshot(name) {
+        paparazzi.hearth(name) {
             val owner = (LocalView.current as RootForTest).semanticsOwner
             val save = stringResource(R.string.journal_save)
             JournalWrite(
@@ -191,13 +191,13 @@ class JournalPictures {
         assertEquals(disabled, saveDisabled)
     }
 
-    @Test fun writeEvening() = paparazzi.snapshot("writeEvening") {
+    @Test fun writeEvening() = paparazzi.hearth("writeEvening") {
         JournalWrite(day, "", "", evening = true, onTitle = {}, onBody = {}, onSave = {}, onCancel = {})
     }
 
     @Test fun writeDocked() {
         paparazzi.unsafeUpdateConfig(docked)
-        paparazzi.snapshot("writeDocked") {
+        paparazzi.hearth("writeDocked") {
             JournalWrite(day, "Bus was late again", "", evening = false, onTitle = {}, onBody = {}, onSave = {}, onCancel = {})
         }
     }
@@ -205,7 +205,7 @@ class JournalPictures {
     /** Customize is taller than the phone; a tall screen shows the journal's switches at the end, both off. */
     @Test fun customizeJournal() {
         paparazzi.unsafeUpdateConfig(onePlus7.copy(screenHeight = 4600))
-        paparazzi.snapshot("customizeJournal") {
+        paparazzi.hearth("customizeJournal") {
             Customize(CardPrefs(shown = CardKind.entries.toSet()), h24 = false, onChange = {}, onDone = {})
         }
     }

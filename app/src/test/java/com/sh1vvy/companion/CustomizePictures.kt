@@ -58,7 +58,7 @@ class CustomizePictures {
         h24: Boolean = false,
         musicAccess: Boolean = false,
         scrollPx: Int = 0,
-    ) = paparazzi.snapshot(name) {
+    ) = paparazzi.hearth(name) {
         Customize(
             prefs = prefs,
             h24 = h24,
@@ -177,7 +177,7 @@ class CustomizePictures {
     }
 
     // Update release card states in portrait, landscape, and large text.
-    @Test fun releaseStatesPortrait() = paparazzi.snapshot("releaseStatesPortrait") {
+    @Test fun releaseStatesPortrait() = paparazzi.hearth("releaseStatesPortrait") {
         Box(Modifier.fillMaxSize().background(Color.Black).padding(28.dp)) {
             Column {
                 ReleaseCard(null, stringResource(R.string.update_checking), downloading = false, ready = false) {}
@@ -191,7 +191,7 @@ class CustomizePictures {
 
     @Test fun releaseStatesLandscapeLargeText() {
         paparazzi.unsafeUpdateConfig(dockedNight.copy(fontScale = 2f))
-        paparazzi.snapshot("releaseStatesLandscapeLargeText") {
+        paparazzi.hearth("releaseStatesLandscapeLargeText") {
             Box(Modifier.fillMaxSize().background(Color.Black).padding(28.dp)) {
                 ReleaseCard("v0.0.2", stringResource(R.string.update_install_hint), downloading = false, ready = true) {}
             }

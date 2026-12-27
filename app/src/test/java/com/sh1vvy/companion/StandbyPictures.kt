@@ -51,7 +51,7 @@ class StandbyPictures {
 
     private fun draw(name: String, time: String, line: String, at: LocalTime, pose: FacePose, ink: Float, drift: Offset = Offset.Zero, lineInk: Float = ink, listening: Listening? = null, wakeWord: Wake? = null) {
         val probe = wakeWord?.let { SemanticsProbe() }
-        paparazzi.snapshot(name) {
+        paparazzi.hearth(name) {
             StandbyLayout(time, line, "", lightAngleAt(at), { pose }, { drift }, { ink }, lineInk = { lineInk }, listening = listening, wakeWord = wakeWord, modifier = Modifier.captureSemantics(probe))
         }
         if (probe != null) {
@@ -84,7 +84,7 @@ class StandbyPictures {
             }
         }
 
-    private fun dial(name: String, line: HomeLine, drift: Offset) = paparazzi.snapshot(name) {
+    private fun dial(name: String, line: HomeLine, drift: Offset) = paparazzi.hearth(name) {
         StandbyLayout("16:40", "Sunday, 27 December", "", lightAngleAt(LocalTime.of(16, 40)),
             { FacePose() }, { drift }, { .82f }, wakeWord = Wake.Listening, alarm = "05:00",
             home = HomeDial("Contai  24°", line))
@@ -105,7 +105,7 @@ class StandbyPictures {
             for (night in listOf(false, true)) {
                 val at = if (night) LocalTime.of(23, 48) else LocalTime.of(16, 40)
                 val pose = poseAt(5.2, wake = 1f, sleep = if (night) 1f else 0f)
-                paparazzi.snapshot("${if (night) "night" else "day"}_${scale.toInt()}x") {
+                paparazzi.hearth("${if (night) "night" else "day"}_${scale.toInt()}x") {
                     StandbyLayout(
                         at.toString(), androidx.compose.ui.res.stringResource(R.string.hold_to_connect), "",
                         lightAngleAt(at), { pose }, { Offset(1f, 1f) }, { if (night) 0.82f else 1f },
@@ -136,7 +136,7 @@ class StandbyPictures {
 
     @Test fun asleep() = draw("asleep", "11:48", "Alarm at 5:00 AM", LocalTime.of(23, 48), FacePose(eyeOpen = 0f, sleep = 1f), 0.64f)
 
-    @Test fun quietAfternoon() = paparazzi.snapshot("quiet") {
+    @Test fun quietAfternoon() = paparazzi.hearth("quiet") {
         StandbyLayout(
             "14:18", "Sunday, 27 December", "", lightAngleAt(LocalTime.of(14, 18)),
             { poseAt(5.2, wake = 0f, sleep = 0f) }, { Offset(1f, -1f) }, { 0.6f },
@@ -201,7 +201,7 @@ class StandbyPictures {
         val field = heard(2340f, 1080f)
         val card = WeatherCard("w", "Contai", 23, "Partly cloudy")
         val probe = SemanticsProbe()
-        paparazzi.snapshot("dockedCallCard") {
+        paparazzi.hearth("dockedCallCard") {
             StandbyLayout(
                 "20:08", "I’m listening", "Listening face", 0f, { FacePose(wake = 1f).during(listening = 1f) },
                 { Offset(1f, 1f) }, { 0.6f }, listening = field, keepLine = true,
@@ -263,7 +263,7 @@ class StandbyPictures {
     @Test fun largeTextDocked() {
         val docked = onePlus7.copy(screenWidth = 2340, screenHeight = 1080, orientation = ScreenOrientation.LANDSCAPE, fontScale = 2f)
         paparazzi.unsafeUpdateConfig(docked)
-        paparazzi.snapshot("day12h") {
+        paparazzi.hearth("day12h") {
             StandbyLayout(
                 "12:59", "Wednesday, 30 September", "", lightAngleAt(LocalTime.of(12, 59)),
                 { FacePose() }, { Offset(1f, 1f) }, { 0.82f }, wakeWord = Wake.Listening, alarm = "11:59 pm",
@@ -280,7 +280,7 @@ class StandbyPictures {
             softButtons = false, fontScale = 2f,
         )
         paparazzi.unsafeUpdateConfig(compact)
-        paparazzi.snapshot("day12h") {
+        paparazzi.hearth("day12h") {
             StandbyLayout(
                 "12:00", "Wednesday, 30 September", "", lightAngleAt(LocalTime.NOON),
                 { FacePose() }, { Offset(1f, 1f) }, { 0.82f }, wakeWord = Wake.Listening, alarm = "12 am",
@@ -295,7 +295,7 @@ class StandbyPictures {
         val es = Locale.forLanguageTag("es-ES")
         fun snap(name: String, device: DeviceConfig) {
             paparazzi.unsafeUpdateConfig(device.copy(fontScale = 2f))
-            paparazzi.snapshot(name) {
+            paparazzi.hearth(name) {
                 val cfg = Configuration(LocalConfiguration.current).apply { setLocales(LocaleList(es)) }
                 CompositionLocalProvider(LocalConfiguration provides cfg) {
                     StandbyLayout(
@@ -313,7 +313,7 @@ class StandbyPictures {
     @Test fun emptyDeck() {
         // With no cards, daytime still uses the home dial, without a card stage.
         val home = HomeDial(weather = null, line = null)
-        fun snapshot(name: String) = paparazzi.snapshot(name) {
+        fun snapshot(name: String) = paparazzi.hearth(name) {
             StandbyLayout(
                 "16:40", "Sunday, 27 December", "", lightAngleAt(LocalTime.of(16, 40)),
                 { FacePose() }, { Offset(1f, 1f) }, { 0.82f }, wakeWord = Wake.Off, home = home,

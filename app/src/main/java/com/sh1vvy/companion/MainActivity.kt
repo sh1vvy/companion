@@ -58,7 +58,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         val muse = Muse.get(this)
-        setContent {
+        setContent { HearthTheme {
             var connecting by rememberSaveable { mutableStateOf(false) }
             // Replace immediately so a fading screen can never handle taps or keep a second face ticking.
             val entry = remember(connecting) { Animatable(0f) }
@@ -71,7 +71,7 @@ class MainActivity : ComponentActivity() {
                 if (connecting) ConnectScreen(muse) { connecting = false }
                 else StandbyScreen(muse) { connecting = true }
             }
-        }
+        } }
         // Once there's a Muse to keep, the service keeps it while we're behind something or the screen is off. It
         // can only be started from here, while we're in front: on every start, and as soon as pairing finishes.
         lifecycleScope.launch {

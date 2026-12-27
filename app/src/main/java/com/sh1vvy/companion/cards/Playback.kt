@@ -8,6 +8,7 @@ import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
@@ -146,7 +147,8 @@ internal class Playback(private val context: Context) {
         runCatching { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
     }
 
-    private fun authorized() = runCatching {
+    // Before API 27 the check doesn't exist and runCatching already answered false; say so where lint can see it.
+    private fun authorized() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 && runCatching {
         context.getSystemService(NotificationManager::class.java)?.isNotificationListenerAccessGranted(component) == true
     }.getOrDefault(false)
 

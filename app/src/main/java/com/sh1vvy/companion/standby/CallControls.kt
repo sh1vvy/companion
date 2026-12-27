@@ -1,12 +1,16 @@
 package com.sh1vvy.companion.standby
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -342,27 +346,20 @@ private fun CallRow(call: CallStrip, lineInk: () -> Float, lineWidth: Dp, wide: 
     }
 }
 
+/** The real Material 3 Expressive button, in the error-container tones: round at rest, squarer while pressed. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ExpressiveEndButton(onEnd: () -> Unit) {
-    val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.94f else 1f, RingCallMotion.fastSpatial(), label = "endScale")
-    val radius by animateDpAsState(morphedRadius(pressed, 28.dp, 18.dp), RingCallMotion.fastSpatial(), label = "endCorner")
-    val shape = RoundedCornerShape(radius)
     val endDescription = stringResource(R.string.hang_up)
-    Row(
-        Modifier
-            .graphicsLayer { scaleX = scale; scaleY = scale }
-            .heightIn(min = 56.dp)
-            .widthIn(min = 124.dp)
-            .clip(shape)
-            .background(RingCallColors.ErrorContainer)
-            .border(1.dp, RingCallColors.ErrorOutline.copy(alpha = 0.65f), shape)
-            .clickable(source, indication = null, role = Role.Button, onClick = onEnd)
-            .semantics { contentDescription = endDescription }
-            .padding(horizontal = 24.dp, vertical = 14.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
+    Button(
+        onEnd,
+        modifier = Modifier.heightIn(min = 56.dp).widthIn(min = 124.dp).semantics { contentDescription = endDescription },
+        shapes = ButtonDefaults.shapes(),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = RingCallColors.ErrorContainer, contentColor = RingCallColors.OnErrorContainer,
+        ),
+        border = BorderStroke(1.dp, RingCallColors.ErrorOutline.copy(alpha = 0.65f)),
+        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
     ) {
         CallSymbolIcon(CallSymbol.CallEnd, 22.dp, RingCallColors.OnErrorContainer)
         Spacer(Modifier.width(10.dp))
