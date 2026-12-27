@@ -4,6 +4,7 @@ import asyncio
 import base64
 import contextlib
 import json
+import os
 import pathlib
 import struct
 import sys
@@ -1095,6 +1096,64 @@ class ResilienceTest(unittest.TestCase):
         # Signals once the link is gone are ignored.
         companion_link.disconnect()
         companion_link.network_available()
+
+    def test_pairing_poll_skips_stable_files_and_stops_only_on_removal(self):
+        from musegadget.service import Service
+
+        ticks, reads = [], []
+        real_state = config.pairing_state
+        record = dict(access_token="a", refresh_token="b", node_id="test-abcdef")
+
+        def read():
+            state = real_state()
+            reads.append((len(ticks), state[0]))
+            return state
+
+        async def run(service):
+            await service._sleep(2)  # safety timeout if the watcher fails
+
+        async def tick(seconds):
+            ticks.append(seconds)
+            directory = config.state_dir()
+            pairing = directory / config.PAIRING_FILE
+            rejected = directory / config.REJECTED_FILE
+            match len(ticks):
+                case 1:
+                    pairing.write_text(json.dumps(record))
+                case 3:
+                    rejected.write_text(json.dumps({"pairing": config.pairing_fingerprint(record)}))
+                case 5:
+                    rejected.write_text("{")
+                case 7:
+                    rejected.unlink()
+                case 8:
+                    replacement = directory / "replacement"
+                    replacement.write_bytes(b" " * pairing.stat().st_size)
+                    stamp = pairing.stat().st_mtime_ns
+                    os.utime(replacement, ns=(stamp, stamp))
+                    replacement.replace(pairing)
+                case 9:
+                    pairing.write_text(json.dumps(record))
+                case 10:
+                    pairing.unlink()
+                case n if n > 10:
+                    raise AssertionError("missed removal")
+
+        with tempfile.TemporaryDirectory() as home, \
+                mock.patch.object(config, "DEFAULT_STATE_DIR", pathlib.Path(home) / "musegadget"), \
+                mock.patch.object(Service, "run", run), mock.patch.object(asyncio, "sleep", tick), \
+                mock.patch.object(config, "pairing_state", read), \
+                mock.patch.object(identity, "load_or_create"), mock.patch.object(config, "sdk_token", return_value=None):
+            self.assertEqual(companion_link.connect(home, "Companion", mock.Mock()), "unpaired")
+        self.assertEqual(ticks, [2] * 10)
+        self.assertEqual(reads, [
+            (1, config.VALID), (3, config.REJECTED), (5, config.UNCLEAR), (6, config.UNCLEAR),
+            (7, config.VALID), (8, config.INVALID), (9, config.VALID), (10, config.GONE),
+        ])
+
+    def test_pairing_stat_error_disables_fast_path(self):
+        with mock.patch.object(pathlib.Path, "stat", side_effect=PermissionError):
+            self.assertIsNone(companion_link._pairing_stamp(config))
 
     def test_unpairing_while_waiting_ends_the_link(self):
         from musegadget.service import Service

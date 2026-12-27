@@ -243,6 +243,24 @@ class PhoneStatus:
         return {"ok": True, "payload": json.loads(str(self._events.health()))}
 
 
+def _pairing_stamp(config):
+    """Only the standby watcher can skip reads. Owner checks always use the SDK."""
+    directory = config.state_dir()
+
+    def stamp(name):
+        info = (directory / name).stat()
+        return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+    try:
+        try:
+            rejected = stamp(config.REJECTED_FILE)
+        except FileNotFoundError:
+            rejected = None
+        return rejected, stamp(config.PAIRING_FILE)
+    except OSError:
+        return None  # Let the SDK distinguish missing from unreadable.
+
+
 def connect(files_dir, display_name, events):
     """Stays connected to Muse until disconnect(), or until the pairing is gone."""
     _configure(files_dir)
@@ -300,12 +318,18 @@ def connect(files_dir, display_name, events):
 
         async def watch_pairing():
             nonlocal unpaired
+            previous = None
             while True:
                 await asyncio.sleep(2)
-                if config.pairing_state()[0] == config.GONE:
+                current = _pairing_stamp(config)
+                if current is not None and current == previous:
+                    continue
+                state = config.pairing_state()[0]
+                if state == config.GONE:
                     unpaired = True
                     service.stop()
                     return
+                previous = None if state == config.UNCLEAR else current
 
         watcher = asyncio.create_task(watch_pairing())
         try:
