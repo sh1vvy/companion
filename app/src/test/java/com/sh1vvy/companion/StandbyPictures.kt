@@ -190,4 +190,11 @@ class StandbyPictures {
         )
         draw("dockedCorner", "20:08", "Wednesday, 30 September", LocalTime.of(20, 8), FacePose(), 0.6f, Offset(1f, -1f))
     }
+
+    @Test fun largeText() {
+        paparazzi.unsafeUpdateConfig(onePlus7.copy(fontScale = 2f))
+        dial("day", HomeLine(Glyph.Calendar, "17:30   Walk by the sea"), Offset(1f, 1f))
+        draw("night", "23:48", "Alarm at 5:00 AM", LocalTime.of(23, 48),
+            FacePose(eyeOpen = 0f, sleep = 1f), 0.6f, Offset(-1f, -1f), wakeWord = Wake.Listening)
+    }
 }

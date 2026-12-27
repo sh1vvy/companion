@@ -347,4 +347,14 @@ class CardsPictures {
             Customize(CardPrefs(shown = CardKind.entries.toSet() - CardKind.Delivery, liveMusic = true), h24 = false, onChange = {}, onDone = {})
         }
     }
+
+    @Test fun largeText() {
+        paparazzi.unsafeUpdateConfig(onePlus7.copy(fontScale = 2f))
+        paparazzi.snapshot("settings") {
+            Customize(CardPrefs(), h24 = false, onChange = {}, onDone = {})
+        }
+        talking("playback", song)
+        paparazzi.unsafeUpdateConfig(docked.copy(fontScale = 2f))
+        card("weather", weather, drift = Offset(1f, 1f))
+    }
 }

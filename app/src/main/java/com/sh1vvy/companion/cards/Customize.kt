@@ -247,7 +247,7 @@ private fun <T> Choices(
                     .border(1.dp, edge, RoundedCornerShape(50))
                     .selectable(on, remember { MutableInteractionSource() }, null, role = Role.RadioButton) { onChoose(option) },
                 contentAlignment = Alignment.Center,
-            ) { BasicText(label(option), style = Small.copy(color = ink), maxLines = 1) }
+            ) { BasicText(label(option), style = Small.copy(color = ink)) }
         }
     }
 }

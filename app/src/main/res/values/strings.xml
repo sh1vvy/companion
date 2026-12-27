@@ -12,6 +12,7 @@
     <string name="wake">Wake</string>
 
     <string name="talk">Talk to Muse</string>
+    <string name="wake_label">Hey Muse</string>
     <string name="wake_off">○ Hey Muse off</string>
     <string name="wake_starting">… Hey Muse starting</string>
     <string name="wake_listening">● Hey Muse on</string>

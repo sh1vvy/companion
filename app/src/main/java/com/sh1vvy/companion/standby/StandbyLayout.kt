@@ -91,6 +91,7 @@ fun StandbyLayout(
     home: HomeDial? = null,
     digitOffset: Offset = Offset.Zero,
     displayInk: () -> Float = { 1f },
+    faceActions: Modifier = Modifier,
 ) {
     val spot = remember { Spot() }
     BoxWithConstraints(modifier.fillMaxSize().background(Color.Black), Alignment.Center) {
@@ -119,14 +120,14 @@ fun StandbyLayout(
             Face(
                 pose, lightAngle,
                 Modifier.shrink { if (wide) 1f else lerp(1f, FACE_COMPACT, compact()) }.size(faceSize).graphicsLayer { alpha = displayInk() }
-                    .onGloballyPositioned { spot.face = it; onFace(it) }.semantics { contentDescription = faceLabel },
+                    .onGloballyPositioned { spot.face = it; onFace(it) }.then(faceActions).semantics { contentDescription = faceLabel },
             )
         }
         val words = @Composable {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 if (home != null) {
                     DayClock(time, line, home, alarm, lineWidth, min(lineWidth * .395f, this@BoxWithConstraints.maxHeight * .39f), { ink() * displayInk() }, compact) {
-                        if (wakeWord != null) WakeSwitch(wakeWord, onWakeWord, ink)
+                        if (wakeWord != null) WakeSwitch(wakeWord, onWakeWord, ink, lineWidth)
                     }
                 } else Words(time, line, clockSize, lineWidth, { ink() * displayInk() }, lineInk, wakeWord, onWakeWord, weather, alarm, compact, keepLine, digitOffset)
                 if (call != null) CallRow(call, lineInk, wide)
@@ -239,7 +240,7 @@ private fun CallRow(call: CallStrip, lineInk: () -> Float, wide: Boolean) {
             BasicText(
                 call.elapsed, Modifier.weight(1f, fill = false),
                 style = TextStyle(color = HearthLine, fontFamily = InstrumentSans, fontSize = 17.sp, lineHeight = 24.sp, fontFeatureSettings = "tnum"),
-                maxLines = 1,
+                autoSize = fitLine(13, 17), maxLines = 1,
             )
             Spacer(Modifier.width(if (camera == null) 18.dp else 10.dp))
         }
@@ -267,6 +268,13 @@ private class Spot {
         val box = s.localBoundingBoxOf(f, clipBounds = false)
         return Listening.earOf(box.center, box.minDimension, pose.wake, pose.attend)
     }
+}
+
+// Let a single line grow with system text, but allow it to fit back down to its
+// original minimum when the adjacent switch or weather leaves little room.
+@Composable
+internal fun fitLine(low: Int, high: Int): TextAutoSize = with(LocalDensity.current) {
+    TextAutoSize.StepBased(if (fontScale > 1f) low.dp.toSp() else low.sp, high.sp, 0.5.sp)
 }
 
 @Composable
@@ -303,7 +311,7 @@ private fun Words(
                     color = HearthLine, fontFamily = InstrumentSans, fontSize = 17.sp, lineHeight = 24.sp,
                     textAlign = TextAlign.Center,
                 ),
-                autoSize = TextAutoSize.StepBased(minFontSize = 13.sp, maxFontSize = 17.sp, stepSize = 0.5.sp),
+                autoSize = fitLine(13, 17),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -325,7 +333,7 @@ private fun Words(
         } else {
             Row(Modifier.widthIn(max = lineWidth), verticalAlignment = Alignment.CenterVertically) {
                 caption(Modifier.weight(1f, fill = false))
-                WakeSwitch(wakeWord, onWakeWord, ink)
+                WakeSwitch(wakeWord, onWakeWord, ink, lineWidth)
             }
         }
         if (alarm != null) {
@@ -335,7 +343,7 @@ private fun Words(
             ) {
                 GlyphIcon(Glyph.Alarm, 18.dp, AlarmInk)
                 Spacer(Modifier.width(7.dp))
-                BasicText(alarm, style = TextStyle(color = AlarmInk, fontFamily = InstrumentSans, fontSize = 17.sp, lineHeight = 24.sp), maxLines = 1)
+                BasicText(alarm, style = TextStyle(color = AlarmInk, fontFamily = InstrumentSans, fontSize = 17.sp, lineHeight = 24.sp), autoSize = fitLine(13, 17), maxLines = 1)
             }
         }
         }
@@ -343,12 +351,18 @@ private fun Words(
 }
 
 @Composable
-private fun WakeSwitch(wakeWord: Wake, onWakeWord: (Boolean) -> Unit, ink: () -> Float) {
+private fun WakeSwitch(wakeWord: Wake, onWakeWord: (Boolean) -> Unit, ink: () -> Float, width: Dp) {
+    val label = stringResource(when (wakeWord) {
+        Wake.Unavailable -> R.string.wake_unavailable
+        Wake.Starting -> R.string.wake_starting
+        else -> R.string.wake_label
+    })
     val on = wakeWord == Wake.Listening || wakeWord == Wake.Starting
     Box(
         Modifier.graphicsLayer { alpha = ink() }
             // A full finger's height, though the words are small; no grey flash on the black.
-            .heightIn(min = 48.dp)
+            .widthIn(max = width * 0.48f).heightIn(min = 48.dp)
+            .semantics { contentDescription = label }
             .toggleable(on, remember { MutableInteractionSource() }, null, role = Role.Switch, onValueChange = onWakeWord)
             .padding(start = 12.dp),
         contentAlignment = Alignment.Center,
@@ -362,14 +376,14 @@ private fun WakeSwitch(wakeWord: Wake, onWakeWord: (Boolean) -> Unit, ink: () ->
             }),
             style = TextStyle(color = if (on) HearthInk else HearthLine, fontFamily = InstrumentSans,
                 fontSize = 14.sp, lineHeight = 24.sp),
-            maxLines = 1,
+            autoSize = fitLine(12, 14), maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
     }
 }
 
 internal val HearthInk = Color(0xFFF4E4CC)
 // At daytime brightness the clock and supporting line land at 82% and 62% of the same ink.
-private val HearthLine = HearthInk.copy(alpha = 0.62f / 0.82f)
+internal val HearthLine = HearthInk.copy(alpha = 0.62f / 0.82f)
 /** The next alarm, warmer than the date so the eye finds it, and no brighter. */
 private val AlarmInk = Color(0xFFB89367)
 

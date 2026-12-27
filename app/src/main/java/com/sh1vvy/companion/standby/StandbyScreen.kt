@@ -49,6 +49,9 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
@@ -408,7 +411,11 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
     }
 
     val still = { lerp(lerp(dayInk.value, minOf(dayInk.value, 0.64f), sleep.value), 1f, (wake.value * (1f - 0.5f * sleep.value)).coerceIn(0f, 1f)) }
-    val tapLabel = stringResource(if (ring != null) R.string.answer else if (inCall) R.string.hang_up else if (link != Link.Unpaired) R.string.talk else R.string.wake)
+    val tapLabel = stringResource(when (tapMeans(inCall, link != Link.Unpaired, true, night, awake, again = false)) {
+        Tap.Wake -> R.string.wake
+        Tap.Talk -> R.string.talk
+        Tap.HangUp -> R.string.hang_up
+    })
     val connectLabel = stringResource(if (ring != null) R.string.decline else if (deck.showing != null) R.string.cards_customize else R.string.connect)
     val customizeLabel = stringResource(R.string.customize)
     val nextLabel = stringResource(R.string.card_next)
@@ -536,22 +543,26 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
                     if (call == Call.Missed) muse.forgetCall()
                 })
             }
-            .semantics {
-                onClick(tapLabel) {
-                    val wasAwake = awake
-                    touch = Offset.Zero
-                    touches++
-                    tapped(true, wasAwake)
-                    true
-                }
-                onLongClick(if (inCall) tapLabel else connectLabel) { held(ring == null); true }
-                if (!engaged) customActions = listOfNotNull(
-                    CustomAccessibilityAction(customizeLabel) { deck.customizing = true; true },
-                    if (places.isEmpty()) null else CustomAccessibilityAction(nextLabel) { deck.released(Swipe.Forward); true },
-                    if (places.isEmpty()) null else CustomAccessibilityAction(previousLabel) { deck.released(Swipe.Back); true },
-                    if (deck.showing != null) CustomAccessibilityAction(standbyLabel) { deck.close(); true } else null,
-                )
-            },
+            .then(if (ring != null || deck.customizing || deck.writing) Modifier.clearAndSetSemantics {} else Modifier),
+        faceActions = Modifier.semantics {
+            role = Role.Button
+            onClick(tapLabel) {
+                val wasAwake = awake
+                touch = Offset.Zero
+                touches++
+                deck.touched()
+                if (call == Call.Missed) muse.forgetCall()
+                tapped(true, wasAwake)
+                true
+            }
+            onLongClick(if (inCall) tapLabel else connectLabel) { held(ring == null); true }
+            if (!engaged) customActions = listOfNotNull(
+                CustomAccessibilityAction(customizeLabel) { deck.customizing = true; true },
+                if (places.isEmpty()) null else CustomAccessibilityAction(nextLabel) { deck.released(Swipe.Forward); true },
+                if (places.isEmpty()) null else CustomAccessibilityAction(previousLabel) { deck.released(Swipe.Back); true },
+                if (deck.showing != null) CustomAccessibilityAction(standbyLabel) { deck.close(); true } else null,
+            )
+        },
     )
     val answer = {
         val now = SystemClock.uptimeMillis()
@@ -923,7 +934,7 @@ private const val NIGHT_GLOW = 0.35f
 private const val STILL_FRAME_MS = 250L
 /** Cards are lit for a moment, a little under full; at night they keep to the woken face's low light. */
 private const val CARD_INK = 0.92f
-private const val CARD_NIGHT_INK = 0.6f
+internal const val CARD_NIGHT_INK = 0.6f
 
 /** Slightly under 1/12 s, to land on that frame instead of the one after it. */
 private const val SLOW_FRAME_MS = 73L

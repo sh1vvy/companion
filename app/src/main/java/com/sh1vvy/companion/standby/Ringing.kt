@@ -30,6 +30,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -94,11 +95,15 @@ fun RingingLayout(
         val w = maxWidth
         val h = maxHeight
         val faceSize = if (wide) min(maxHeight * 0.72f, maxWidth * 0.40f) else min(maxWidth * 0.86f, maxHeight * 0.46f)
+        val answerLabel = stringResource(R.string.answer)
         val face = @Composable {
             Box(Modifier.size(faceSize).drawBehind { drawRipples(since(), glow) }) {
                 Face(
                     pose, lightAngle,
-                    Modifier.size(faceSize).onGloballyPositioned { at.face = it }.semantics { contentDescription = faceLabel },
+                    Modifier.size(faceSize).onGloballyPositioned { at.face = it }.semantics {
+                        contentDescription = faceLabel
+                        onClick(answerLabel) { onTouch(); onAnswer(); true }
+                    },
                 )
             }
         }
