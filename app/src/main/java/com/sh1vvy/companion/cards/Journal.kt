@@ -103,7 +103,11 @@ internal fun museEntry(json: String, allowed: Boolean, now: ZonedDateTime): Jour
     }.getOrNull()
 }
 
-internal fun JournalEntry.cardLine(zone: ZoneId) = JournalCard.Line(at.atZone(zone).toLocalTime(), title, body)
+internal fun JournalEntry.cardLine(zone: ZoneId) = JournalCard.Line(
+    at.atZone(zone).toLocalTime(), cardText(title, JOURNAL_TITLE_CHARS),
+    // Only the first line belongs in the preview. Leave the saved entry intact.
+    body?.takeWhile { it !in "\r\n\u0085\u2028\u2029" }?.let { cardText(it, JOURNAL_BODY_CHARS) }?.ifEmpty { null },
+)
 
 internal fun journalCard(day: LocalDate, entries: List<JournalEntry>, zone: ZoneId) =
     JournalCard(JOURNAL_CARD, day, entries.map { it.cardLine(zone) })

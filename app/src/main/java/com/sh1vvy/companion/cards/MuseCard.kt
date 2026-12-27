@@ -145,9 +145,7 @@ private fun JSONObject.fallbackPush(component: String): Push? {
 private fun JSONObject.optText(key: String, limit: Int): String? {
     if (!has(key) || isNull(key)) return null
     val raw = opt(key) as? String ?: return null
-    val sanitized = raw.replace(Regex("[\\r\\n\\t]+"), " ").trim()
-    if (sanitized.isEmpty()) return null
-    return clipText(if (raw == sanitized) raw else sanitized, limit)
+    return cardText(raw, limit).ifEmpty { null }
 }
 
 private fun JSONObject.optIntStrict(key: String): Int? {
@@ -175,18 +173,6 @@ private fun <T> JSONObject.optObjectRows(key: String, limit: Int, read: JSONObje
             items.optJSONObject(i)?.read()?.let(::add)
         }
     }
-}
-
-internal fun clipText(text: String, limit: Int): String {
-    if (text.length <= limit) return text
-    val trimmed = text.trim()
-    if (trimmed.length <= limit) return trimmed
-    val end = limit - 1
-    val cut = trimmed.substring(0, if (end > 0 && trimmed[end - 1].isHighSurrogate()) end - 1 else end)
-    val space = cut.lastIndexOf(' ')
-    val chosen = if (space >= limit * 3 / 5) cut.substring(0, space) else cut
-    val clean = chosen.trimEnd(' ', ',', ';', ':', '-').ifEmpty { cut }
-    return "$clean…"
 }
 
 private const val TITLE_LIMIT = 40

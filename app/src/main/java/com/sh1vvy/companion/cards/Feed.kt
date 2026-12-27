@@ -59,7 +59,7 @@ class CardFeed(
             val id = moved[item] ?: reminderId(item)
             if (id in ids) continue
             ids[id] = item
-            cards += ReminderCard(id, item.text, item.due.atZone(zone), done = ticked, snoozed = item in moved)
+            cards += ReminderCard(id, cardText(item.text, 160), item.due.atZone(zone), done = ticked, snoozed = item in moved)
         }
         shown = ids
         data.journal?.let { cards += journalCard(data.today, it, zone) }
@@ -116,7 +116,10 @@ internal fun todayCard(day: LocalDate, events: List<AgendaItem>, zone: ZoneId): 
         // All-day, and already going when the day began, have no time of their own today.
         .map { it to (if (it.allDay || it.start < start) null else it.start.atZone(zone).toLocalTime()) }
         .sortedWith(compareBy({ it.second != null }, { it.second }))
-        .map { (event, at) -> TodayCard.Event(at, event.title.trim()) }
+        .mapNotNull { (event, at) ->
+            val title = cardText(event.title)
+            if (title.isEmpty()) null else TodayCard.Event(at, title)
+        }
     return TodayCard(TODAY_CARD, day, items)
 }
 

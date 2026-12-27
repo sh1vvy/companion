@@ -82,7 +82,7 @@ private fun MediaController.readCard(fallbackService: String): PlaybackCard? {
     val rate = playbackRate(state.state, state.playbackSpeed) ?: return null
     val playing = state.state != PlaybackState.STATE_PAUSED
     val meta = metadata ?: return null
-    fun text(key: String) = meta.getText(key)?.toString()?.trim()?.take(200)?.takeIf { it.isNotBlank() }
+    fun text(key: String) = meta.getText(key)?.toString()?.let { cardText(it) }?.takeIf { it.isNotBlank() }
     val title = text(MediaMetadata.METADATA_KEY_TITLE) ?: text(MediaMetadata.METADATA_KEY_DISPLAY_TITLE) ?: return null
     val artist = text(MediaMetadata.METADATA_KEY_ARTIST) ?: text(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)
         ?: text(MediaMetadata.METADATA_KEY_ALBUM_ARTIST).orEmpty()
