@@ -360,6 +360,13 @@ class LinkTest(unittest.TestCase):
             except ValueError:
                 logging.getLogger("musegadget.ble_setup").exception("setup command failed")
             logging.getLogger("musegadget").info("stack", stack_info=True)
+            # The SDK logger itself is silenced (its messages can carry remote text);
+            # the class-names-only formatter still guards every other logger.
+            self.assertGreater(logging.getLogger("musegadget").getEffectiveLevel(), logging.CRITICAL)
+            try:
+                raise ValueError("mgst_secret-token-and-words")
+            except ValueError:
+                logging.getLogger("companion").exception("setup command failed")
             text = stream.getvalue()
             self.assertIn("setup command failed", text)
             self.assertIn("(ValueError)", text)
