@@ -106,7 +106,8 @@ internal val EVENT_AHEAD: Duration = Duration.ofMinutes(10)
 internal fun reminderId(item: Reminder) = "phone-reminder:${item.due.toEpochMilli()}|${item.text}"
 
 internal fun weatherCard(weather: Weather, words: (Int) -> String) =
-    WeatherCard(WEATHER_CARD, weather.city.name, weather.celsius.roundToInt(), weatherWords(weather.wmoCode)?.let(words).orEmpty())
+    WeatherCard(WEATHER_CARD, weather.city.name, weather.celsius.roundToInt(), weatherWords(weather.wmoCode)?.let(words).orEmpty(),
+        dailyHighs = weather.highs)
 
 internal fun todayCard(day: LocalDate, events: List<AgendaItem>, zone: ZoneId): TodayCard {
     val start = day.atStartOfDay(zone).toInstant()

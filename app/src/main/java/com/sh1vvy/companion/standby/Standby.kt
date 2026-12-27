@@ -56,7 +56,7 @@ private val SleepFrom: LocalTime = LocalTime.of(22, 30)
 private val SleepUntil: LocalTime = LocalTime.of(5, 0)
 
 /** Wind-down at 10:30pm, up at 5am. */
-fun isNight(time: LocalTime): Boolean = time >= SleepFrom || time < SleepUntil
+fun isNight(time: LocalTime, from: LocalTime = SleepFrom): Boolean = time >= from || time < SleepUntil
 
 /**
  * Where everything sits this minute, -1 to 1 on each axis. The two periods share no common factor,

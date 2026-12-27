@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 
 /** Line icons on a 24 grid, drawn in whatever colour they're given. */
 enum class Glyph(internal val d: String, internal val filled: Boolean = false, internal val wide: Boolean = false) {
+    Moon("M21 14A9 9 0 0 1 10 3a9.5 9.5 0 1 0 11 11Z"),
     Sun("M7 12a5 5 0 1 0 10 0 5 5 0 1 0-10 0M12 1v2m0 18v2M1 12h2m18 0h2M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"),
     Calendar("M3 5h18v16H3zM3 10h18M8 3v4m8-4v4"),
     Alarm("M4 13a8 8 0 1 0 16 0 8 8 0 1 0-16 0M12 9v4l3 2M3 6l3-3m12 0 3 3M7 20l-1 2m11-2 1 2"),

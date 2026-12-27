@@ -59,6 +59,14 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.sh1vvy.companion.R
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.sh1vvy.companion.cards.TodayCard
+import com.sh1vvy.companion.cards.agenda
+import com.sh1vvy.companion.cards.briefFor
+import com.sh1vvy.companion.cards.scheduled
+import com.sh1vvy.companion.cards.todayCard
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.sh1vvy.companion.cards.ALARM_CARD_WITHIN
 import com.sh1vvy.companion.cards.CardDeckView
 import com.sh1vvy.companion.cards.Cards
@@ -116,7 +124,6 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
     val context = LocalContext.current
     val first = remember { context.readMoment() }
     val moment by remember { context.moments() }.collectAsStateWithLifecycle(first)
-    val night = isNight(moment.now.toLocalTime())
     val link by muse.link.collectAsStateWithLifecycle()
     val connect by rememberUpdatedState(onConnect)
 
@@ -147,11 +154,24 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
     KeepCardsFresh(shelf, prefs.weatherCity)
     val shelved by shelf.cards.collectAsStateWithLifecycle()
     val push by Cards.pushed.collectAsStateWithLifecycle()
+    val now = moment.now
+    val night = prefs.windDown && isNight(now.toLocalTime(), prefs.bedtime)
+    val h24 = prefs.clock24 ?: DateFormat.is24HourFormat(context)
+    val tomorrow = now.plusDays(1).toLocalDate()
+    val preview = night && now.toLocalTime() >= prefs.bedtime && prefs.privateBriefs && CardKind.Today in prefs.shown
+    val upcoming by produceState<TodayCard?>(null, preview, now.toEpochSecond() / 60) {
+        value = if (!preview) null else withContext(Dispatchers.IO) {
+            context.agenda(now.plusDays(1))?.let { todayCard(tomorrow, it, now.zone) }
+        }
+    }
+    val brief = remember(shelved, moment, prefs, upcoming, h24) {
+        briefFor(now, prefs, shelved + listOfNotNull(upcoming.takeIf { preview }), moment.nextAlarm, h24)
+    }
     val playback = rememberPlayback(prefs)
     val song = playback.card
     val musicActive = song?.playing == true
-    val places = remember(shelved, moment, prefs, push, song) {
-        deckOf(withPush(withEvening(withPhoneAlarm(shelved, moment.nextAlarm, moment.now), prefs, moment.now) + listOfNotNull(song), push?.card), prefs)
+    val places = remember(shelved, moment, prefs, push, song, brief) {
+        deckOf(withPush(withEvening(withPhoneAlarm(shelved, moment.nextAlarm, moment.now), prefs, moment.now) + listOfNotNull(song), push?.card), prefs) + listOfNotNull(brief)
     }
     val dayHome = !night && call == Call.None && glanceFor(moment.copy(nextAlarm = null)) == Glance.Date
     val deck = rememberDeck(shelf, places, prefs, engaged, push, ring != null, inlineUpdates = dayHome)
@@ -163,7 +183,13 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
         if (showDuringTalk(playing, talking, deck.showing, deck.customizing, offered)) deck.show(song)
         if (talking && playing) offered = true
     }
-    val h24 = prefs.clock24 ?: DateFormat.is24HourFormat(context)
+    var presented by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(now.toEpochSecond() / 60, prefs.windDown, prefs.bedtime) {
+        if (brief != null && scheduled(now.toLocalTime(), prefs) && presented != brief.id) {
+            presented = brief.id
+            if (call == Call.None && !deck.open && !deck.customizing && push == null) deck.show(brief)
+        }
+    }
     BackHandler(deck.customizing || deck.writing || deck.showing != null) {
         if (deck.writing) deck.stopWriting(clear = false) else if (deck.customizing) deck.customizing = false else deck.close()
     }
@@ -403,6 +429,10 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
     // Replace the words immediately. A short fade up keeps even rapid speech turns to one line.
     val message = callText(call, justMet, missed)
     val prompting = awake && link == Link.Unpaired
+    val firstThing = brief?.takeIf { night && glance == Glance.Date && !prompting }?.line?.let {
+        val day = if (brief.day == now.toLocalDate()) "Today" else "Tomorrow"
+        "$day · $it"
+    }
     val weather = (shelved.firstOrNull { it is WeatherCard } as? WeatherCard)
         ?.takeIf { CardKind.Weather in prefs.shown && glance == Glance.Date && message == null && !prompting }
     val cardInk = { lerp(CARD_INK, CARD_NIGHT_INK, sleep.value) }
@@ -419,7 +449,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
         keepLine = engaged,
         time = clockText(moment.now, h24),
         line = message
-            ?: if (prompting) stringResource(R.string.hold_to_connect) else lineText(glance, moment.now, h24),
+            ?: if (prompting) stringResource(R.string.hold_to_connect) else firstThing ?: lineText(glance, moment.now, h24),
         faceLabel = stringResource(
             when {
                 ring != null -> R.string.face_ringing
@@ -454,8 +484,8 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
                     stringResource(R.string.audio_active)),
             )
         } else null,
-        weather = weather?.let { "${it.nowC}°" },
-        alarm = alarmSoon?.takeIf { !engaged }?.let { spokenTime(it.toLocalTime(), h24) },
+        weather = weather?.takeIf { firstThing == null }?.let { "${it.nowC}°" },
+        alarm = alarmSoon?.takeIf { !engaged && firstThing == null }?.let { spokenTime(it.toLocalTime(), h24) },
         call = if (inCall) CallStrip(if (call is Call.On) elapsedText(talkedS) else null) {
             turnedAt = SystemClock.uptimeMillis()
             muse.hangUp()

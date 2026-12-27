@@ -19,6 +19,9 @@ class PrefsStore(context: Context) {
             .putStringSet(HIDDEN, (CardKind.entries.toSet() - next.shown).mapTo(HashSet()) { it.name })
             .putInt(CLOCK, when (next.clock24) { null -> 0; true -> 24; false -> 12 })
             .putBoolean(MUSIC, next.liveMusic)
+            .putBoolean("windDown", next.windDown)
+            .putBoolean("privateBriefs", next.privateBriefs)
+            .putInt("bedtime", next.bedtime.toSecondOfDay())
             .putBoolean(ALARM, next.showAlarm)
             .putInt(RECEDE, next.recedeAfterS)
             .putString(CITY, next.weatherCity.name)
@@ -53,6 +56,9 @@ class PrefsStore(context: Context) {
             shown = shown,
             clock24 = when (file.getInt(CLOCK, 0)) { 24 -> true; 12 -> false; else -> null },
             liveMusic = file.getBoolean(MUSIC, false),
+            windDown = file.getBoolean("windDown", defaults.windDown),
+            privateBriefs = file.getBoolean("privateBriefs", false),
+            bedtime = CardPrefs.Bedtimes.find { it.toSecondOfDay() == file.getInt("bedtime", -1) } ?: defaults.bedtime,
             showAlarm = file.getBoolean(ALARM, defaults.showAlarm),
             recedeAfterS = file.getInt(RECEDE, defaults.recedeAfterS).takeIf { it in CardPrefs.RecedeChoices }
                 ?: defaults.recedeAfterS,

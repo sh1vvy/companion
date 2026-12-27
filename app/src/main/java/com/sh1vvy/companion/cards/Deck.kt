@@ -134,7 +134,11 @@ class DeckState internal constructor(private val scope: CoroutineScope) {
                 if (next == null && showing == null) settle()   // nothing to swipe to
                 else show(next, if (swipe == Swipe.Forward) 1 else -1)
             }
-            Swipe.Down -> if (showing != null) close() else settle()
+            Swipe.Down -> if (showing != null) close() else {
+                settle()
+                // Settings must remain reachable even when the shelf is empty.
+                customizing = true
+            }
             Swipe.None -> settle()
         }
     }

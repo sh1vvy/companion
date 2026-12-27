@@ -105,6 +105,34 @@ fun Customize(
             }
             BasicText(stringResource(R.string.customize_muse_journal_about), style = Note)
         }
+        val wind = @Composable {
+            Spacer(Modifier.padding(top = 20.dp, bottom = 6.dp).fillMaxWidth().height(1.dp).background(Rule))
+            Switch("Wind down until " + spokenTime(java.time.LocalTime.of(5, 0), h24), prefs.windDown) {
+                onChange(prefs.copy(windDown = it))
+            }
+            if (prefs.windDown) {
+                CardPrefs.Bedtimes.chunked(4).forEach { times ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        times.forEach { time ->
+                            val on = time == prefs.bedtime
+                            Box(
+                                Modifier.weight(1f).heightIn(min = 48.dp)
+                                    .background(if (on) Chosen else Color.Black, RoundedCornerShape(50))
+                                    .selectable(on, role = Role.RadioButton) { onChange(prefs.copy(bedtime = time)) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                BasicText(spokenTime(time, h24, tight = true),
+                                    style = Body.copy(fontSize = 14.sp, color = if (on) ChosenInk else Low))
+                            }
+                        }
+                    }
+                }
+                Switch("Show events and reminders automatically", prefs.privateBriefs) {
+                    onChange(prefs.copy(privateBriefs = it))
+                }
+                BasicText("Includes tomorrow’s calendar. Anyone nearby can read titles on standby and in briefs.", style = Note)
+            }
+        }
         val night = @Composable {
             BasicText(stringResource(R.string.customize_night), Modifier.padding(top = 28.dp), style = Note)
         }
@@ -123,11 +151,11 @@ fun Customize(
             BasicText(stringResource(R.string.customize_about), Modifier.padding(top = 6.dp), style = Note)
             if (wide) {
                 Row(horizontalArrangement = Arrangement.spacedBy(56.dp)) {
-                    Column(Modifier.weight(1f)) { cards(); music(); display() }
+                    Column(Modifier.weight(1f)) { cards(); music(); display(); wind() }
                     Column(Modifier.weight(1f)) { standby(); calls(); journal(); UpdateCard(); night() }
                 }
             } else {
-                cards(); music(); standby(); display(); calls(); journal(); UpdateCard(); night()
+                cards(); music(); standby(); display(); calls(); journal(); wind(); UpdateCard(); night()
             }
         }
     }
