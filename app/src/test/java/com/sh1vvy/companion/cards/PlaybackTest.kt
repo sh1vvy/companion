@@ -115,4 +115,56 @@ class PlaybackTest {
         assertEquals(0, huge.copy(lengthS = playbackSeconds(-1)).positionAt(Long.MAX_VALUE))
         assertEquals(Int.MAX_VALUE, song.copy(lengthS = playbackSeconds(Long.MAX_VALUE)).positionAt(Long.MAX_VALUE))
     }
+
+    @Test fun clippingCannotMakeAnInvisibleTitleReadable() {
+        val fields = mapOf(
+            METADATA_KEY_TITLE to "\u200b".repeat(50000),
+            METADATA_KEY_DISPLAY_TITLE to "Winter",
+            METADATA_KEY_ARTIST to "\ufeff".repeat(300),
+        )
+        assertEquals("Winter" to "", playbackLabels(fields::get))
+        val padded = "\u200b\u0000 ".repeat(5000) + "Winter"
+        assertEquals("Winter" to "", playbackLabels(mapOf(METADATA_KEY_TITLE to padded)::get))
+        assertNull(playbackLabels { " \t\n".repeat(5000) })
+        val long = "a".repeat(50000)
+        assertEquals("a".repeat(199) + "…" to "", playbackLabels(mapOf(METADATA_KEY_TITLE to long)::get))
+    }
+
+    @Test fun wrongTypedFieldDoesNotLoseTheOtherLabels() {
+        assertEquals("Winter" to "June", playbackLabels {
+            when (it) {
+                METADATA_KEY_DISPLAY_TITLE -> "Winter"
+                METADATA_KEY_ALBUM_ARTIST -> "June"
+                else -> throw ClassCastException()
+            }
+        })
+    }
+
+    @Test fun delayedReportsReadTheCurrentTrackAndNeverRestoreRemovedPlayers() {
+        var current: PlaybackCard? = song
+        var active = listOf(TIDAL)
+        fun refresh() = active.currentPlayback({ it }) { _, _ -> current }?.card
+
+        assertEquals(song, refresh())
+        val delayed = ::refresh
+        current = song.copy(title = "Spring", positionS = 0)
+        assertEquals("Spring", refresh()?.title)
+        current = song.copy(title = "Summer", positionS = 1)
+        assertEquals(current, delayed())
+        current = null
+        assertNull(delayed())
+        current = song
+        active = emptyList()
+        assertNull(delayed())
+    }
+
+    @Test fun aBrokenSessionCannotHideAHealthyPlayer() {
+        val players = listOf("gone", "malformed", TIDAL, "other")
+        val best = players.currentPlayback({ if (it == "gone") throw IllegalStateException() else it }) { player, tidal ->
+            if (player == "malformed") throw ClassCastException()
+            song.copy(playing = !tidal)
+        }
+        assertEquals("other", best?.player)
+        assertEquals(song, best?.card)
+    }
 }

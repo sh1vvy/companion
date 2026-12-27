@@ -1,5 +1,6 @@
 package com.sh1vvy.companion.standby
 
+import android.os.SystemClock
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -27,7 +28,10 @@ data class HomeDial(val weather: String?, val line: HomeLine?)
 data class HomeLine(val icon: Glyph, val text: String)
 
 // Use the existing minute tick and the already filtered deck. No additional idle timer.
-internal fun homeLine(cards: List<Card>, now: ZonedDateTime, h24: Boolean, active: Boolean, audio: String): HomeLine? {
+internal fun homeLine(
+    cards: List<Card>, now: ZonedDateTime, h24: Boolean, active: Boolean, audio: String,
+    elapsedMs: () -> Long = SystemClock::elapsedRealtime,
+): HomeLine? {
     val lines = mutableListOf<HomeLine>()
     val events = cards.filterIsInstance<TodayCard>().filter { it.day == now.toLocalDate() }
         .flatMap { it.events }.filter { it.title.isNotBlank() }
@@ -37,8 +41,9 @@ internal fun homeLine(cards: List<Card>, now: ZonedDateTime, h24: Boolean, activ
     next?.let { event ->
         lines += HomeLine(Glyph.Calendar, event.at?.let { spokenTime(it, h24) + "   " }.orEmpty() + event.title)
     }
-    val ms = now.toInstant().toEpochMilli()
-    val track = cards.filterIsInstance<PlaybackCard>().lastOrNull { it.playing && it.positionAt(ms) < it.lengthS }
+    val track = cards.filterIsInstance<PlaybackCard>().lastOrNull {
+        it.playing && it.positionAt(if (it.id == LOCAL_PLAYBACK) elapsedMs() else now.toInstant().toEpochMilli()) < it.lengthS
+    }
     if (track != null) {
         val music = HomeLine(Glyph.Music, listOf(track.title, track.artist).filter { it.isNotBlank() }.joinToString(" · "))
         if (track.id == MUSE_SLOT) return music
