@@ -148,7 +148,7 @@ fun KeepCardsFresh(shelf: Shelf = Shelf.Main, city: City) {
     LaunchedEffect(Unit) {
         val asked = context.getSharedPreferences("cards", Context.MODE_PRIVATE)
         if (context.checkSelfPermission(Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED &&
-            !asked.getBoolean(ASKED_CALENDAR, false)) {
+            asked.all[ASKED_CALENDAR] != true) {
             asked.edit().putBoolean(ASKED_CALENDAR, true).apply()
             askCalendar.launch(Manifest.permission.READ_CALENDAR)
         }

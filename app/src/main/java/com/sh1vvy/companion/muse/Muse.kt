@@ -148,7 +148,12 @@ class Muse private constructor(private val context: Context) {
     }
 
     /** Skips the rest of a wait between attempts, for when the network comes back. */
-    fun retryNow() = wake()
+    fun retryNow() {
+        wake()
+        stopper.execute {
+            if (wanted && Python.isStarted()) python().callAttr("network_available")
+        }
+    }
 
     /**
      * Connects again, if connected, so Muse hears what this phone now offers (a switch in Customize changed it).
@@ -181,6 +186,8 @@ class Muse private constructor(private val context: Context) {
                 python().callAttr("connect", context.filesDir.path, context.getString(R.string.app_name), LinkEvents())
                     .toString()
             }.getOrElse { Log.w(TAG, "connection stopped (${it.javaClass.simpleName})"); "error" }
+            // Also clear a stale registration if the bridge exited without its last callback.
+            updateLink(if (paired) Link.Connecting else Link.Unpaired)
             when (val next = afterLink(end, wanted, paired, backoff)) {
                 AfterLink.Stop -> break
                 AfterLink.Unpaired -> { _pairing.value = start(); break }
@@ -215,7 +222,7 @@ class Muse private constructor(private val context: Context) {
     private var respond: ((Reply) -> Unit)? = null
 
     private val preferences = context.getSharedPreferences("standby", Context.MODE_PRIVATE)
-    private var enabled = preferences.getBoolean("hey_muse", false)
+    private var enabled = preferences.all["hey_muse"] == true
     private var resumed = false
     private var input: WakeInput? = null
     private val _wakeWord = MutableStateFlow(Wake.Off)

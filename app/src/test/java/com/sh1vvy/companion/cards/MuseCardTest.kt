@@ -10,6 +10,12 @@ class MuseCardTest {
     private val now = ZonedDateTime.parse("2026-12-27T23:30:00+05:30")
     private fun decode(body: String) = museCard(body, now)
 
+    @Test fun clippedTitleKeepsWholeCharacters() {
+        val prefix = "a".repeat(38)
+        val card = decode("""{"title":"${prefix}🌙x","text":"Tonight"}""") as Push
+        assertEquals("$prefix…", card.title)
+    }
+
     @Test fun publicComponents() {
         val weather = decode("""{"component":"weather","city":"Contai","now_c":23,"summary":"Clear","hours":[{"at":"01:00","c":20}]}""")
         assertEquals(WeatherCard(MUSE_SLOT, "Contai", 23, "Clear", hours = listOf(WeatherCard.Hour(LocalTime.of(1, 0), 20))), weather)

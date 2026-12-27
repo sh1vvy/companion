@@ -214,9 +214,9 @@ class MuseRadio(private val context: Context) {
     private fun lendName(name: String): Boolean {
         val radio = adapter ?: return false
         val notes = context.getSharedPreferences(NOTES, Context.MODE_PRIVATE)
-        if (!notes.contains(OWN_NAME)) {
+        if (notes.all[OWN_NAME] !is String) {
             val own = radio.name ?: return false
-            notes.edit(commit = true) { putString(OWN_NAME, own) }
+            if (!notes.edit().putString(OWN_NAME, own).commit()) return false
         }
         return radio.rename(name)
     }
@@ -235,7 +235,7 @@ class MuseRadio(private val context: Context) {
         /** Gives the phone its own Bluetooth name back, if it's still using a lent one. Blocks briefly. */
         fun returnName(context: Context) {
             val notes = context.getSharedPreferences(NOTES, Context.MODE_PRIVATE)
-            val own = notes.getString(OWN_NAME, null) ?: return
+            val own = notes.all[OWN_NAME] as? String ?: return
             val radio = context.getSystemService(BluetoothManager::class.java)?.adapter ?: return
             val returned = runCatching { radio.isEnabled && radio.rename(own) }.getOrDefault(false)
             if (returned) notes.edit(commit = true) { remove(OWN_NAME) }

@@ -81,7 +81,9 @@ fun Context.removeReminder(item: Reminder): Boolean =
 internal fun todayReminders(keys: Set<String>, now: ZonedDateTime) = keys.mapNotNull { key ->
     val due = key.substringBefore('|').toLongOrNull()?.let(Instant::ofEpochMilli) ?: return@mapNotNull null
     if (due < now.toLocalDate().plusDays(1).atStartOfDay(now.zone).toInstant()) {
-        Reminder(key.substringAfter('|'), due)
+        val text = key.substringAfter('|', "")
+        if (text.isBlank() || text.length > 160) return@mapNotNull null
+        Reminder(text, due)
     } else null
 }.sortedBy { it.due }
 

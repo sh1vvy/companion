@@ -181,7 +181,8 @@ internal fun clipText(text: String, limit: Int): String {
     if (text.length <= limit) return text
     val trimmed = text.trim()
     if (trimmed.length <= limit) return trimmed
-    val cut = trimmed.substring(0, limit - 1)
+    val end = limit - 1
+    val cut = trimmed.substring(0, if (end > 0 && trimmed[end - 1].isHighSurrogate()) end - 1 else end)
     val space = cut.lastIndexOf(' ')
     val chosen = if (space >= limit * 3 / 5) cut.substring(0, space) else cut
     val clean = chosen.trimEnd(' ', ',', ';', ':', '-').ifEmpty { cut }

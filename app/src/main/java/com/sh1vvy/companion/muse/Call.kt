@@ -34,7 +34,7 @@ data class Signs(val ready: Boolean = false, val thinking: Boolean = false, val 
 
 /** What's left to say once `talk` in companion_link.py returns [end]. Goodbyes and long silences need no words. */
 fun callEnd(end: String, wasReady: Boolean): Call = when (end) {
-    "ended", "unpaired" -> Call.None
+    "ended" -> Call.None
     "audio" -> Call.Failed(Call.Why.Audio)
     "refused" -> Call.Failed(Call.Why.Refused)
     else -> Call.Failed(if (wasReady) Call.Why.Dropped else Call.Why.Unreachable)
