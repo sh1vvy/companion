@@ -39,7 +39,7 @@ internal class RingNotice(private val context: Context) {
         runCatching { manager.notify(ID, notification(ring)) }
             .onFailure { Log.w(TAG, "couldn't ring (${it.javaClass.simpleName})") }
         // The channel is silent so the chime and buzz follow Customize and the hour, as on screen.
-        ringer.start(PrefsStore.now(context).ringAlert, isNight(LocalTime.now()))
+        PrefsStore.now(context).let { ringer.start(it.ringAlert, isNight(LocalTime.now(), it)) }
     }
 
     fun stop() {

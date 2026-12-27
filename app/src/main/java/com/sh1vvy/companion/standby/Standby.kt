@@ -1,5 +1,6 @@
 package com.sh1vvy.companion.standby
 
+import com.sh1vvy.companion.cards.CardPrefs
 import java.time.Duration
 import java.time.LocalTime
 import java.time.ZonedDateTime
@@ -57,6 +58,9 @@ private val SleepUntil: LocalTime = LocalTime.of(5, 0)
 
 /** Wind-down at 10:30pm, up at 5am. */
 fun isNight(time: LocalTime, from: LocalTime = SleepFrom): Boolean = time >= from || time < SleepUntil
+
+/** Night as Customize has it: from the chosen bedtime until five, and never with wind down off. */
+fun isNight(time: LocalTime, prefs: CardPrefs): Boolean = prefs.windDown && isNight(time, prefs.bedtime)
 
 /**
  * Where everything sits this minute, -1 to 1 on each axis. The two periods share no common factor,
