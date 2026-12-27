@@ -2072,6 +2072,28 @@ class ProtocolFuzzTest(unittest.TestCase):
                 await asyncio.gather(*session._tasks, return_exceptions=True)
         return go()
 
+    def test_ring_titles_and_bodies_never_reach_the_display(self):
+        events, sent = self.events(), []
+        events.ring.return_value = True
+        unusual = "\0\r\n\t\u001b\u0085\u2028\u2029\u202e\u2069e\u0301👩🏽‍💻বাংলা"
+        cases = [{"title": "x" * 200_000}, {"body": unusual * 10_000},
+                 {"title": unusual, "body": "\ud800x\udfff"}, {"title": "", "body": ""}]
+
+        async def go():
+            session = self.link_session(events, sent)
+            for n, params in enumerate(cases + [{}]):
+                session._handle({"method": "link.invoke", "id": str(n), "command": "call.ring",
+                                 "params": json.loads(json.dumps(params))})
+            await self.settle(session)
+
+        asyncio.run(asyncio.wait_for(go(), 10))
+        self.assertEqual(len(sent), len(cases) + 1)
+        answers = {m["id"]: {k: v for k, v in m.items() if k not in ("method", "id")} for m in sent}
+        for n in range(len(cases)):
+            self.assertEqual(answers[str(n)], self.RING_REFUSED)
+        self.assertEqual(answers[str(len(cases))], {"ok": True, "payload": {"status": "ringing"}})
+        events.ring.assert_called_once_with()
+
     def test_ring_with_any_arguments_is_refused_before_kotlin(self):
         events = self.events()
         phone = companion_link.PhoneStatus(events)
