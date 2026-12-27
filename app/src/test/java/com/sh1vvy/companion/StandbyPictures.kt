@@ -5,6 +5,13 @@ import com.sh1vvy.companion.cards.CardStage
 import com.sh1vvy.companion.cards.CardDeckView
 import com.sh1vvy.companion.standby.CallStrip
 import java.time.ZonedDateTime
+import androidx.compose.ui.semantics.SemanticsProperties as Props
+import androidx.compose.ui.semantics.getOrNull
+import org.junit.Assert.assertEquals
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
@@ -33,10 +40,18 @@ class StandbyPictures {
 
     @get:Rule val paparazzi = Paparazzi(deviceConfig = onePlus7, theme = "android:Theme.Material.NoActionBar")
 
-    private fun draw(name: String, time: String, line: String, at: LocalTime, pose: FacePose, ink: Float, drift: Offset = Offset.Zero, lineInk: Float = ink, listening: Listening? = null, wakeWord: Wake? = null) =
+    private fun draw(name: String, time: String, line: String, at: LocalTime, pose: FacePose, ink: Float, drift: Offset = Offset.Zero, lineInk: Float = ink, listening: Listening? = null, wakeWord: Wake? = null) {
+        val probe = wakeWord?.let { SemanticsProbe() }
         paparazzi.snapshot(name) {
-            StandbyLayout(time, line, "", lightAngleAt(at), { pose }, { drift }, { ink }, lineInk = { lineInk }, listening = listening, wakeWord = wakeWord)
+            StandbyLayout(time, line, "", lightAngleAt(at), { pose }, { drift }, { ink }, lineInk = { lineInk }, listening = listening, wakeWord = wakeWord, modifier = Modifier.captureSemantics(probe))
         }
+        if (probe != null) {
+            val toggle = probe.nodes.single { it.config.getOrNull(Props.Role) == Role.Switch }.config
+            assertEquals(listOf("Hey Muse"), toggle[Props.ContentDescription])
+            assertEquals(if (wakeWord == Wake.Listening) ToggleableState.On else ToggleableState.Off, toggle[Props.ToggleableState])
+            assertEquals(null, toggle.getOrNull(Props.Text))
+        }
+    }
 
     /**
      * A couple of seconds of someone talking, stopped mid-word with characters in flight. [said] is what the
@@ -154,10 +169,12 @@ class StandbyPictures {
         paparazzi.unsafeUpdateConfig(onePlus7.copy(screenWidth = 2340, screenHeight = 1080, orientation = ScreenOrientation.LANDSCAPE))
         val field = heard(2340f, 1080f)
         val card = WeatherCard("w", "Contai", 23, "Partly cloudy")
+        val probe = SemanticsProbe()
         paparazzi.snapshot("dockedCallCard") {
             StandbyLayout(
-                "20:08", "I’m listening", "", 0f, { FacePose(wake = 1f).during(listening = 1f) },
+                "20:08", "I’m listening", "Listening face", 0f, { FacePose(wake = 1f).during(listening = 1f) },
                 { Offset(1f, 1f) }, { 0.6f }, listening = field, keepLine = true,
+                modifier = Modifier.captureSemantics(probe),
                 call = CallStrip("1:07:23") {},
                 cards = CardStage({ 1f }) { unit ->
                     CardDeckView(
@@ -167,6 +184,20 @@ class StandbyPictures {
                 },
             )
         }
+        val nodes = probe.nodes.map { it.config }
+        val face = nodes.single { it.getOrNull(Props.ContentDescription) == listOf("Listening face") }
+        assertEquals(-1f, face[Props.TraversalIndex])
+        val pane = nodes.single { it.getOrNull(Props.PaneTitle) == "Weather" }
+        assertEquals(true, pane[Props.IsTraversalGroup])
+        assertEquals(1f, pane[Props.TraversalIndex])
+        val rail = probe.nodes.filter { Props.Selected in it.config }
+        assertEquals(listOf("Standby", "Weather"), rail.map { it.config[Props.ContentDescription].single() })
+        assertEquals(listOf(false, true), rail.map { it.config[Props.Selected] })
+        val railId = rail.map { it.parentId }.distinct().single()
+        assertEquals(true, probe.nodes.single { it.id == railId }.config[Props.IsTraversalGroup])
+        val status = nodes.single { Props.LiveRegion in it }
+        assertEquals(LiveRegionMode.Polite, status[Props.LiveRegion])
+        assertEquals("I’m listening", status[Props.Text].single().text)
     }
 
     @Test fun blocked() = draw("blocked", "20:08", "Allow microphone access in App info", LocalTime.of(20, 8), FacePose(wake = 1f), 1f)

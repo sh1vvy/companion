@@ -45,6 +45,10 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
@@ -79,8 +83,9 @@ fun Customize(
     musicAccess: Boolean = false,
     onMusicSettings: () -> Unit = {},
 ) {
+    val title = stringResource(R.string.customize)
     BoxWithConstraints(
-        modifier.fillMaxSize().background(Color.Black)
+        modifier.fillMaxSize().background(Color.Black).semantics { paneTitle = title }
             // Swallows touches meant for the screen underneath.
             .pointerInput(Unit) { detectTapGestures(onPress = { onTouch() }) },
         contentAlignment = Alignment.TopCenter,
@@ -149,7 +154,7 @@ fun Customize(
                 .padding(horizontal = if (wide) 40.dp else 28.dp, vertical = if (wide) 28.dp else 40.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                BasicText(stringResource(R.string.customize), Modifier.weight(1f).semantics { heading() }, style = Title)
+                BasicText(title, Modifier.weight(1f).semantics { heading() }, style = Title)
                 Box(
                     Modifier.padding(start = 16.dp).heightIn(min = 48.dp).border(1.dp, Border, RoundedCornerShape(50))
                         .pressable(null, onClick = onDone).padding(horizontal = 22.dp, vertical = 11.dp),
@@ -159,8 +164,8 @@ fun Customize(
             BasicText(stringResource(R.string.customize_about), Modifier.padding(top = 6.dp), style = Note)
             if (wide) {
                 Row(horizontalArrangement = Arrangement.spacedBy(56.dp)) {
-                    Column(Modifier.weight(1f)) { cards(); music(); display(); wind() }
-                    Column(Modifier.weight(1f)) { standby(); calls(); journal(); UpdateCard(); night() }
+                    Column(Modifier.weight(1f).semantics { isTraversalGroup = true }) { cards(); music(); display(); wind() }
+                    Column(Modifier.weight(1f).semantics { isTraversalGroup = true }) { standby(); calls(); journal(); UpdateCard(); night() }
                 }
             } else {
                 cards(); music(); standby(); display(); calls(); journal(); wind(); UpdateCard(); night()
@@ -373,6 +378,6 @@ internal fun ReleaseCard(tag: String?, message: String, downloading: Boolean, re
                 )
             }
         }
-        if (message.isNotEmpty()) BasicText(message, style = Note)
+        if (message.isNotEmpty()) BasicText(message, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = Note)
     }
 }

@@ -4,6 +4,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.semantics.SemanticsProperties as Props
+import androidx.compose.ui.semantics.getOrNull
+import org.junit.Assert.assertEquals
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -330,7 +333,19 @@ class CardsPictures {
 
     @Test fun dockedCustomize() {
         paparazzi.unsafeUpdateConfig(docked)
-        customize()
+        val probe = SemanticsProbe()
+        paparazzi.snapshot("customize") {
+            Customize(CardPrefs(shown = CardKind.entries.toSet() - CardKind.Delivery), h24 = false,
+                onChange = {}, onDone = {}, modifier = Modifier.captureSemantics(probe))
+        }
+        assertEquals("Customize", probe.nodes.single { Props.PaneTitle in it.config }.config[Props.PaneTitle])
+        val columns = listOf("CARDS", "STANDBY").map { title ->
+            val heading = probe.nodes.single {
+                Props.Heading in it.config && it.config.getOrNull(Props.Text)?.singleOrNull()?.text == title
+            }
+            probe.nodes.single { it.id == heading.parentId && it.config.getOrNull(Props.IsTraversalGroup) == true }
+        }
+        assertEquals(2, columns.distinct().size)
     }
 
     @Test fun phoneWeather() = card("phoneWeather", phoneDeck[0], places = phoneDeck)

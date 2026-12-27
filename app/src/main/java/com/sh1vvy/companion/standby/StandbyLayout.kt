@@ -36,6 +36,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.traversalIndex
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -120,7 +124,10 @@ fun StandbyLayout(
             Face(
                 pose, lightAngle,
                 Modifier.shrink { if (wide) 1f else lerp(1f, FACE_COMPACT, compact()) }.size(faceSize).graphicsLayer { alpha = displayInk() }
-                    .onGloballyPositioned { spot.face = it; onFace(it) }.then(faceActions).semantics { contentDescription = faceLabel },
+                    .onGloballyPositioned { spot.face = it; onFace(it) }.then(faceActions).semantics {
+                        contentDescription = faceLabel
+                        traversalIndex = -1f
+                    },
             )
         }
         val words = @Composable {
@@ -311,7 +318,9 @@ private fun Words(
         val caption = @Composable { modifier: Modifier ->
             BasicText(
                 line,
-                modifier.graphicsLayer { alpha = lineInk() },
+                modifier.graphicsLayer { alpha = lineInk() }.semantics {
+                    if (keepLine) liveRegion = LiveRegionMode.Polite
+                },
                 style = TextStyle(
                     color = HearthLine, fontFamily = InstrumentSans, fontSize = 17.sp, lineHeight = 24.sp,
                     textAlign = TextAlign.Center,
@@ -379,6 +388,7 @@ private fun WakeSwitch(wakeWord: Wake, onWakeWord: (Boolean) -> Unit, ink: () ->
                 Wake.Listening -> R.string.wake_listening
                 Wake.Unavailable -> R.string.wake_unavailable
             }),
+            Modifier.clearAndSetSemantics {}, // The switch supplies the label and checked state.
             style = TextStyle(color = if (on) HearthInk else HearthLine, fontFamily = InstrumentSans,
                 fontSize = 14.sp, lineHeight = 24.sp),
             autoSize = fitLine(12, 14), maxLines = 1, overflow = TextOverflow.Ellipsis,
