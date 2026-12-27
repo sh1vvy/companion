@@ -631,6 +631,90 @@ class LinkTest(unittest.TestCase):
         ):
             self.assertFalse(phone_reminders.valid(bad_rem), repr(bad_rem))
 
+    def test_wrong_type_payloads_are_refused_by_every_command(self):
+        events = mock.Mock(spec=["showCard", "clearCard", "addReminder", "addJournal", "journalAllowed", "ring",
+                                 "health"])
+        events.journalAllowed.return_value = True
+        phone = companion_link.PhoneStatus(events)
+        # Not objects at all: what a direct caller, or a future SDK that stops coercing, could pass.
+        for params in (None, [], ["title"], "title", 0, 1.5, True, b"{}", ("title", "Walk")):
+            for command in ("cards.show", "reminders.add", "journal.add", "cards.clear", "call.ring"):
+                with self.subTest(command=command, params=repr(params)):
+                    result = phone.run(command, params)
+                    self.assertFalse(result["ok"])
+                    self.assertEqual(set(result), {"ok", "error"})
+        # Keys that JSON can't produce, and extra keys on the strict commands.
+        for params in ({1: "x", "text": "Hi"}, {None: "x", "text": "Hi"}, {("a",): "x", "text": "Hi"}):
+            self.assertIsNone(card_components.normalize(params), repr(params))
+            self.assertFalse(phone_reminders.valid(dict(params, title="Walk", at="07:00")), repr(params))
+            self.assertFalse(phone_journal._VALID(dict(params, title="Bus")), repr(params))
+        self.assertFalse(phone_reminders.valid({"title": "Walk", "in_min": 5, "note": "x"}))
+        self.assertFalse(phone_journal._VALID({"title": "Bus", "mood": "fine"}))
+        self.assertFalse(phone.run("cards.clear", {"component": "weather"})["ok"])
+        self.assertFalse(phone.run("call.ring", {"loud": True})["ok"])
+        for name in ("showCard", "clearCard", "addReminder", "addJournal", "ring"):
+            getattr(events, name).assert_not_called()
+
+    def test_wrong_types_in_every_card_field_are_refused_or_dropped(self):
+        weird = (None, True, 0, -1, 2 ** 70, 1.5, float("nan"), float("inf"), "", " ", "x" * 1001,
+                 "\ud800", "a‮b", "a b", "a\x00b", [], {}, [[[[[[[[]]]]]]]], ["x"] * 25)
+        for name, (required, optional, example) in card_components.COMPONENTS.items():
+            for key in (*required, *optional):
+                for value in weird:
+                    params = dict(example, component=name, **{key: value})
+                    with self.subTest(component=name, key=key, value=repr(value)[:20]):
+                        card = card_components.normalize(params)
+                        if value is None and key in optional:
+                            self.assertNotIn(key, card)   # an absent optional, as JSON null
+                        elif card is not None:
+                            # Only ever a clean card: no wrong type slips through to Kotlin.
+                            self.assertEqual(card_components.normalize(card), card)
+                            json.dumps(card, allow_nan=False).encode("utf-8")
+        # Non-finite and huge numbers outside the known fields never reach the card.
+        for extra in (float("nan"), float("inf"), 2 ** 200):
+            self.assertEqual(card_components.normalize({"text": "Hi", "x": extra}), {"component": "generic", "text": "Hi"})
+
+    def test_text_fields_refuse_invisible_controls_and_surrogates(self):
+        for bad in ("a‮b", "a​b", "a b", "a b", "a\x00b", "a\x1bb", "a\rb", "\ud800", "a﻿b"):
+            with self.subTest(bad=repr(bad)):
+                self.assertIsNone(card_components.normalize({"text": bad}))
+                self.assertIsNone(card_components.normalize({"component": "note", "text": bad}))
+                self.assertFalse(phone_reminders.valid({"title": bad, "in_min": 5}))
+                self.assertFalse(phone_journal._VALID({"title": bad}))
+                self.assertFalse(phone_journal._VALID({"title": "Bus", "body": bad}))
+        # Raw text is refused past 1000 characters (before trimming), and reminder/journal titles past 80.
+        self.assertIsNotNone(card_components.normalize({"text": "a " * 500}))
+        self.assertIsNone(card_components.normalize({"text": "a " * 500 + "a"}))
+        self.assertIsNone(card_components.normalize({"component": "note", "body": "a" * 1001}))
+        self.assertFalse(phone_reminders.valid({"title": "a" * 81, "in_min": 5}))
+        self.assertFalse(phone_journal._VALID({"title": "a" * 81}))
+        self.assertFalse(phone_journal._VALID({"title": "Bus", "body": "a" * 1001}))
+        # An unknown component's name is refused when it is too long or carries a secret.
+        self.assertIsNone(card_components.normalize({"component": "n" * 1001, "text": "Hi"}))
+        self.assertIsNone(card_components.normalize({"component": "token", "text": "Hi"}))
+
+    def test_weather_high_below_low_shows_neither(self):
+        base = {"component": "weather", "city": "Contai", "now_c": 20, "summary": "Clear"}
+        self.assertEqual(card_components.normalize(dict(base, high_c=12, low_c=30)), base)
+        self.assertEqual(card_components.normalize(dict(base, high_c=-100, low_c=70)), base)
+        for kept in ({"high_c": 25, "low_c": 25}, {"high_c": 26, "low_c": 18}, {"high_c": -100}, {"low_c": 70}):
+            self.assertEqual(card_components.normalize(dict(base, **kept)), dict(base, **kept), kept)
+        events = mock.Mock(spec=["showCard"])
+        card_components.dispatch(events, "cards.show", dict(base, high_c=5, low_c=6))
+        self.assertEqual(json.loads(events.showCard.call_args.args[0]), base)
+
+    def test_largest_payloads_are_checked_quickly(self):
+        # Past the SDK's 128 KiB message limit, built to make the secrets backstop work hardest.
+        slow = ("-----begin " * 91)[:1000]
+        heavy = {"text": "Hi", **{f"k{i}": [slow] * 24 for i in range(31)}}
+        nested = {"text": "Hi", "a": [[[[["x" * 1000] * 3] * 3] * 3] * 3] * 3}
+        for params in (heavy, nested, dict(heavy, title="Walk", at="07:00")):
+            start = time.monotonic()
+            card_components.normalize(params)
+            phone_reminders.valid(params)
+            phone_journal._VALID(params)
+            self.assertLess(time.monotonic() - start, 1)
+
 
 class FakeAudio:
     """Kotlin's CallAudio: a quiet microphone, and a speaker that plays at once."""
