@@ -2461,5 +2461,128 @@ class PairRaceTest(unittest.TestCase):
         self.assertEqual(radio.closed, 5)
 
 
+class GuideBudgetTest(unittest.TestCase):
+    """device.guide size across every toggle, unicode widths, and trimming right at the limits (pyguide2)."""
+
+    # Everything Kotlin's journalAllowed() might hand back, or do, through the bridge.
+    ANSWERS = [True, False, None, 1, 0, "true", "True", object(), RuntimeError("bridge"), AttributeError("gone")]
+
+    def events(self, allowed):
+        events = mock.Mock(spec=["showCard", "clearCard", "addReminder", "ring", "health", "journalAllowed",
+                                 "addJournal"])
+        if isinstance(allowed, BaseException):
+            events.journalAllowed.side_effect = allowed
+        else:
+            events.journalAllowed.return_value = allowed
+        return events
+
+    def test_every_toggle_combination_gives_one_of_two_guides_that_fit_everywhere(self):
+        from musegadget import device_guide, service
+        off, on = companion_link.GUIDE, companion_link.GUIDE + phone_journal.GUIDE
+        for allowed in self.ANSWERS:
+            with self.subTest(allowed=repr(allowed)):
+                events = self.events(allowed)
+                guide = companion_link.guide(events)
+                self.assertEqual(guide, on if allowed is True else off)
+                # The budget is UTF-8 bytes, so measure it that way, not in characters.
+                self.assertLessEqual(len(guide.encode("utf-8")), device_guide.MAX_BYTES)
+                self.assertEqual(device_guide.check(guide), guide)
+                # Both places the SDK checks it accept it: the service connect() builds, and the registration.
+                service.Service(identity=mock.Mock(), executor=companion_link.PhoneStatus(events), guide=guide,
+                                model_id="sh1vvy-companion", model_name="Companion")
+                phone = companion_link.PhoneStatus(events)
+                device = link_client.DeviceDescription("node", "Companion", "1", phone.specs(), guide=guide,
+                                                       model_id="sh1vvy-companion", model_name="Companion")
+                link_client.encode_message({"params": device.register_params()})
+                # What Muse reads back is exactly what was registered, through the JSON the link sends.
+                sent = link_client.encode_message({"payload": device_guide.payload(guide)})
+                self.assertEqual(json.loads(sent[4:])["payload"]["guide"], guide)
+                self.assertNotIn("\\ud8", sent[4:].decode("ascii").lower())
+
+    def test_guide_pieces_join_cleanly_and_have_no_hidden_width(self):
+        import unicodedata
+        for guide in (companion_link.GUIDE, companion_link.GUIDE + phone_journal.GUIDE):
+            with self.subTest(journal=guide != companion_link.GUIDE):
+                guide.encode("utf-8")   # no lone surrogates
+                self.assertTrue(guide.endswith("\n"))
+                self.assertNotIn("\n\n\n", guide)
+                for n, line in enumerate(guide.splitlines()):
+                    self.assertEqual(line, line.rstrip(), n)
+                    for c in line:
+                        # Nothing zero-width, combining, double-width or unprintable that would make a
+                        # line's bytes, characters and look disagree.
+                        self.assertTrue(c.isprintable(), (n, hex(ord(c))))
+                        self.assertNotIn(unicodedata.category(c), ("Mn", "Me", "Cf"), (n, hex(ord(c))))
+                        self.assertNotIn(unicodedata.east_asian_width(c), ("W", "F"), (n, hex(ord(c))))
+                        self.assertLessEqual(ord(c), 0xFFFF, n)
+
+    def test_trimming_at_and_around_each_limit_never_overflows_or_breaks_text(self):
+        # One-, two-, three- and four-byte characters, a decomposed accent, wide CJK, astral emoji, a flag
+        # (two code points) and Bengali with its vowel sign, so code points, UTF-8 bytes and UTF-16 units differ.
+        units = ["a", "é", "e\u0301", "漢", "🙂", "🇮🇳", "বা", "কন্টাই", "ﬃ", "- ", "a ", ", ", "-  "]
+        for limit in (40, 80, 160):
+            clean = card_components._text(limit)
+            for unit in units:
+                for size in sorted({limit - 2, limit - 1, limit, limit + 1, limit + 2, 2 * limit,
+                                    card_components.MAX_RAW_TEXT}):
+                    for pad in ("", " ", "  "):
+                        raw = (pad + (unit * size)[:size].strip() + pad) or "a"
+                        if len(raw) > card_components.MAX_RAW_TEXT or not raw.strip():
+                            continue
+                        with self.subTest(limit=limit, unit=unit, size=size, pad=len(pad)):
+                            out = clean(raw)
+                            self.assertIsInstance(out, str)
+                            self.assertTrue(0 < len(out) <= limit, len(out))
+                            self.assertTrue(out.isprintable())
+                            self.assertEqual(json.loads(json.dumps(out)), out)
+                            out.encode("utf-8")
+                            if len(raw) <= limit:
+                                self.assertEqual(out, raw)
+                            elif len(raw.strip()) <= limit:
+                                self.assertEqual(out, raw.strip())
+                            else:
+                                self.assertTrue(out.endswith("…"))
+                                self.assertTrue(raw.strip().startswith(out[:-1]))
+
+    def test_cards_at_the_limits_reach_kotlin_within_them_on_both_paths(self):
+        limits = {"title": 40, "text": 160, "detail": 80}
+        bodies = ["x" * 160, "x" * 161, "🙂" * 161, "e\u0301" * 90, "漢字 " * 60, "word " * 199 + "word"]
+        cards = []
+        for body in bodies:
+            title = body[:41]
+            cards += [{"component": "generic", "title": title, "text": body},
+                      {"component": "delivery", "title": title, "detail": body[:81]},
+                      {"component": "notice_board", "heading": title, "message": body}]
+        events = self.events(True)
+        standby = companion_link.PhoneStatus(events).run
+        in_call = lambda command, params: companion_link._run(events, command, params)
+        for card in cards:
+            for run in (standby, in_call):
+                events.showCard.reset_mock()
+                with self.subTest(component=card["component"], size=len(card.get("text", card.get("message", ""))),
+                                  path="call" if run is in_call else "standby"):
+                    self.assertEqual(run("cards.show", json.loads(json.dumps(card))),
+                                     {"ok": True, "payload": {"accepted": True}})
+                    shown = json.loads(events.showCard.call_args.args[0])
+                    for key, value in shown.items():
+                        if key in limits:
+                            self.assertLessEqual(len(value), limits[key], key)
+                            self.assertTrue(value.isprintable(), key)
+
+    def test_reminder_and_journal_titles_are_refused_not_trimmed_past_their_limit(self):
+        # These are the owner's words, so over-long ones are refused whole rather than cut.
+        events = self.events(True)
+        run = companion_link.PhoneStatus(events).run
+        for unit in ("a", "é", "🙂", "漢"):
+            with self.subTest(unit=unit):
+                events.addReminder.return_value = events.addJournal.return_value = True
+                self.assertTrue(run("reminders.add", {"title": unit * 80, "in_min": 5})["ok"])
+                self.assertTrue(run("journal.add", {"title": unit * 80})["ok"])
+                self.assertFalse(run("reminders.add", {"title": unit * 81, "in_min": 5})["ok"])
+                self.assertFalse(run("journal.add", {"title": unit * 81})["ok"])
+                self.assertTrue(run("journal.add", {"title": "t", "body": unit * 1000})["ok"])
+                self.assertFalse(run("journal.add", {"title": "t", "body": unit * 1001})["ok"])
+
+
 if __name__ == "__main__":
     unittest.main()
