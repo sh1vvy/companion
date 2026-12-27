@@ -2,6 +2,7 @@ package com.sh1vvy.companion.cards
 
 import android.content.Context
 import org.json.JSONObject
+import org.json.JSONTokener
 import java.io.File
 import java.io.Reader
 import java.time.Instant
@@ -44,7 +45,11 @@ internal fun JournalEntry.line(): String = JSONObject()
     .apply { if (byMuse) put("muse", true) }.toString()
 
 private fun storedEntry(raw: String): JournalEntry? = runCatching {
-    val json = JSONObject(raw)
+    // JSONObject alone accepts a valid prefix, letting a corrupt row consume a slot.
+    if ('\u0000' in raw) return null // Some tokenizers treat NUL as end of input.
+    val tokens = JSONTokener(raw.trimEnd(' ', '\t'))
+    val json = JSONObject(tokens)
+    if (tokens.more()) return null
     val millis = json.opt("at")
     if (millis !is Long && millis !is Int) return null
     val title = json.opt("title") as? String ?: return null
