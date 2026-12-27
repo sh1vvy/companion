@@ -1,17 +1,42 @@
 package com.sh1vvy.companion
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import com.sh1vvy.companion.face.eyesMoveSoon
+import com.sh1vvy.companion.face.poseAt
+import com.sh1vvy.companion.face.talking
 import com.sh1vvy.companion.muse.Call
 import com.sh1vvy.companion.standby.Pace
 import com.sh1vvy.companion.standby.callFeedback
 import com.sh1vvy.companion.standby.frameDelayMs
+import com.sh1vvy.companion.standby.matchBrightness
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MotionTest {
+    @Test fun idleBrightnessNeedsNoFrameClock() = runBlocking {
+        val level = Animatable(-1f)
+        val writes = mutableListOf<Float>()
+        level.matchBrightness(0.04f, false) { writes.add(it) }
+        assertEquals(0.04f, level.value, 0f)
+        level.matchBrightness(0.04f, true) { writes.add(it) }
+        assertEquals(listOf(0.04f, 0.04f), writes)
+    }
+
+    @Test fun idleFramesReuseThePoseOnlyAfterCallEffectsFade() {
+        for (sleep in listOf(0f, 0.5f, 1f)) {
+            val pose = poseAt(2.0, 0f, sleep)
+            assertSame(pose, pose.talking(2.0, 0f, 0f, 0f, voice = 0.5f))
+            val fading = pose.talking(2.0, 0.001f, 0f, 0f, voice = 0f)
+            assertEquals(0.001f, fading.attend, 0f)
+            assertEquals(0f, fading.talking(2.0, 0f, 0f, 0f, 0f).attend, 0f)
+        }
+    }
+
     @Test fun callFeedbackOnlyOnPickupFailureAndEnd() {
         val failed = Call.Failed(Call.Why.Dropped)
         assertNull(callFeedback(Call.None, Call.Starting))

@@ -15,6 +15,7 @@ import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -26,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DoubleState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableFloatStateOf
@@ -284,7 +286,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
     }
     // Rings and chime count from the same moment.
     // Read without observing, or the whole screen would recompose on every frame.
-    val ringAt = remember(ring) { androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { seconds.value } }
+    val ringAt = remember(ring) { androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { seconds.doubleValue } }
     // How long someone has been there.
     var metAt by remember { mutableLongStateOf(0L) }
     LaunchedEffect(call is Call.On) { if (call is Call.On) metAt = SystemClock.elapsedRealtime() }
@@ -444,8 +446,9 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
         if (emphasis.value < 1f) emphasis.animateTo(1f, tween(180))
     }
     val standbyPose = {
-        poseAt(seconds.value, wake.value.coerceIn(0f, 1.15f), sleep.value, touch.x, touch.y)
-            .talking(seconds.value, listening.value, thinking.value, speaking.value, voice.value, ringing.value)
+        val t = seconds.doubleValue
+        poseAt(t, wake.value.coerceIn(0f, 1.15f), sleep.value, touch.x, touch.y)
+            .talking(t, listening.value, thinking.value, speaking.value, voice.value, ringing.value)
     }
     Box {
     StandbyLayout(
@@ -577,10 +580,11 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
             lightAngle = lightAngleAt(moment.now.toLocalTime()),
             // Woken properly, even at night: it's calling.
             pose = {
-                poseAt(seconds.value, 1f, sleep.value * (1f - RING_WAKES), 0f, 0f)
-                    .talking(seconds.value, 0f, 0f, 0f, 0f, ringing = 1f)
+                val t = seconds.doubleValue
+                poseAt(t, 1f, sleep.value * (1f - RING_WAKES), 0f, 0f)
+                    .talking(t, 0f, 0f, 0f, 0f, ringing = 1f)
             },
-            since = { seconds.value - ringAt },
+            since = { seconds.doubleValue - ringAt },
             onAnswer = answer,
             onDecline = {
                 val now = SystemClock.uptimeMillis()
@@ -735,7 +739,7 @@ private fun callText(call: Call, justMet: Boolean, missed: Boolean): String? = w
  * second and only blinks, glances and waking get every frame. Stops while the app is out of sight.
  */
 @Composable
-internal fun rememberFaceClock(pace: Pace): State<Double> {
+internal fun rememberFaceClock(pace: Pace): DoubleState {
     val seconds = remember { mutableDoubleStateOf(0.0) }
     val owner = LocalLifecycleOwner.current
     LaunchedEffect(pace, owner) {
@@ -764,21 +768,21 @@ internal enum class Pace { Still, Asleep, Resting, Awake }
 
 /** Glides to each minute's position too slowly to notice, on the face's own frames so it costs none extra. */
 @Composable
-internal fun rememberDrift(now: ZonedDateTime, seconds: State<Double>, moving: Boolean): () -> Offset {
+internal fun rememberDrift(now: ZonedDateTime, seconds: DoubleState, moving: Boolean): () -> Offset {
     val minute = now.toEpochSecond() / 60
-    val target = driftAt(minute).let { (x, y) -> Offset(x, y) }
+    val target = remember(minute) { driftAt(minute).let { (x, y) -> Offset(x, y) } }
     var glide by remember { mutableStateOf(Glide(target, target, 0.0)) }
     LaunchedEffect(minute, moving) {
-        val here = if (moving) glide.at(seconds.value) else target
-        val start = seconds.value
+        val here = if (moving) glide.at(seconds.doubleValue) else target
+        val start = seconds.doubleValue
         glide = Glide(here, target, start)
         // Once settled, the translation layer can stop observing every breath.
         if (here != target) {
-            snapshotFlow { seconds.value }.first { it - start >= DRIFT_S }
+            snapshotFlow { seconds.doubleValue }.first { it - start >= DRIFT_S }
             glide = Glide(target, target, start)
         }
     }
-    return { if (glide.from == glide.to) glide.to else glide.at(seconds.value) }
+    return { if (glide.from == glide.to) glide.to else glide.at(seconds.doubleValue) }
 }
 
 private data class Glide(val from: Offset, val to: Offset, val since: Double) {
@@ -858,12 +862,19 @@ private fun MatchTheRoom(night: Boolean, awake: Boolean, ringing: Boolean = fals
     var settled by remember { mutableStateOf(target) }
     if (abs(target - settled) > maxOf(0.008f, settled * 0.15f)) settled = target
     LaunchedEffect(settled) {
-        if (level.value < 0f) level.snapTo(settled)
-        level.animateTo(settled, tween(if (awake) 350 else 1_800)) {
-            window.attributes = window.attributes.apply { screenBrightness = value }
+        level.matchBrightness(settled, awake) { brightness ->
+            window.attributes = window.attributes.apply { screenBrightness = brightness }
         }
-        window.attributes = window.attributes.apply { screenBrightness = settled }
     }
+}
+
+internal suspend fun Animatable<Float, AnimationVector1D>.matchBrightness(
+    target: Float, awake: Boolean, applyLevel: (Float) -> Unit,
+) {
+    // First reading and unchanged targets need one window update, without a frame loop.
+    if (value < 0f) snapTo(target)
+    if (value != target) animateTo(target, tween(if (awake) 350 else 1_800)) { applyLevel(value) }
+    applyLevel(target)
 }
 
 @Composable
