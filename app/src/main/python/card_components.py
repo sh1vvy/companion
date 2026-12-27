@@ -263,6 +263,9 @@ def normalize(params):
             return None
         if key == "playback" and cleaned["position_s"] > cleaned["length_s"]:
             cleaned["position_s"] = cleaned["length_s"]
+        # A high below the low can't both be right, so show neither rather than guess which is wrong.
+        if key == "weather" and cleaned.get("high_c", 100) < cleaned.get("low_c", -101):
+            del cleaned["high_c"], cleaned["low_c"]
         return dict(component=key, **cleaned)
     return _fallback_generic(name, data)
 
