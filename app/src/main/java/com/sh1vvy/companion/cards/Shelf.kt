@@ -41,7 +41,7 @@ class Shelf {
         val fresh = cards.associateBy { it.id }
         val kept = list.mapNotNull { if (owned(it)) fresh[it.id] else it }
         val ids = kept.mapTo(HashSet()) { it.id }
-        kept + cards.filter { it.id !in ids }
+        kept + fresh.values.filter { it.id !in ids }
     }
 
     /** Brings a card already here forward, as if it had just arrived: a reminder coming due, say. */
@@ -68,7 +68,11 @@ class Shelf {
             return
         }
         val next = applied(card, action, nowMs)
-        if (next != card && _cards.value.any { it.id == card.id }) put(next, quietly = true)
+        // A delayed tap must not overwrite a replacement or put a removed card back.
+        if (next != card) _cards.update { list ->
+            val at = list.indexOf(card)
+            if (at < 0) list else list.toMutableList().also { it[at] = next }
+        }
         onAction?.invoke(card, action)
     }
 
