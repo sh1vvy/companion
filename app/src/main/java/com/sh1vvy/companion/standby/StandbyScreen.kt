@@ -573,7 +573,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
     )
     val answer = {
         val now = SystemClock.uptimeMillis()
-        if (ring != null && now - turnedAt >= DOUBLE_TAP_MS) {
+        if (ring != null && muse.call.value.canRespondTo(ring, now, turnedAt)) {
             turnedAt = now
             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
             if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) muse.talk(ring)
@@ -607,7 +607,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
             onAnswer = answer,
             onDecline = {
                 val now = SystemClock.uptimeMillis()
-                if (ring != null && now - turnedAt >= DOUBLE_TAP_MS) {
+                if (ring != null && muse.call.value.canRespondTo(ring, now, turnedAt)) {
                     turnedAt = now
                     haptics.performHapticFeedback(HapticFeedbackType.Reject)
                     muse.decline(ring)
@@ -660,6 +660,10 @@ private fun offerFullScreen(context: Context) {
         )
     }
 }
+
+/** A stale button must not spend the next invitation's tap window or confirm an expired answer. */
+internal fun Call.canRespondTo(ring: Call.Ringing, now: Long, turnedAt: Long): Boolean =
+    this === ring && now < ring.until && now - turnedAt >= DOUBLE_TAP_MS
 
 internal fun callFeedback(previous: Call, next: Call): HapticFeedbackType? = when {
     next is Call.On && previous !is Call.On -> HapticFeedbackType.Confirm

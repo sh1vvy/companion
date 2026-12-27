@@ -54,3 +54,6 @@ internal fun Call.resolve(ring: Call.Ringing, reply: Reply, now: Long, failure: 
 }
 
 internal val Call.available get() = !active && this !is Call.Ringing
+
+/** An End tap can arrive after the call ended and another invitation took its place. */
+internal fun Call.afterEndTap(): Call = if (active) Call.None else this

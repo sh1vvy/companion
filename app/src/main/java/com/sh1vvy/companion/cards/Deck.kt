@@ -88,6 +88,15 @@ class DeckState internal constructor(private val scope: CoroutineScope) {
         }
     }
 
+    internal fun enterCall(ringing: Boolean) {
+        if (ringing || showing != MUSE_SLOT) close()
+        else {
+            // Only the card may stay over a conversation.
+            customizing = false
+            writing = false
+        }
+    }
+
     fun close() {
         customizing = false
         writing = false
@@ -205,7 +214,7 @@ fun rememberDeck(
     }
     // Keep the invitation unobstructed. A push during ringing can appear on pickup.
     LaunchedEffect(engaged, ringing) {
-        if (engaged && (ringing || state.showing != MUSE_SLOT)) state.close()
+        if (engaged) state.enterCall(ringing)
     }
     // A single update carries both the arrival and its content. Voice turns never reset the timer.
     LaunchedEffect(push, ringing) {

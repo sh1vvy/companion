@@ -136,6 +136,27 @@ class DeckStateTest {
         assertFalse(deck.customizing)
     }
 
+    @Test fun enteringACallKeepsTheMuseCardButClosesCustomize() = withDeck {
+        val push = DeliveryCard(MUSE_SLOT, "A")
+        deck.show(push)
+        deck.customizing = true
+        deck.enterCall(ringing = false)
+        assertFalse(deck.customizing)
+        settled(push)
+    }
+
+    @Test fun ringAndPickupLeaveTheWriterClosedAndItsDraftIntact() = withDeck {
+        deck.write(evening = false)
+        deck.editTitle("Draft")
+        deck.enterCall(ringing = true)
+        deck.enterCall(ringing = false)
+        assertFalse(deck.writing)
+        deck.cancelWriting()
+        deck.write(evening = false)
+        assertEquals("Draft", deck.draftTitle)
+        settled(null)
+    }
+
     @Test fun ringClosingAnInCallCardCancelsItsPendingSwipe() = withDeck {
         deck.keepUp(cards)
         deck.released(Swipe.Forward, customize = false)
