@@ -71,16 +71,17 @@ class PrefsStore internal constructor(private val file: SharedPreferences) {
                 val stored = values[key] as? Set<*> ?: return null
                 return stored.mapTo(HashSet()) { it as? String ?: return null }
             }
-            // Prefer an intact list, including an empty one. If neither survived, a stray
-            // non-string must not undo every recognizable visibility choice.
             val hidden = names(HIDDEN)
-            val legacy = names(SHOWN)
-            val shown = if (hidden != null || legacy != null) {
-                resolveShown(hidden, legacy)
+            val shown = if (hidden != null) {
+                resolveShown(hidden, null)
             } else {
-                // With two damaged lists, keep restrictions from both.
                 fun strings(key: String) = (values[key] as? Set<*>)?.filterIsInstance<String>()?.toSet()
-                resolveShown(strings(HIDDEN), null) intersect resolveShown(null, strings(SHOWN))
+                val legacy = names(SHOWN)
+                val recovered = resolveShown(null, legacy ?: strings(SHOWN))
+                // An intact shown list wins explicit conflicts. Movie and Journal may only
+                // be visible by legacy default, so honor surviving hides for those too.
+                val survivingHides = strings(HIDDEN).orEmpty() - legacy.orEmpty()
+                recovered.filterTo(HashSet()) { it.name !in survivingHides }
             }
             val city = values[CITY]
             return CardPrefs(

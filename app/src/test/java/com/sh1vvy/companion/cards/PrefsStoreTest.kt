@@ -263,6 +263,37 @@ class PrefsStoreTest {
         }
     }
 
+    @Test fun strayEntryInHiddenDoesNotRestoreExplicitlyHiddenMovieOrJournal() {
+        val file = MemoryPrefs()
+        val expected = CardPrefs(shown = CardKind.entries.toSet() - CardKind.Movie - CardKind.Journal)
+        PrefsStore(file).update { expected }
+        file.values["hidden"] = (file.values["hidden"] as Set<*>) + setOf<Any?>(null)
+        assertEquals(expected, PrefsStore.now(file))
+        val store = PrefsStore(file)
+        assertEquals(expected, store.prefs.value)
+        store.update { it.copy(clock24 = true) }
+        assertEquals(expected.copy(clock24 = true), PrefsStore(file).prefs.value)
+    }
+
+    @Test fun partialLegacySaveKeepsUnknownKeysAndDefaultsForNewerChoices() {
+        val file = MemoryPrefs()
+        file.values["shown"] = emptySet<String>()
+        file.values["clock"] = 12
+        file.values["ringAway"] = true
+        file.values["future"] = setOf("Today")
+        val original = file.values.toMap()
+        val expected = CardPrefs(shown = setOf(CardKind.Movie, CardKind.Journal), clock24 = false)
+        val store = PrefsStore(file)
+        assertEquals(expected, store.prefs.value)
+        assertEquals(expected, PrefsStore.now(file))
+        assertEquals(original, file.values)
+        store.update { it.copy(showAlarm = false) }
+        assertEquals(true, file.values["ringAway"])
+        assertEquals(setOf("Today"), file.values["future"])
+        file.values.remove("shown")
+        assertEquals(expected.copy(showAlarm = false), PrefsStore(file).prefs.value)
+    }
+
     @Test fun damagedHiddenWithoutUsableBackupKeepsRecognizableCardsHidden() {
         val file = MemoryPrefs()
         file.values["hidden"] = setOf(null, "Journal", "Today", "Retired", 1)
