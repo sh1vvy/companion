@@ -62,6 +62,7 @@ The device guide lists each component and its fields. A new card replaces the la
 It fades on dismissal, `cards.clear`, call end or expiry after 30 seconds. Customize can hide a
 kind, and **Back to standby after** sets how long an untouched card stays (10, 30 or 60 seconds; 30 by default).
 A Muse weather card whose high is below its low shows neither the high nor the low. Ringing takes priority.
+If a ring or removal closes a card mid-swipe, letting go does nothing to whatever shows next.
 
 Card text has line breaks and text-direction controls removed, and long text is shortened with an ellipsis.
 This applies to Muse cards, calendar titles, reminders, journal previews and music titles. Calendar events
@@ -71,13 +72,15 @@ codes and transcripts out of cards. Showing a card alone never schedules anythin
 Tap **Remind me** on a future reminder card to save it locally. When you ask Muse to remind you,
 `reminders.add` can save one directly, up to six days ahead, by local time or minutes from now.
 It takes a 24-hour `HH:MM` time (with an optional `YYYY-MM-DD` date) or whole minutes, never both, and turns
-down anything else. Mark it done or snooze it on the phone; a snoozed reminder stays one card.
+down anything else. Mark it done or snooze it on the phone; a snoozed reminder stays one card. Done then
+Undo in quick succession counts both taps, even before the screen redraws.
 An alarm card shows its time in the phone's current time zone. It appears in Companion’s deck, so use Clock for an alarm.
 Muse gets no calendar, alarm, playback or reminder data.
 
 **Journal** is a card of its own. Tap **Write** to add a line and, if you like, a few more. The card previews each
-entry's title and first line; the saved entry stays whole. Entries stay on the phone and are never sent
-anywhere. A damaged or oversized line in the journal file is skipped, and a half-written last line never runs
+entry's title and first line; the saved entry stays whole. **Save** lights up only for a title of up to 80 characters
+on one line, with up to 1,000 characters below it. A day holds 40 entries; after that
+the page says **Today’s journal is full.** Entries stay on the phone and are never sent anywhere. A damaged or oversized line in the journal file is skipped, and a half-written last line never runs
 into the next entry. Two Customize switches, both off by default: **Evening question** brings the journal forward
 once at 10pm to ask what got in the way today, and **Muse can add entries** lets Muse use `journal.add`
 when you ask it to. Muse can only add. It can't read, list or delete entries.
@@ -100,8 +103,9 @@ the player. During a conversation, playing music can come forward once if the sc
 It recedes like the other cards. A Muse playback card remains read-only.
 
 Weather defaults to **Contai**. Choose a city in Customize. Weather uses fixed city coordinates sent to [Open-Meteo](https://open-meteo.com/).
-A reply with an implausible temperature or a malformed weather code is ignored, so no weather card shows
-until a later check succeeds. Calendar access
+A good forecast is kept for 15 minutes and a failed check is retried after a minute. A reply with an implausible
+temperature or a malformed weather code, one over 64 KB or one taking longer than 15 seconds is ignored, so no
+weather card shows until a later check succeeds. Calendar access
 requires permission. Alarm actions open the phone’s Clock app.
 
 **What Muse can do here:** read the battery level and whether it's charging (`device.health`), ring
@@ -155,7 +159,7 @@ PYTHONDONTWRITEBYTECODE=1 uv run -q --no-project --python 3.11 --with 'cryptogra
   --with 'websockets==17.2' app/src/test/python/test_companion_link.py
 ```
 
-On `main` at f8fd9c0 that is 419 Gradle unit tests and 75 Python tests, all passing. Lint reports seven warnings:
+On `main` at 48a1886 that is 444 Gradle unit tests and 75 Python tests, all passing. Lint reports seven warnings:
 a newer Gradle, four newer library versions, no x86_64 build for ChromeOS, and a newer coroutines BOM. The BOM
 is a test-only pin that keeps Paparazzi's coroutines at the app's 1.8.1, so recheck it whenever the app's
 coroutines version changes. All seven are left in place on purpose.
