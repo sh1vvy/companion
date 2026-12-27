@@ -69,12 +69,15 @@ with no title are left out. Anyone nearby can read the display. Send public info
 codes and transcripts out of cards. Showing a card alone never schedules anything or controls playback.
 Tap **Remind me** on a future reminder card to save it locally. When you ask Muse to remind you,
 `reminders.add` can save one directly, up to six days ahead, by local time or minutes from now.
-Mark it done or snooze it on the phone. It appears in Companion’s deck, so use Clock for an alarm.
+It takes a 24-hour `HH:MM` time (with an optional `YYYY-MM-DD` date) or whole minutes, never both, and turns
+down anything else. Mark it done or snooze it on the phone; a snoozed reminder stays one card.
+An alarm card shows its time in the phone's current time zone. It appears in Companion’s deck, so use Clock for an alarm.
 Muse gets no calendar, alarm, playback or reminder data.
 
 **Journal** is a card of its own. Tap **Write** to add a line and, if you like, a few more. The card previews each
 entry's title and first line; the saved entry stays whole. Entries stay on the phone and are never sent
-anywhere. Two Customize switches, both off by default: **Evening question** brings the journal forward
+anywhere. A damaged or oversized line in the journal file is skipped, and a half-written last line never runs
+into the next entry. Two Customize switches, both off by default: **Evening question** brings the journal forward
 once at 10pm to ask what got in the way today, and **Muse can add entries** lets Muse use `journal.add`
 when you ask it to. Muse can only add. It can't read, list or delete entries.
 
@@ -94,7 +97,9 @@ Tap previous, play/pause or next, or tap or drag the position bar. Available con
 the player. During a conversation, playing music can come forward once if the screen is free.
 It recedes like the other cards. A Muse playback card remains read-only.
 
-Weather defaults to **Contai**. Choose a city in Customize. Weather uses fixed city coordinates sent to [Open-Meteo](https://open-meteo.com/). Calendar access
+Weather defaults to **Contai**. Choose a city in Customize. Weather uses fixed city coordinates sent to [Open-Meteo](https://open-meteo.com/).
+A reply with an implausible temperature or a malformed weather code is ignored, so no weather card shows
+until a later check succeeds. Calendar access
 requires permission. Alarm actions open the phone’s Clock app.
 
 **What Muse can do here:** read the battery level and whether it's charging (`device.health`), ring
@@ -148,7 +153,7 @@ PYTHONDONTWRITEBYTECODE=1 uv run -q --no-project --python 3.11 --with 'cryptogra
   --with 'websockets==17.2' app/src/test/python/test_companion_link.py
 ```
 
-On `main` at f6da1fb that is 385 Gradle unit tests and 59 Python tests, all passing. Lint reports seven warnings:
+On `main` at bf56715 that is 408 Gradle unit tests and 70 Python tests, all passing. Lint reports seven warnings:
 a newer Gradle, four newer library versions, no x86_64 build for ChromeOS, and a newer coroutines BOM. The BOM
 is a test-only pin that keeps Paparazzi's coroutines at the app's 1.8.1, so recheck it whenever the app's
 coroutines version changes. All seven are left in place on purpose.
