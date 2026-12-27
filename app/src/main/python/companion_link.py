@@ -11,6 +11,7 @@ import os
 import sys
 import threading
 import types
+from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 
 import card_components
@@ -20,7 +21,7 @@ import phone_reminders
 log = logging.getLogger("companion")
 
 _guard = threading.Lock()
-_pairing = None      # the open BleServer
+_pairing = None      # the setup under way: its stop signal, set by cancel_pairing()
 _connection = None   # (event loop, service)
 _call = None         # (Kotlin's number for it, event loop, task)
 
@@ -72,6 +73,23 @@ def _run(events, command, params, timeout_ms=None):
     if command in phone_reminders.SPECS:
         return phone_reminders.dispatch(events, command, params, timeout_ms)
     return card_components.dispatch(events, command, params, timeout_ms)
+
+
+class _Workers(ThreadPoolExecutor):
+    """The event loop's default executor, for the SDK's commands (Kotlin callbacks) and network reads. asyncio.run
+    waits for that executor on its way out, so one blocked callback would keep a hung-up call or a stopped link from
+    ever returning. Stopping never waits: queued work is dropped, and work under way finishes on its own thread,
+    its answer going nowhere."""
+
+    def __init__(self):
+        super().__init__(thread_name_prefix="companion-worker")
+
+    def shutdown(self, wait=True, *, cancel_futures=False):
+        super().shutdown(wait=False, cancel_futures=True)
+
+
+def _use_workers():
+    asyncio.get_running_loop().set_default_executor(_Workers())
 
 
 def _configure(files_dir):
@@ -138,18 +156,18 @@ class _BleServer:
     """The SDK's BleServer, on the phone's own radio."""
 
     radio = None
+    stopped = None   # this setup's stop signal (pair)
 
     def __init__(self, local_name, on_write, on_disconnect):
         self._name = local_name
         self._on_write = on_write
         self._on_disconnect = on_disconnect
-        self._stopped = threading.Event()
+        self._stopped = self.stopped if self.stopped is not None else threading.Event()
 
     def open(self):
-        global _pairing
         from musegadget.ble_setup import BluetoothUnavailable
-        with _guard:
-            _pairing = self
+        if self._stopped.is_set():   # cancelled before setup opened: it never does
+            raise _SetupCancelled
         try:
             problem = self.radio.open(self._name, lambda packet: self._on_write(bytes(packet)), self._on_disconnect)
         except BaseException:
@@ -181,33 +199,46 @@ class _BleServer:
         threading.Timer(delay, self.radio.disconnect).start()
 
 
+class _SetupCancelled(Exception):
+    pass
+
+
 def pair(files_dir, radio, events):
     """Opens setup until the Muse app pairs, ten minutes pass or cancel_pairing(). Returns how it ended."""
     global _pairing
-    _configure(files_dir)
-    from musegadget import network, pair as sdk
-    # Offline, the Muse app would only be told there are no networks to choose, with no way forward.
-    if not network.is_online():
-        return "offline"
-    _BleServer.radio = radio
-    module = types.ModuleType("musegadget.ble_server")
-    module.BleServer = _BleServer
-    sys.modules["musegadget.ble_server"] = module
+    # From the start: a cancel during the network check or the SDK's own preparation still counts.
+    stopped = threading.Event()
+    with _guard:
+        _pairing = stopped
     try:
-        result = sdk.pair(on_open=lambda window: events.onOpen(window.ble_name), force=True)
-        return result.outcome.value
-    except sdk.BluetoothUnavailable as exc:
-        return f"bluetooth:{exc}"
+        _configure(files_dir)
+        from musegadget import network, pair as sdk
+        # Offline, the Muse app would only be told there are no networks to choose, with no way forward.
+        if not network.is_online():
+            return "offline"
+        _BleServer.radio, _BleServer.stopped = radio, stopped
+        module = types.ModuleType("musegadget.ble_server")
+        module.BleServer = _BleServer
+        sys.modules["musegadget.ble_server"] = module
+        try:
+            result = sdk.pair(on_open=lambda window: events.onOpen(window.ble_name), force=True)
+            return result.outcome.value
+        except sdk.BluetoothUnavailable as exc:
+            return f"bluetooth:{exc}"
+        except _SetupCancelled:
+            return "window_closed"
     finally:
+        _BleServer.stopped = None
         with _guard:
-            _pairing = None
+            if _pairing is stopped:
+                _pairing = None
 
 
 def cancel_pairing():
     with _guard:
-        server = _pairing
-    if server is not None:
-        server.stop()
+        stopped = _pairing
+    if stopped is not None:
+        stopped.set()
 
 
 class PhoneStatus:
@@ -305,6 +336,7 @@ def connect(files_dir, display_name, events):
 
     async def main():
         global _connection
+        _use_workers()
         service = Companion(
             identity=identity.load_or_create(), executor=PhoneStatus(events), sdk_token=config.sdk_token(),
             display_name=display_name, model_id="sh1vvy-companion", model_name="Companion", guide=guide(events),
@@ -549,6 +581,7 @@ def talk(files_dir, number, audio, events, wake=False):
 
     async def main():
         global _call
+        _use_workers()
         with _guard:
             _call = (number, asyncio.get_running_loop(), asyncio.current_task())
         if not audio.isOpen():   # ended while Python was starting

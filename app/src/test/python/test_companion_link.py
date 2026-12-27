@@ -124,6 +124,36 @@ class LinkTest(unittest.TestCase):
         self.assertEqual(result, ["offline"])
         self.assertFalse(events.opened.is_set())
 
+    def test_a_cancel_before_setup_opens_is_kept(self):
+        probes = []
+
+        def probe(*_, **__):   # cancelled while the network is checked, before the server exists
+            probes.append(1)
+            if len(probes) == 1:
+                companion_link.cancel_pairing()
+            return True
+
+        network.is_online = probe
+        radio, events = FakeRadio(), Events()
+        with tempfile.TemporaryDirectory() as home:
+            thread, result = self.start(radio, events, home)
+            thread.join(5)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(result, ["window_closed"])
+        self.assertFalse(events.opened.is_set())
+        self.assertFalse(hasattr(radio, "name"))   # the radio never opened
+        self.assertIsNone(companion_link._pairing)
+
+        # A late cancel, after it ended, leaves the next setup alone.
+        companion_link.cancel_pairing()
+        network.is_online = lambda *a, **k: True
+        with tempfile.TemporaryDirectory() as home:
+            thread, result = self.start(radio, events, home)
+            self.assertTrue(events.opened.wait(10))
+            companion_link.cancel_pairing()
+            thread.join(5)
+        self.assertEqual(result, ["window_closed"])
+
     def test_says_why_bluetooth_wont_start(self):
         radio = FakeRadio("off")
         with tempfile.TemporaryDirectory() as home:
@@ -1626,6 +1656,101 @@ class ProtocolFuzzTest(unittest.TestCase):
         self.assertEqual(end, "ended")
         self.assertIn("reminder:Walk", seen)
         self.assertIsNone(companion_link._call)
+
+class ShutdownTest(unittest.TestCase):
+    """Stopping never waits on a Kotlin callback or network read still running in the loop's executor."""
+
+    def test_disconnect_while_a_command_blocks_in_kotlin(self):
+        from musegadget.service import Service
+
+        gate, ran = threading.Event(), threading.Event()
+
+        async def run(service):
+            loop = asyncio.get_running_loop()
+            # As LinkSession runs Muse's commands: on the loop's default executor.
+            loop.run_in_executor(None, lambda: (ran.set(), gate.wait(10)))
+            await asyncio.to_thread(ran.wait, 5)
+            companion_link.disconnect()
+            await asyncio.wait_for(service._stop.wait(), 5)
+
+        try:
+            with tempfile.TemporaryDirectory() as home, mock.patch.object(Service, "run", run), \
+                    mock.patch.object(identity, "load_or_create"), mock.patch.object(config, "sdk_token", return_value=None):
+                start = time.monotonic()
+                self.assertEqual(companion_link.connect(home, "Companion", mock.Mock()), "stopped")
+                self.assertLess(time.monotonic() - start, 3)
+        finally:
+            gate.set()
+        self.assertIsNone(companion_link._connection)
+
+    def talk(self, muse, events, fetch=lambda *_: ([{"vm_id": "vm", "vm_auth_token": "a", "is_default": True}], 200)):
+        pairing, result = {"access_token": "t", "node_id": "node"}, []
+        with tempfile.TemporaryDirectory() as home, \
+                mock.patch.object(config, "pairing_state", lambda: (config.VALID, pairing)), \
+                mock.patch.object(config, "pairing_owner", lambda _: "me"), \
+                mock.patch.object(identity, "load_or_create", lambda: mock.Mock(paired_node_id=lambda _: "node")), \
+                mock.patch.object(muse_api, "fetch_vms_with_status", fetch), \
+                mock.patch.object(muse_api, "vm_session_id", lambda _: "vm"), \
+                mock.patch.object(server_hosts, "noise_host", lambda _: "host"), \
+                mock.patch.object(link_client, "LinkSession", muse):
+            thread = threading.Thread(target=lambda: result.append(
+                companion_link.talk(home, 7, FakeAudio(), events)), daemon=True)
+            thread.start()
+            yield
+            start = time.monotonic()
+            thread.join(10)
+            self.assertFalse(thread.is_alive())
+            self.assertLess(time.monotonic() - start, 3)
+        self.assertEqual(result, ["ended"])
+        self.assertIsNone(companion_link._call)
+
+    def test_hang_up_while_looking_up_the_muse(self):
+        gate, looking = threading.Event(), threading.Event()
+
+        def fetch(*_):
+            looking.set()
+            gate.wait(10)
+            return [], 200
+
+        try:
+            steps = self.talk(FakeMuse(stays=True), CallEvents(), fetch)
+            next(steps)
+            self.assertTrue(looking.wait(5))
+            companion_link.hang_up(7)
+            next(steps, None)
+        finally:
+            gate.set()
+
+    def test_hang_up_while_a_muse_command_blocks_in_kotlin(self):
+        gate, saving = threading.Event(), threading.Event()
+
+        class Slow(CallEvents):
+            def addReminder(self, data):
+                saving.set()
+                gate.wait(10)
+                return super().addReminder(data)
+
+        class Commanding(FakeMuse):
+            async def run(self, stop):
+                run = self.options["run_command"]
+                asyncio.get_running_loop().run_in_executor(None, run, "reminders.add", {"title": "Walk", "in_min": 5}, None)
+                await stop.wait()
+
+        events = Slow()
+        try:
+            steps = self.talk(Commanding(stays=True), events)
+            next(steps)
+            self.assertTrue(saving.wait(5))
+            companion_link.hang_up(7)
+            next(steps, None)
+        finally:
+            gate.set()
+        # Kotlin's save still finishes, on its own thread.
+        deadline = time.monotonic() + 5
+        while "reminder:Walk" not in events.seen and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertIn("reminder:Walk", events.seen)
+
 
 if __name__ == "__main__":
     unittest.main()
