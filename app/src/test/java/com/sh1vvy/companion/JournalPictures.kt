@@ -120,6 +120,8 @@ class JournalPictures {
 
     @Test fun writeFilled() = filledDraft("writeFilled")
 
+    @Test fun writeFullDay() = checkSave("writeFullDay", "A", "", disabled = true, full = true)
+
     @Test fun writeDockedEmpty() {
         paparazzi.unsafeUpdateConfig(docked)
         checkSave("writeDockedEmpty", "", "", disabled = true)
@@ -135,13 +137,13 @@ class JournalPictures {
         disabled = false,
     )
 
-    private fun checkSave(name: String, title: String, body: String, disabled: Boolean) {
+    private fun checkSave(name: String, title: String, body: String, disabled: Boolean, full: Boolean = false) {
         var saveDisabled: Boolean? = null
         paparazzi.snapshot(name) {
             val owner = (LocalView.current as RootForTest).semanticsOwner
             val save = stringResource(R.string.journal_save)
             JournalWrite(
-                day, title, body, evening = false, onTitle = {}, onBody = {}, onSave = {}, onCancel = {},
+                day, title, body, evening = false, full = full, onTitle = {}, onBody = {}, onSave = {}, onCancel = {},
                 modifier = Modifier.onGloballyPositioned {
                     val button = owner.getAllSemanticsNodes(mergingEnabled = true).single {
                         it.config.getOrNull(SemanticsProperties.Role) == Role.Button &&

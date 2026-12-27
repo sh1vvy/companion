@@ -102,6 +102,7 @@ import com.sh1vvy.companion.cards.JOURNAL_CARD
 import com.sh1vvy.companion.cards.JournalWrite
 import com.sh1vvy.companion.cards.eveningPromptDue
 import com.sh1vvy.companion.cards.withEvening
+import com.sh1vvy.companion.cards.fullOn
 import com.sh1vvy.companion.cards.writeJournal
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -634,16 +635,16 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
         )
     }
     AnimatedVisibility(deck.writing, enter = fadeIn(tween(220)), exit = fadeOut(tween(320))) {
+        val full = shelved.any { it is JournalCard && it.fullOn(now.toLocalDate()) }
         JournalWrite(
             moment.now.toLocalDate(), deck.draftTitle, deck.draftBody, deck.writingEvening,
-            onTitle = { deck.draftTitle = it }, onBody = { deck.draftBody = it },
+            onTitle = deck::editTitle, onBody = deck::editBody, full = full,
             onSave = {
-                if (context.writeJournal(deck.draftTitle, deck.draftBody)) {
+                if (deck.saveDraft(full) { title, body -> context.writeJournal(title, body) }) {
                     haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-                    deck.stopWriting(clear = true)
                 }
             },
-            onCancel = { deck.stopWriting(clear = true) }, onTouch = deck::touched,
+            onCancel = deck::cancelWriting, onTouch = deck::touched,
         )
     }
     }

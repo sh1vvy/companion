@@ -174,6 +174,7 @@
     <string name="journal_write">Write</string>
     <string name="journal_write_it">Write it down</string>
     <string name="journal_added">Added to your journal</string>
+    <string name="journal_full">Today’s journal is full.</string>
     <string name="journal_save">Save</string>
     <string name="journal_title_hint">What happened?</string>
     <string name="journal_body_hint">More, if you like</string>

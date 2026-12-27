@@ -42,7 +42,15 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.sh1vvy.companion.InstrumentSans
 import com.sh1vvy.companion.R
+import java.time.Instant
 import java.time.LocalDate
+
+internal fun JournalCard.fullOn(day: LocalDate) =
+    id == JOURNAL_CARD && this.day == day && entries.size >= JOURNAL_PER_DAY
+
+internal fun canSaveJournal(title: String, body: String, full: Boolean) =
+    !full && title.length <= JOURNAL_TITLE_CHARS && body.length <= JOURNAL_BODY_CHARS &&
+        '\n' !in title && journalEntry(title, body, Instant.EPOCH) != null
 
 /**
  * A quiet page to write one entry on: a line for what happened, room beneath for more if wanted. Black, warm
@@ -63,9 +71,10 @@ fun JournalWrite(
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
     onTouch: () -> Unit = {},
+    full: Boolean = false,
 ) {
     val locale = LocalConfiguration.current.locales[0]
-    val ready = title.isNotBlank()
+    val ready = androidx.compose.runtime.remember(title, body, full) { canSaveJournal(title, body, full) }
     Box(
         modifier.fillMaxSize().background(Color.Black)
             // Swallows touches meant for the screen underneath.
@@ -96,7 +105,7 @@ fun JournalWrite(
                 stringResource(R.string.journal_body_hint), Note, single = false,
                 modifier = Modifier.heightIn(min = 140.dp),
             )
-            BasicText(stringResource(R.string.journal_private), Modifier.padding(top = 22.dp), style = Small)
+            BasicText(stringResource(if (full) R.string.journal_full else R.string.journal_private), Modifier.padding(top = 22.dp), style = Small)
         }
     }
 }
