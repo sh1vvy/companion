@@ -52,6 +52,7 @@ class DeckState internal constructor(private val scope: CoroutineScope) {
     val slide = Animatable(0f)
     val drop = Animatable(0f)
     internal var places: List<Card> = emptyList()
+    private var dragging = false
     internal var width = 1f
 
     /** Something's showing, or still leaving. */
@@ -64,6 +65,8 @@ class DeckState internal constructor(private val scope: CoroutineScope) {
      * a card that arrives by itself.
      */
     fun show(card: Card?, from: Int = 0) {
+        // A release belongs to the view the finger started on, even if a ring or removal closes it.
+        dragging = false
         val wasOpen = showing != null
         showing = card?.id
         if (card != null) last = card
@@ -115,7 +118,19 @@ class DeckState internal constructor(private val scope: CoroutineScope) {
         if (now == null) show(null) else last = now
     }
 
+    internal fun startDrag() {
+        dragging = true
+        touched()
+    }
+
+    internal fun finishDrag(swipe: Swipe, customize: Boolean = false) {
+        if (!dragging) return
+        dragging = false
+        released(swipe, customize)
+    }
+
     internal fun dragged(dx: Float, dy: Float) {
+        if (!dragging) return
         scope.launch {
             if (kotlin.math.abs(dx) >= kotlin.math.abs(dy)) {
                 drop.snapTo(0f)
@@ -212,12 +227,12 @@ fun Modifier.cardSwipes(deck: DeckState, customize: Boolean): Modifier = pointer
     var since = 0L
     deck.width = size.width.toFloat()
     detectDragGestures(
-        onDragStart = { dx = 0f; dy = 0f; since = System.currentTimeMillis(); deck.touched() },
+        onDragStart = { dx = 0f; dy = 0f; since = System.currentTimeMillis(); deck.startDrag() },
         onDragEnd = {
             val swipe = swipeMeans(dx / density, dy / density, System.currentTimeMillis() - since)
-            deck.released(swipe, customize)
+            deck.finishDrag(swipe, customize)
         },
-        onDragCancel = { deck.released(Swipe.None) },
+        onDragCancel = { deck.finishDrag(Swipe.None) },
     ) { change, amount ->
         change.consume()
         dx += amount.x

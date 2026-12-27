@@ -55,6 +55,18 @@ class Shelf {
 
     /** Applies [action] to the card at once, so a tap answers immediately, then passes it on. */
     fun act(card: Card, action: CardAction, nowMs: Long = System.currentTimeMillis()) {
+        // A second tap can arrive before Compose redraws Done as Undo.
+        if (card is ReminderCard && action == CardAction.Done) {
+            var before = card
+            _cards.update { list ->
+                val at = list.indexOfFirst { it.id == card.id && it is ReminderCard }
+                if (at < 0) return@update list
+                before = list[at] as ReminderCard
+                list.toMutableList().also { it[at] = applied(before, action, nowMs) }
+            }
+            onAction?.invoke(before, action)
+            return
+        }
         val next = applied(card, action, nowMs)
         if (next != card && _cards.value.any { it.id == card.id }) put(next, quietly = true)
         onAction?.invoke(card, action)
