@@ -130,11 +130,19 @@ class LinkTest(unittest.TestCase):
         device_guide.check(companion_link.GUIDE)
         events = mock.Mock()
         phone = companion_link.PhoneStatus(events)
-        for name, (_, _, example) in card_components.COMPONENTS.items():
+        for name, (required, optional, example) in card_components.COMPONENTS.items():
+            self.assertTrue(set(required) | set(optional) <= set(card_components.SPECS["cards.show"]["optional"]))
             params = dict(component=name, **example)
             self.assertIn(json.dumps(params), companion_link.GUIDE)
             self.assertTrue(phone.run("cards.show", params)["ok"])
             self.assertEqual(json.loads(events.showCard.call_args.args[0]), params)
+        for movie in (
+            {"component": "movie", "title": "In the Mood for Love"},
+            {"component": "movie", "title": "Past Lives", "cinema": "INOX Junction", "date": "2026-12-28",
+             "timings": ["14:15", "18:30", "21:45", "23:10"], "format": "2D · English", "screen": "Audi 2"},
+        ):
+            self.assertTrue(phone.run("cards.show", movie)["ok"])
+            self.assertEqual(json.loads(events.showCard.call_args.args[0]), movie)
         events.reset_mock()
         for bad in ({"component": "other"}, {"component": [], "text": "x"},
                     {"component": "weather", "city": "York", "now_c": True, "summary": "Rain"},
@@ -144,6 +152,12 @@ class LinkTest(unittest.TestCase):
                     {"component": "alarm", "at": "12:00", "date": "2026-02-29"},
                     {"component": "reminder", "title": "a", "at": "09:00", "done": True},
                     {"component": "delivery", "title": "a", "steps": [{"what": "b"}]},
+                    {"component": "movie"},
+                    {"component": "movie", "title": "Past Lives", "timings": ["10:00", "13:00", "16:00", "19:00", "22:00"]},
+                    {"component": "movie", "title": "Past Lives", "timings": ["25:00"]},
+                    {"component": "movie", "title": "Past Lives", "date": "2026-02-29"},
+                    {"component": "movie", "title": "Past Lives", "seats": "PNR 123456"},
+                    {"component": "movie", "title": "Past Lives", "poster_url": "https://example.com"},
                     dict(card_components.COMPONENTS["playback"][2], component="playback", position_s=181),
                     {"text": "Code 123456"}, {"text": "password=example"}, {"text": "a\u202eb"}):
             self.assertEqual(phone.run("cards.show", bad), {"ok": False, "error": "invalid card parameters"})
@@ -407,6 +421,7 @@ class TalkTest(unittest.TestCase):
         def during(_):
             run = muse.options["run_command"]
             self.assertTrue(run("cards.show", {"component": "alarm", "at": "06:30"}, None)["ok"])
+            self.assertTrue(run("cards.show", {"component": "movie", "title": "Past Lives", "timings": ["19:30"]}, None)["ok"])
             self.assertFalse(run("device.health", {})["ok"])
             self.assertFalse(run("cards.show", {"component": "alarm"})["ok"])
             self.assertTrue(run("cards.clear", {})["ok"])
@@ -414,7 +429,7 @@ class TalkTest(unittest.TestCase):
             companion_link.hang_up(7)
 
         end, seen, _ = self.talk(muse, during=during)
-        self.assertEqual((end, seen), ("ended", ["ready", "alarm", "clear", "reminder:Walk"]))
+        self.assertEqual((end, seen), ("ended", ["ready", "alarm", "movie", "clear", "reminder:Walk"]))
         self.assertIn("reminders.add", muse.options["device"].commands)
 
     def test_hanging_up_tells_muse(self):

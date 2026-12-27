@@ -66,6 +66,9 @@ COMPONENTS = {
     "delivery": ({"title": title}, {"detail": line(80), "steps": rows(3, fields(
         {"when": title, "what": title}, {"done": lambda v: type(v) is bool}))},
         {"title": "On the way", "detail": "By noon", "steps": [{"when": "Earlier", "what": "Dispatched"}]}),
+    "movie": ({"title": title},
+              {"cinema": title, "date": day, "timings": rows(4, clock), "format": title, "seats": title, "screen": title},
+              {"title": "Past Lives", "cinema": "INOX Junction", "timings": ["19:30"], "format": "IMAX", "seats": "G12, G13"}),
     "generic": ({"text": line(160)}, {"title": title}, {"title": "A pause", "text": "Time for a stretch"}),
 }
 
@@ -80,9 +83,9 @@ SPECS = {"cards.show": {
     "optional": {
         "component": {"type": "string", "description": ", ".join(COMPONENTS) + ". Defaults to generic."},
         **{key: {"type": kind, "description": "See device.guide for component fields and limits."}
-           for kind, keys in (("string", "city summary title artist service text at date repeats detail"),
+           for kind, keys in (("string", "city summary title artist service text at date repeats detail cinema format seats screen"),
                               ("integer", "now_c high_c low_c length_s position_s"),
-                              ("boolean", "playing"), ("array", "events steps hours"))
+                              ("boolean", "playing"), ("array", "events steps hours timings"))
            for key in keys.split()},
     },
 }, "cards.clear": {

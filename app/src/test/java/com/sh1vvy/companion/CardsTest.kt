@@ -4,6 +4,7 @@ import com.sh1vvy.companion.cards.AlarmCard
 import com.sh1vvy.companion.cards.CardAction
 import com.sh1vvy.companion.cards.CardKind
 import com.sh1vvy.companion.cards.CardPrefs
+import com.sh1vvy.companion.cards.MovieCard
 import com.sh1vvy.companion.cards.PHONE_ALARM
 import com.sh1vvy.companion.cards.PlaybackCard
 import com.sh1vvy.companion.cards.ReminderCard
@@ -16,6 +17,7 @@ import com.sh1vvy.companion.cards.arrivalShows
 import com.sh1vvy.companion.cards.bigTime
 import com.sh1vvy.companion.cards.deckOf
 import com.sh1vvy.companion.cards.minutesAndSeconds
+import com.sh1vvy.companion.cards.shortDate
 import com.sh1vvy.companion.cards.spokenTime
 import com.sh1vvy.companion.cards.stepFrom
 import com.sh1vvy.companion.cards.swipeMeans
@@ -37,11 +39,12 @@ class CardsTest {
     private val today = TodayCard("t", LocalDate.of(2026, 12, 27), emptyList())
     private val song = PlaybackCard("p", "Risk", "Gracie Abrams", 191, 71, 1_000L, playing = true)
     private val reminder = ReminderCard("r", "Send the portfolio", now)
+    private val movie = MovieCard("m", "Past Lives", "INOX Junction", timings = listOf(LocalTime.of(19, 30)))
 
     @Test fun `cards sit in a fixed order and hidden kinds are left out`() {
-        val all = listOf(reminder, song, weather, today)
-        assertEquals(listOf("w", "t", "p", "r"), deckOf(all, CardPrefs()).map { it.id })
-        val fewer = CardPrefs(shown = CardKind.entries.toSet() - CardKind.Playback - CardKind.Weather)
+        val all = listOf(movie, reminder, song, weather, today)
+        assertEquals(listOf("w", "t", "p", "r", "m"), deckOf(all, CardPrefs()).map { it.id })
+        val fewer = CardPrefs(shown = CardKind.entries.toSet() - CardKind.Playback - CardKind.Weather - CardKind.Movie)
         assertEquals(listOf("t", "r"), deckOf(all, fewer).map { it.id })
     }
 
@@ -143,5 +146,9 @@ class CardsTest {
         assertEquals("05:00" to null, bigTime(LocalTime.of(5, 0), h24 = true))
         assertEquals("3:40", minutesAndSeconds(220))
         assertEquals("0:07", minutesAndSeconds(7))
+        val day = LocalDate.of(2026, 12, 27)
+        assertEquals("Today", shortDate(day, day, "Today", "Tomorrow", java.util.Locale.ENGLISH))
+        assertEquals("Tomorrow", shortDate(day.plusDays(1), day, "Today", "Tomorrow", java.util.Locale.ENGLISH))
+        assertEquals("Tue, 29 Dec", shortDate(day.plusDays(2), day, "Today", "Tomorrow", java.util.Locale.ENGLISH))
     }
 }

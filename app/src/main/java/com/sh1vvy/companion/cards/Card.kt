@@ -6,7 +6,7 @@ import java.time.LocalTime
 import java.time.ZonedDateTime
 
 /** The kinds of card, in the order they sit when swiped through. */
-enum class CardKind { Weather, Today, Alarm, Playback, Reminder, Delivery, Generic }
+enum class CardKind { Weather, Today, Alarm, Playback, Reminder, Delivery, Movie, Generic }
 
 /**
  * A moment Muse (or the phone) brings to the screen. Words come as they're given: nothing here is made up, and
@@ -98,6 +98,20 @@ data class DeliveryCard(
     override val kind get() = CardKind.Delivery
     /** [when] is shown as given ("8:42 am", "Next stop"). A step still to come is drawn quieter. */
     data class Step(val `when`: String, val what: String, val done: Boolean = true)
+}
+
+data class MovieCard(
+    override val id: String,
+    val title: String,
+    val cinema: String? = null,
+    val date: LocalDate? = null,
+    /** Up to four showtimes: one for a booked ticket stub, or several when browsing. */
+    val timings: List<LocalTime> = emptyList(),
+    val format: String? = null,
+    val seats: String? = null,
+    val screen: String? = null,
+) : Card {
+    override val kind get() = CardKind.Movie
 }
 
 /** What a touch on a card asks for. The shelf applies it at once, then tells whoever owns the data. */
