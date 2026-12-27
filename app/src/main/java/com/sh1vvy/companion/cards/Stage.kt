@@ -46,11 +46,14 @@ import kotlin.math.roundToInt
  *
  * @param compact 0 for standby, 1 with a card up; read while laying out
  * @param nudge sideways pull in px while a swipe starts from standby, so the screen follows the finger
+ * @param fullScreen sideways only: the content takes the whole screen (words, not a card), the clock steps out
+ *   and the face settles small into its seat in the bottom-right corner
  * @param content the card and its rail, sized from a hundredth of the card area's width
  */
 class CardStage(
     val compact: () -> Float,
     val nudge: () -> Float = { 0f },
+    val fullScreen: Boolean = false,
     val content: @Composable (unit: Dp) -> Unit,
 )
 

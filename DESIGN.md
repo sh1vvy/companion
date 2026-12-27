@@ -15,3 +15,9 @@ Group related settings and give each action at least a 48 dp touch target. Wrap 
 Customize and the journal editor open over standby and settle into full-screen pages. Keep their title and action rows in the page. Retain back handling and hide outgoing actions from accessibility. Leave permission prompts, settings and package installation to Android.
 
 Show indeterminate progress only during update checks and downloads. Keep the status in text so it can be announced without relying on motion.
+
+## Words
+
+Sideways and out of a call, weather, music, reminders, today and Muse's messages show as words over the whole screen: no card, panel or box. Inter Tight for the words, Space Grotesk for small capital labels, nothing rounded. One word per screen goes red (`WordAccent`); everything else is cream or its dimmer variant on true black. Icons come from the one solid set in `WordScreen.kt`, drawn at cap height on the baseline.
+
+Each piece has its own zone (`WordLayouts.kt`). Zones never overlap each other, the corner clock seat (top right) or Muse's seat (bottom right), and text only shrinks to fit its zone. Keep it scattered: pieces hang from at least two different edges, sizes vary widely, and no more than two pieces share the left margin. `WordLayoutsTest` checks all of this. Look at the `WordsPictures` snapshots after any change. If a screen starts to look like a grid, move the pieces. Alarm, delivery, movie, journal, briefs and every portrait screen keep their cards.

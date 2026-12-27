@@ -147,6 +147,9 @@
     <string name="reminder_keep">Remind me</string>
     <string name="reminder_kept">Reminder set</string>
     <string name="undo">Undo</string>
+    <string name="words_back">Back</string>
+    <string name="words_skip">Next</string>
+    <string name="words_in_hours">In %1$d h %2$d min</string>
     <string name="customize">Customize</string>
     <string name="customize_about">Choose what appears when you swipe.</string>
     <string name="customize_cards">Cards</string>

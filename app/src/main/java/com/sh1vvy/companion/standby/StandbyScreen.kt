@@ -47,6 +47,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
+import android.content.res.Configuration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
@@ -77,6 +78,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.sh1vvy.companion.cards.ALARM_CARD_WITHIN
 import com.sh1vvy.companion.cards.CardDeckView
+import com.sh1vvy.companion.cards.WordScreen
+import com.sh1vvy.companion.cards.speaksInWords
 import com.sh1vvy.companion.cards.Cards
 import com.sh1vvy.companion.cards.cardsChanged
 import com.sh1vvy.companion.cards.withPush
@@ -488,6 +491,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
             .talking(t, listening.value, thinking.value, speaking.value, voice.value, ringing.value)
     }
     val allowCustomize = rememberUpdatedState(!engaged)
+    val sideways = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     Box {
     StandbyLayout(
         keepLine = engaged,
@@ -537,8 +541,23 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
         cards = if (places.isEmpty() && !deck.open) null else CardStage(
             compact = { deck.compact.value },
             nudge = { deck.slide.value },
+            // Sideways and out of a call, the cards that have words take the whole screen as words.
+            fullScreen = sideways && !inCall && deck.last?.let(::speaksInWords) == true,
         ) { unit ->
             val card = deck.last ?: return@CardStage
+            if (sideways && !inCall && speaksInWords(card)) return@CardStage WordScreen(
+                card, moment.now, nowMs, h24, clockText(moment.now, h24),
+                reveal = { deck.compact.value }, ink = cardInk, active = deck.showing == card.id,
+                slide = { if (deck.showing != null) deck.slide.value else 0f }, drop = { deck.drop.value },
+                onAction = { action ->
+                    if (deck.showing != card.id || deck.customizing || deck.writing) return@WordScreen
+                    deck.touched()
+                    haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                    if (card is PlaybackCard && card.id == LOCAL_PLAYBACK) playback.act(card, action)
+                    else shelf.act(card, action)
+                },
+                onClose = { if (deck.showing == card.id && !deck.customizing && !deck.writing) deck.close() },
+            )
             CardDeckView(
                 places, card, moment.now, nowMs, h24, unit,
                 reveal = { deck.compact.value }, ink = cardInk, active = deck.showing == card.id,
