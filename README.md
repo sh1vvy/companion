@@ -16,6 +16,8 @@ by default. You can also wake the face briefly with a nearby hand or by moving t
 start off and need the corresponding sensor. Readings stay on the phone and are never saved or logged.
 A sensor wake leaves the two-tap night gesture intact. The daytime clock shifts a few extra pixels
 each minute. The face and clock dim briefly every five quiet minutes and further after half an hour.
+These three burn-in options are on by default and can be switched off in Customize. Customize also
+chooses a 24-hour clock (follows the phone by default) and whether the next alarm shows (on).
 
 **Talking:** tap the face and speak. You can speak over Muse to interrupt a reply. While Muse is talking, the phone
 keeps the microphone to itself and only cuts in after about a third of a second of real speech, so its own voice,
@@ -27,7 +29,8 @@ phone yet, so this build never shows the camera switch and never opens the camer
 camera permission. Muse is told it can't turn the camera on.
 
 **Incoming calls** use `call.ring` while connected. Tap Answer or the face to talk, or Decline
-to dismiss. Ringing stops after 30 seconds. A foreground service tries to keep the paired link
+to dismiss. Ringing stops after 30 seconds. **When Muse calls** in Customize picks Sound (chime and buzz,
+the default), Vibrate or Silent; the phone's own silent and vibrate switch still wins, and it's quieter at night. A foreground service tries to keep the paired link
 connected even with the screen off. It tries again as soon as a network becomes usable, including
 after a per-app network switch or Data Saver unblocks it, but not on signal changes. **Ring when I’m
 closed** in Customize is off by default. Enable it and allow notifications to receive calls away from
@@ -48,7 +51,8 @@ for city weather, today’s events, an alarm, playback, a reminder, a delivery, 
 A movie card shows one screening as a ticket stub or up to four showtimes. Leave out booking codes.
 The device guide lists each component and its fields. A new card replaces the last Muse card.
 It fades on dismissal, `cards.clear`, call end or expiry after 30 seconds. Customize can hide a
-kind or shorten the time on screen. Ringing takes priority.
+kind, and **Back to standby after** sets how long an untouched card stays (10, 30 or 60 seconds; 30 by default).
+Ringing takes priority.
 
 Anyone nearby can read the display. Send public information only. Keep secrets, codes and transcripts
 out of cards. Showing a card alone never schedules anything or controls playback.
@@ -132,7 +136,7 @@ PYTHONDONTWRITEBYTECODE=1 uv run -q --no-project --python 3.11 --with 'cryptogra
   --with 'websockets==17.2' app/src/test/python/test_companion_link.py
 ```
 
-On `main` at edcb43c that is 338 Gradle unit tests and 33 Python tests, all passing. Lint reports six warnings:
+On `main` at cc62292 that is 353 Gradle unit tests and 46 Python tests, all passing. Lint reports six warnings:
 a newer Gradle, four newer library versions and no x86_64 build for ChromeOS. They are left in place on purpose.
 
 ### Building with Hey Muse
