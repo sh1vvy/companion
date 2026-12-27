@@ -19,8 +19,12 @@ each minute. The face and clock dim briefly every five quiet minutes and further
 
 **Talking:** tap the face and speak. You can speak over Muse to interrupt a reply. While Muse is talking, the phone
 keeps the microphone to itself and only cuts in after about a third of a second of real speech, so its own voice,
-room noise, a cough or a door never stop a reply. Tap the face again to end the call. At night the first tap only wakes it.
-Leaving the app ends the call too.
+room noise, a cough or a door never stop a reply. Tap **End** or the face to end the call. At night the first tap only wakes it.
+The call also ends by itself about ten seconds after Muse finishes if nobody speaks, and leaving the app ends it too.
+
+**Camera sharing** is prepared but not available. Meta's SDK can play video from Muse but can't send it from the
+phone yet, so this build never shows the camera switch and never opens the camera, although Android lists the
+camera permission. Muse is told it can't turn the camera on.
 
 **Incoming calls** use `call.ring` while connected. Tap Answer or the face to talk, or Decline
 to dismiss. Ringing stops after 30 seconds. A foreground service tries to keep the paired link
@@ -52,6 +56,16 @@ Tap **Remind me** on a future reminder card to save it locally. When you ask Mus
 Mark it done or snooze it on the phone. It appears in Companion’s deck, so use Clock for an alarm.
 Muse gets no calendar, alarm, playback or reminder data.
 
+**Journal** is a card of its own. Tap **Write** to add a line and, if you like, a few more. Entries stay on
+the phone and are never sent anywhere. Two Customize switches, both off by default: **Evening question**
+brings the journal forward once at 10pm to ask what got in the way today, and **Muse can add entries** lets
+Muse use `journal.add` when you ask it to. Muse can only add. It can't read, list or delete entries.
+
+**Wind down** is on by default. At bedtime (10:30pm unless you choose 8pm to 11:30pm) standby dims for the night
+and a short card shows tomorrow's alarm and the expected high. At 5am a morning brief shows the weather.
+Calendar events and reminders appear in briefs only if you turn on **Show events and reminders automatically**.
+Turning Wind down off keeps the daytime look all night.
+
 **Live music** is off by default. Hold a card to open Customize (if the deck is empty, hold beside
 the face). Turn on **Follow phone playback**, then tap **Allow notification access** and enable
 **Companion music controls** in Android. This is a broad system grant. Companion reads only media
@@ -66,8 +80,11 @@ It recedes like the other cards. A Muse playback card remains read-only.
 Weather defaults to **Contai**. Choose a city in Customize. Weather uses fixed city coordinates sent to [Open-Meteo](https://open-meteo.com/). Calendar access
 requires permission. Alarm actions open the phone’s Clock app.
 
-**What Muse can see:** this phone's battery level and whether it's charging. Meta's SDK also offers a shell
-and file access; this app leaves both out. With Hey Muse off, the microphone is used only for calls you start or answer.
+**What Muse can do here:** read the battery level and whether it's charging (`device.health`), ring
+(`call.ring`), show or clear a card (`cards.show`, `cards.clear`), save a reminder (`reminders.add`) and, only
+with **Muse can add entries** on, add a journal entry (`journal.add`). None of these return calendar, alarm,
+reminder, journal or playback data. Meta's SDK also offers a shell and file access; this app leaves both out.
+With Hey Muse off, the microphone is used only for calls you start or answer. The camera is never used.
 
 ## Updates
 
@@ -94,6 +111,15 @@ JDK 17 or newer, Android SDK 36, and Python 3.11 on your PATH (or its path in `C
 ```sh
 ./gradlew :app:installDebug           # onto a connected phone
 ./gradlew :app:recordPaparazziDebug   # run the tests and redraw the screens in app/src/test/snapshots
+./gradlew :app:lintDebug :app:assembleDebug
+```
+
+Without a `local.properties`, set `ANDROID_HOME` (on macOS usually `~/Library/Android/sdk`). The Python tests
+run outside Gradle:
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 uv run -q --no-project --python 3.11 --with 'cryptography==42.0.8' \
+  --with 'websockets==17.2' app/src/test/python/test_companion_link.py
 ```
 
 ### Building with Hey Muse
