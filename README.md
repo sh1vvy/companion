@@ -37,6 +37,17 @@ Anyone nearby can read the display. Send public information only. Keep secrets, 
 out of cards. Muse cards stay in memory and cannot set alarms, save reminders or control playback.
 Muse gets no calendar, alarm, playback or reminder data.
 
+**Live music** is off by default. Hold a card to open Customize (if the deck is empty, hold beside
+the face). Turn on **Follow phone playback**, then tap **Allow notification access** and enable
+**Companion music controls** in Android. This is a broad system grant. Companion reads only media
+sessions while the home screen is active. It doesn't read notification text or save song details.
+Switch tracking off in Customize to stop, or use **Manage notification access** to revoke the grant.
+
+Swipe to see the track and artist. Playing sessions come first, with TIDAL preferred among ties.
+Tap previous, play/pause or next, or tap or drag the position bar. Available controls depend on
+the player. During a conversation, playing music can come forward once if the screen is free.
+It recedes like the other cards. A Muse playback card remains read-only.
+
 Weather uses fixed city coordinates sent to [Open-Meteo](https://open-meteo.com/). Calendar access
 requires permission. Alarm actions open the phone’s Clock app.
 

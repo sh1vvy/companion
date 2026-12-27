@@ -201,7 +201,7 @@ private fun PlaybackBody(card: PlaybackCard, nowMs: Long, type: Type, unit: Dp, 
     BasicText(card.title, Modifier.padding(top = unit * 4, bottom = unit).rise(reveal, 1), style = type.headline, maxLines = 2, overflow = TextOverflow.Ellipsis)
     BasicText(card.artist, Modifier.rise(reveal, 1), style = type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
     val at = card.positionAt(nowMs)
-    if (card.id == MUSE_SLOT) {
+    if (card.id == MUSE_SLOT || !card.controls.seek || card.lengthS == 0) {
         BasicText(
             stringResource(if (card.playing) R.string.music_playing else R.string.music_paused),
             Modifier.padding(top = unit * 5).rise(reveal, 2), style = type.label,
@@ -209,7 +209,7 @@ private fun PlaybackBody(card: PlaybackCard, nowMs: Long, type: Type, unit: Dp, 
     } else {
         Seek(at, card.lengthS, unit, Modifier.padding(top = unit * 5).rise(reveal, 2)) { onAction(CardAction.Seek(it)) }
     }
-    Row(Modifier.fillMaxWidth().padding(top = unit).rise(reveal, 2)) {
+    if (card.lengthS > 0) Row(Modifier.fillMaxWidth().padding(top = unit).rise(reveal, 2)) {
         BasicText(minutesAndSeconds(at), style = type.small)
         Spacer(Modifier.weight(1f))
         BasicText(minutesAndSeconds(card.lengthS), style = type.small)
@@ -219,15 +219,15 @@ private fun PlaybackBody(card: PlaybackCard, nowMs: Long, type: Type, unit: Dp, 
         Modifier.fillMaxWidth().padding(top = unit * 3).rise(reveal, 3),
         horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(unit * 14).pressable(stringResource(R.string.music_previous)) { onAction(CardAction.Previous) }, contentAlignment = Alignment.Center) {
+        if (card.controls.previous) Box(Modifier.size(unit * 14).pressable(stringResource(R.string.music_previous)) { onAction(CardAction.Previous) }, contentAlignment = Alignment.Center) {
             Transport(Transport.Previous, unit * 6, Light)
         }
-        Box(
+        if (card.controls.toggle) Box(
             Modifier.size(unit * 14).background(Play, CircleShape)
                 .pressable(stringResource(if (card.playing) R.string.music_pause else R.string.music_play)) { onAction(CardAction.PlayPause) },
             contentAlignment = Alignment.Center,
         ) { Transport(if (card.playing) Transport.Pause else Transport.Play, unit * 5, Color.Black) }
-        Box(Modifier.size(unit * 14).pressable(stringResource(R.string.music_next)) { onAction(CardAction.Next) }, contentAlignment = Alignment.Center) {
+        if (card.controls.next) Box(Modifier.size(unit * 14).pressable(stringResource(R.string.music_next)) { onAction(CardAction.Next) }, contentAlignment = Alignment.Center) {
             Transport(Transport.Next, unit * 6, Light)
         }
     }

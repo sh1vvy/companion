@@ -5,7 +5,6 @@ import android.app.AlarmManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.media.AudioManager
 import android.provider.AlarmClock
 import android.provider.CalendarContract.Instances
 import kotlinx.coroutines.*
@@ -49,7 +48,6 @@ data class CardData(
     val events: List<AgendaItem>?,
     val weather: Weather?,
     val nextAlarm: ZonedDateTime?,
-    val musicActive: Boolean,
     val reminders: List<Reminder>,
     val pushed: Card? = null,
 )
@@ -125,12 +123,11 @@ fun Context.cardData(city: City): Flow<CardData> {
         val alarm = getSystemService(AlarmManager::class.java)?.nextAlarmClock
         CardData(now.toLocalDate(), agenda(now), null,
             alarm?.let { Instant.ofEpochMilli(it.triggerTime).atZone(now.zone) },
-            false, todayReminders(store.all.keys, now))
+            todayReminders(store.all.keys, now))
     }
-    val audio = ticks(5_000).map { getSystemService(AudioManager::class.java)?.isMusicActive == true }
     // The cache keeps a good forecast for 15 minutes but retries a failed one after a minute.
     val forecast = ticks(60_000).map { weather(city) }.onStart { emit(null) }
-    return combine(local, audio, forecast, Cards.pushed) { data, active, current, push ->
-        data.copy(musicActive = active, weather = current, pushed = push?.card)
+    return combine(local, forecast, Cards.pushed) { data, current, push ->
+        data.copy(weather = current, pushed = push?.card)
     }.distinctUntilChanged().flowOn(Dispatchers.IO)
 }

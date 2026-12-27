@@ -25,7 +25,7 @@ class FeedTest {
     private class Phone(vararg items: Reminder) {
         val store = items.toMutableSet()
         fun data(day: LocalDate, weather: Weather? = null, events: List<AgendaItem>? = null) =
-            CardData(day, events, weather, null, false, store.sortedBy { it.due })
+            CardData(day, events, weather, null, store.sortedBy { it.due })
     }
 
     private fun feed(phone: Phone) =

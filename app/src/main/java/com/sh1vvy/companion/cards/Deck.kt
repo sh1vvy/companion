@@ -86,7 +86,7 @@ class DeckState internal constructor(private val scope: CoroutineScope) {
         places = deck
         val id = showing ?: return
         val now = deck.firstOrNull { it.id == id }
-        if (now == null) close() else last = now
+        if (now == null) show(null) else last = now
     }
 
     internal fun dragged(dx: Float, dy: Float) {

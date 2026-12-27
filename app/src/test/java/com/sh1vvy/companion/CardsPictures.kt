@@ -28,6 +28,7 @@ import com.sh1vvy.companion.cards.WeatherCard
 import com.sh1vvy.companion.face.FacePose
 import com.sh1vvy.companion.face.poseAt
 import com.sh1vvy.companion.face.talking
+import com.sh1vvy.companion.standby.CallStrip
 import com.sh1vvy.companion.standby.StandbyLayout
 import com.sh1vvy.companion.standby.lightAngleAt
 import org.junit.Rule
@@ -90,6 +91,7 @@ class CardsPictures {
 
     private fun talking(name: String, card: Card) = paparazzi.snapshot(name) {
         StandbyLayout(
+            call = if (card is PlaybackCard) CallStrip("1:25") {} else null,
             time = "9:10", line = "Speaking", keepLine = true, faceLabel = "", lightAngle = lightAngleAt(morning.toLocalTime()),
             pose = { FacePose().talking(0.4, 0f, 0f, 1f, 0.6f) },
             drift = { Offset(1f, 1f) }, ink = { 0.6f }, lineInk = { 0.85f },
@@ -99,6 +101,7 @@ class CardsPictures {
         )
     }
 
+    @Test fun talkingPlayback() = talking("talkingPlayback", song)
     @Test fun talkingWeather() = talking("talkingWeather", weather)
     @Test fun talkingMessage() {
         paparazzi.unsafeUpdateConfig(docked)

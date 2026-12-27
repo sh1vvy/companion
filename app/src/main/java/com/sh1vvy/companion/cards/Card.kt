@@ -58,18 +58,22 @@ data class PlaybackCard(
     val title: String,
     val artist: String,
     val lengthS: Int,
-    /** Where playback was at [sinceMs], wall clock. */
+    /** Where playback was at [sinceMs], elapsed realtime for local sessions, wall clock for Muse. */
     val positionS: Int,
     val sinceMs: Long,
     val playing: Boolean,
     val service: String = "TIDAL",
+    val controls: Controls = Controls(true, true, true, true),
+    val speed: Float = 1f,
+    // Keep two players with identical metadata distinct without holding a session token in the UI.
+    val sessionGeneration: Long = 0,
 ) : Card {
     override val kind get() = CardKind.Playback
 
     /** Where it is now, counting on from the last report while it plays. */
     fun positionAt(nowMs: Long): Int =
-        if (!playing) positionS.coerceIn(0, lengthS)
-        else (positionS + ((nowMs - sinceMs).coerceAtLeast(0) / 1000).toInt()).coerceIn(0, lengthS)
+        (positionS + if (playing) (nowMs - sinceMs).coerceAtLeast(0) * speed.toDouble() / 1000 else 0.0)
+            .toInt().coerceIn(0, lengthS)
 }
 
 data class ReminderCard(
@@ -115,6 +119,7 @@ data class CardPrefs(
     /** How Muse calling is announced, besides the screen. */
     val ringAlert: RingAlert = RingAlert.Sound,
     val weatherCity: City = City.Contai,
+    val liveMusic: Boolean = false,
 ) {
     companion object {
         val RecedeChoices = listOf(10, 30, 60)
