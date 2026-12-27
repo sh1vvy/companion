@@ -104,7 +104,7 @@ fun CardView(
             val glyph = if (card is Brief) {
                 if (card.evening) Glyph.Moon else Glyph.Sun
             } else card.kind.glyph
-            GlyphIcon(glyph, unit * 6, Gold)
+            if (card is WeatherCard) WeatherLocation(unit * 6) else GlyphIcon(glyph, unit * 6, Gold)
             Spacer(Modifier.width(unit * 2))
             BasicText(
                 when (card) {
@@ -138,7 +138,7 @@ fun CardView(
                 }
             }
             is Push -> GenericBody(card, type, unit, reveal)
-            is WeatherCard -> WeatherBody(card, h24, type, unit, reveal)
+            is WeatherCard -> WeatherBody(card, now.toLocalDate(), h24, type, unit, reveal)
             is TodayCard -> TodayBody(card, h24, type, unit, reveal)
             is AlarmCard -> AlarmBody(card, now, h24, type, unit, reveal, onAction)
             is PlaybackCard -> PlaybackBody(card, nowMs, type, unit, reveal, onAction)
@@ -181,60 +181,6 @@ private fun GenericBody(card: Push, type: Type, unit: Dp, reveal: () -> Float) {
                 .padding(start = unit * 3.8f),
         ) {
             BasicText(card.text, style = style, maxLines = 7, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
-@Composable
-private fun WeatherBody(card: WeatherCard, h24: Boolean, type: Type, unit: Dp, reveal: () -> Float) {
-    val density = LocalDensity.current
-    val degreeStyle = remember(unit, density) {
-        with(density) { type.huge.copy(fontSize = (unit * 15f).toSp(), lineHeight = (unit * 16.5f).toSp()) }
-    }
-    Column(
-        Modifier.fillMaxWidth().padding(top = unit * 2.5f).rise(reveal, 1)
-            .retroCardFrame(unit, RetroMotif.Plain)
-            .padding(horizontal = unit * 5f, vertical = unit * 4.2f),
-    ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            BasicText("${card.nowC}°", style = degreeStyle, maxLines = 1)
-            Spacer(Modifier.width(unit * 2.5f))
-            Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                BasicText(
-                    card.summary,
-                    style = type.body.copy(textAlign = TextAlign.End),
-                    maxLines = 2, overflow = TextOverflow.Ellipsis,
-                )
-                val range = listOfNotNull(
-                    card.highC?.let { stringResource(R.string.weather_high, it) },
-                    card.lowC?.let { stringResource(R.string.weather_low, it) },
-                ).joinToString("  ")
-                if (range.isNotEmpty()) {
-                    BasicText(
-                        range,
-                        Modifier.padding(top = unit * 0.6f),
-                        style = type.small.copy(fontFeatureSettings = "tnum", textAlign = TextAlign.End),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
-        SunOverHills(Modifier.padding(top = unit * 1f, bottom = unit * 1.4f).rise(reveal, 2))
-        if (card.hours.isNotEmpty()) {
-            RetroDivider(Modifier.padding(bottom = unit * 2.4f).rise(reveal, 3), dashed = false)
-            Row(Modifier.fillMaxWidth().rise(reveal, 3), horizontalArrangement = Arrangement.SpaceBetween) {
-                card.hours.take(5).forEach { hour ->
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        BasicText(
-                            spokenTime(hour.at, h24, tight = true),
-                            style = type.small.copy(fontFeatureSettings = "tnum"),
-                            maxLines = 1,
-                        )
-                        Spacer(Modifier.height(unit * 1.1f))
-                        BasicText("${hour.c}°", style = type.body.copy(fontFeatureSettings = "tnum"), maxLines = 1)
-                    }
-                }
-            }
         }
     }
 }
