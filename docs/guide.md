@@ -19,7 +19,8 @@ Room brightness follows the light sensor
 by default. You can also wake the face briefly with a nearby hand or by moving the phone. Both options
 start off and need the corresponding sensor. Readings stay on the phone and are never saved or logged.
 A light or proximity reading outside the sensor's own range is ignored. A sensor wake leaves the two-tap night gesture intact. The daytime clock shifts a few extra pixels
-each minute. The face, clock, line, cards, call row, Hey Muse switch and what's being said dim briefly every
+each minute. Sideways, the whole home also grows and shrinks a little about its middle over an hour and a half, day and night, so
+the thick strokes of the digits never rest in one place. The face, clock, line, cards, call row, Hey Muse switch and what's being said dim briefly every
 five quiet minutes and further after half an hour. These three burn-in options are on by default and can be
 switched off in Customize. Customize also chooses a 24-hour clock (follows the phone by default) and whether the next alarm shows (on).
 With large text, choices of three or more stack one per line and bedtimes show two per row, so no label is cut off,

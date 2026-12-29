@@ -67,7 +67,7 @@ import kotlin.math.roundToInt
  * card it becomes what the card is about.
  */
 @Composable
-internal fun WideStandby(scene: Scene, drift: () -> Offset, w: Dp, h: Dp) = with(scene) {
+internal fun WideStandby(scene: Scene, drift: () -> Offset, zoom: () -> Float, w: Dp, h: Dp) = with(scene) {
     val s = h / 432.dp
     val carded by remember(cards) { derivedStateOf { compact() > 0.02f } }
     // In a call a card keeps above the call's row and the voice.
@@ -83,11 +83,15 @@ internal fun WideStandby(scene: Scene, drift: () -> Offset, w: Dp, h: Dp) = with
     val r by glide(spotNow.radius(w / h) * share)
     // It grows a little while it thinks or answers, but only where there's room for that.
     val room by glide(if (talking && !carded) 1f else 0f)
+    // Only the big clock needs it. In a call its digits are gone, and what's said is placed by where things are laid out.
+    val atHome by glide(if (talking) 0f else 1f)
     val drifting = Modifier.fillMaxSize().graphicsLayer {
         val at = drift()
         val card = compact()
         translationX = at.x * DRIFT_X.toPx() + (cards?.nudge?.invoke() ?: 0f) * (1f - card)
         translationY = at.y * DRIFT_Y_WIDE.toPx() * lerp(1f, CARD_DRIFT, card.coerceIn(0f, 1f))
+        scaleX = lerp(1f, zoom(), atHome * (1f - card.coerceIn(0f, 1f)))
+        scaleY = scaleX
     }
     Box(drifting) {
         val resting = { (1f - compact() * 2f).coerceIn(0f, 1f) }
@@ -210,13 +214,13 @@ private fun HomeTime(time: String, digits: HomeDigits, w: Dp, h: Dp, digitOffset
 private fun BottomRow(scene: Scene, w: Dp, modifier: Modifier, shown: () -> Float) = with(scene) {
     val caption = { textInk() * shown() }
     val quiet = { clockInk() * shown() }
-    Row(modifier.padding(horizontal = MARGIN).padding(bottom = 30.dp).fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+    Row(modifier.padding(horizontal = MARGIN).padding(bottom = 26.dp).fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
         val sky = home?.weather ?: weather
         // With nothing next, the weather or the switch takes the other end, so the line stays balanced.
         val rightSide = alarm != null || home?.line != null
         val switch = @Composable {
             // At night no brighter than the labels beside it.
-            if (wakeWord != null) WakeSwitch(wakeWord, room, onWakeWord, { quiet() * lerp(1f, .76f, pose().sleep.coerceIn(0f, 1f)) }, w * .24f)
+            if (wakeWord != null) WakeSwitch(wakeWord, room, onWakeWord, { quiet() * lerp(1f, .76f, pose().sleep.coerceIn(0f, 1f)) }, w * .24f, SWITCH)
         }
         Row(Modifier.weight(1f).padding(bottom = LABEL_DROP), verticalAlignment = Alignment.Bottom) {
             BasicText(
@@ -266,7 +270,9 @@ internal fun HomeWords(line: HomeLine, ink: () -> Float, align: TextAlign, most:
 /** From the screen's edge to the type. Wider than the drift, so nothing ever touches the glass. */
 internal val MARGIN = 52.dp
 /** The labels' last line sits this far above the bottom of their row, level with the switch between them. */
-private val LABEL_DROP = 12.dp
+private val LABEL_DROP = 16.dp
+/** Still 48 dp to a finger when the home is at its smallest. */
+private val SWITCH = 56.dp
 private const val TRAVEL_MS = 700
 /** Digits are looked at this coarsely, in px, to find their edges. */
 private const val INK_STEP = 3f

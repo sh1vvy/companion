@@ -6,7 +6,9 @@ import com.sh1vvy.companion.face.poseAt
 import com.sh1vvy.companion.standby.Glance
 import com.sh1vvy.companion.standby.Moment
 import com.sh1vvy.companion.standby.brightnessFor
+import com.sh1vvy.companion.standby.SMALLEST
 import com.sh1vvy.companion.standby.driftAt
+import com.sh1vvy.companion.standby.zoomAt
 import com.sh1vvy.companion.standby.glanceFor
 import com.sh1vvy.companion.standby.isNight
 import com.sh1vvy.companion.standby.lightAngleAt
@@ -48,6 +50,11 @@ class StandbyTest {
     }
 
     @Test fun `drift stays in bounds, moves gently and never settles`() {
+        val sizes = (0L until 97).map(::zoomAt)
+        assertEquals(1f, sizes.max(), .001f)
+        assertEquals(SMALLEST, sizes.min(), .001f)
+        // A few pixels a minute at the screen's edge, glided over seconds.
+        assertTrue(sizes.zipWithNext().all { (a, b) -> kotlin.math.abs(a - b) < .005f })
         val path = (0L until 47 * 71).map(::driftAt)
         assertTrue(path.all { (x, y) -> abs(x) <= 1f && abs(y) <= 1f })
         path.zipWithNext { a, b ->

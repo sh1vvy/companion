@@ -34,6 +34,7 @@ import com.sh1vvy.companion.standby.Listening
 import com.sh1vvy.companion.standby.Pace
 import com.sh1vvy.companion.standby.StandbyLayout
 import com.sh1vvy.companion.standby.digitShift
+import com.sh1vvy.companion.standby.SMALLEST
 import com.sh1vvy.companion.standby.displayInk
 import com.sh1vvy.companion.standby.lightAngleAt
 import com.sh1vvy.companion.standby.rememberFaceClock
@@ -256,6 +257,37 @@ class BurnInAuditTest {
         assertDrifts("clock", cornerA.nodes.boundsOfText("16:40"), cornerB.nodes.boundsOfText("16:40"))
         assertDrifts("wakeSwitch", cornerA.nodes.boundsOfSwitch(), cornerB.nodes.boundsOfSwitch())
         assertDrifts("homeLine", cornerA.nodes.boundsOfText("17:30   Walk by the sea"), cornerB.nodes.boundsOfText("17:30   Walk by the sea"))
+    }
+
+    /** The digits' strokes are wider than the drift, so sideways everything at home also breathes in size, and stays centred. */
+    @Test
+    fun sidewaysHomeBreathesAboutTheMiddle() {
+        paparazzi.unsafeUpdateConfig(docked)
+        fun draw(zoom: Float, talking: Boolean = false) = render {
+            StandbyLayout(
+                time = "16:40", line = "Sunday, 27 December", faceLabel = "Face", lightAngle = 0f,
+                pose = { FacePose() }, drift = { Offset.Zero }, ink = { 0.82f }, wakeWord = if (talking) null else Wake.Listening,
+                listening = if (talking) Listening() else null, alarm = if (talking) null else "05:00", zoom = { zoom },
+            )
+        }
+        fun ends(img: CapturedImage): Pair<Int, Int> {
+            val rows = img.height * 3 / 10..img.height * 6 / 10
+            val lit = (0 until img.width).filter { x -> rows.any { y -> img.pixel(x, y) and 0xff > 60 } }
+            return lit.first() to img.width - 1 - lit.last()
+        }
+        val large = draw(1f)
+        val small = draw(SMALLEST)
+        val (left, right) = ends(large.image)
+        val (smallLeft, smallRight) = ends(small.image)
+        assertEquals("equal ends at full size", left.toDouble(), right.toDouble(), 6.0)
+        assertEquals("equal ends at its smallest", smallLeft.toDouble(), smallRight.toDouble(), 6.0)
+        // A stroke is about 85 px wide: with the 42 px drift, its edge now travels further than that.
+        assertTrue("moved only ${smallLeft - left} px", smallLeft - left > 85)
+        assertTrueBlackCorners(small.image)
+        // Even at its smallest, the switch is a full touch target.
+        assertTrue(small.nodes.boundsOfSwitch().height >= 48 * 420 / 160f - 1)
+        // In a call the big digits are gone, and it stays put.
+        assertImagesIdentical(draw(1f, talking = true).image, draw(SMALLEST, talking = true).image)
     }
 
     @Test

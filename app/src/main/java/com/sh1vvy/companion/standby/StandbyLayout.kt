@@ -106,6 +106,7 @@ fun StandbyLayout(
     digitOffset: Offset = Offset.Zero,
     displayInk: () -> Float = { 1f },
     faceActions: Modifier = Modifier,
+    zoom: () -> Float = { 1f },
 ) {
     val spot = remember { Spot() }
     BoxWithConstraints(modifier.fillMaxSize().background(Color.Black), Alignment.Center) {
@@ -114,7 +115,7 @@ fun StandbyLayout(
             time, line, faceLabel, lightAngle, pose, ink, lineInk, onFace, listening, wakeWord, room, onWakeWord, cards,
             keepLine, weather, alarm, call, home, digitOffset, displayInk, faceActions, spot,
         )
-        if (wide) WideStandby(scene, drift, maxWidth, maxHeight) else TallStandby(scene, drift, maxWidth, maxHeight)
+        if (wide) WideStandby(scene, drift, zoom, maxWidth, maxHeight) else TallStandby(scene, drift, maxWidth, maxHeight)
         // Over everything, in both orientations: the mound sits on the bottom edge and only slides sideways.
         if (listening != null) {
             val kit = rememberVoiceKit()
@@ -340,7 +341,7 @@ private fun Words(
  * name stir with the sound in the room and lie flat when it's quiet.
  */
 @Composable
-internal fun WakeSwitch(wakeWord: Wake, room: () -> Int, onWakeWord: (Boolean) -> Unit, ink: () -> Float, width: Dp) {
+internal fun WakeSwitch(wakeWord: Wake, room: () -> Int, onWakeWord: (Boolean) -> Unit, ink: () -> Float, width: Dp, height: Dp = 48.dp) {
     val label = stringResource(when (wakeWord) {
         Wake.Unavailable -> R.string.wake_unavailable
         Wake.Starting -> R.string.wake_starting
@@ -351,7 +352,7 @@ internal fun WakeSwitch(wakeWord: Wake, room: () -> Int, onWakeWord: (Boolean) -
     Box(
         Modifier.graphicsLayer { alpha = ink() }
             // A full finger's height, though the words are small; no grey flash on the black.
-            .widthIn(min = 64.dp, max = width).heightIn(min = 48.dp)
+            .widthIn(min = 64.dp, max = width).heightIn(min = height)
             .semantics { contentDescription = label }
             .toggleable(on, remember { MutableInteractionSource() }, null, role = Role.Switch, onValueChange = onWakeWord)
             .padding(horizontal = 12.dp),

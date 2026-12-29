@@ -288,6 +288,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
         },
     )
     val drift = rememberDrift(moment.now, seconds, moving)
+    val zoom = rememberZoom(moment.now, seconds, moving)
 
     val ringing = moodAsState(ring != null)
     val talk = animateFloatAsState(if (engaged) 1f else 0f, tween(900), label = "talk")
@@ -536,6 +537,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
         lightAngle = lightAngleAt(moment.now.toLocalTime()),
         pose = standbyPose,
         drift = drift,
+        zoom = zoom,
         digitOffset = if (prefs.shiftClock && !night) digitShift(moment.now.toEpochSecond() / 60) else Offset.Zero,
         displayInk = { lerp(care.value, 1f, sleep.value) },
         // A call can last hours, and is about the face: the clock steps back, but the line stays readable.
@@ -635,6 +637,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
                     ?.let { spokenTime(it.withZoneSameInstant(moment.now.zone).toLocalTime(), h24) },
             ),
             drift = drift,
+            zoom = zoom,
             ink = { still() * clockShown.value * (1f - ringShown.value) * lerp(care.value, 1f, sleep.value) },
             words = homeLineNow?.let { line ->
                 RotationWords(
@@ -914,7 +917,19 @@ internal fun rememberMoment(context: Context = LocalContext.current): State<Mome
 @Composable
 internal fun rememberDrift(now: ZonedDateTime, seconds: DoubleState, moving: Boolean): () -> Offset {
     val minute = now.toEpochSecond() / 60
-    val target = remember(minute) { driftAt(minute).let { (x, y) -> Offset(x, y) } }
+    return rememberGlide(minute, remember(minute) { driftAt(minute).let { (x, y) -> Offset(x, y) } }, seconds, moving)
+}
+
+/** [zoomAt], at the same unnoticeable pace as the drift. */
+@Composable
+internal fun rememberZoom(now: ZonedDateTime, seconds: DoubleState, moving: Boolean): () -> Float {
+    val minute = now.toEpochSecond() / 60
+    val at = rememberGlide(minute, remember(minute) { Offset(zoomAt(minute), 0f) }, seconds, moving)
+    return { at().x }
+}
+
+@Composable
+private fun rememberGlide(minute: Long, target: Offset, seconds: DoubleState, moving: Boolean): () -> Offset {
     var glide by remember { mutableStateOf(Glide(target, target, 0.0)) }
     LaunchedEffect(minute, moving) {
         val here = if (moving) glide.at(seconds.doubleValue) else target

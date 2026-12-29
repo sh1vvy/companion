@@ -23,6 +23,8 @@ import kotlinx.coroutines.delay
  * picture travels with [drift] (-1 to 1 on each axis, ±8 dp across and ±20 dp up and down, standby's sideways
  * drift) and is lit at [ink], 0 to 1, read while drawing.
  *
+ * [zoom] is its size this minute, breathing about the middle as the Hearth clock does.
+ *
  * Motion is only the 1.2 s flow between the two; at rest nothing animates.
  */
 @Composable
@@ -35,6 +37,7 @@ fun ClockStandby(
     words: RotationWords? = null,
     mood: CloudMood? = null,
     shift: Offset = Offset.Zero,
+    zoom: () -> Float = { 1f },
     onAvatar: (LayoutCoordinates) -> Unit = {},
 ) {
     val rotation = rememberRotation(words != null)
@@ -45,6 +48,8 @@ fun ClockStandby(
                 val at = drift()
                 translationX = at.x * CLOCK_DRIFT_X.toPx()
                 translationY = at.y * CLOCK_DRIFT_Y.toPx()
+                scaleX = zoom()
+                scaleY = scaleX
                 alpha = ink().coerceIn(0f, 1f)
             },
             mood = mood, words = words, rotation = { rotation.value }, shift = shift, onAvatar = onAvatar,

@@ -110,6 +110,16 @@ fun driftAt(epochMinute: Long): Pair<Float, Float> = Pair(
     sin(2 * PI * (epochMinute % 71) / 71).toFloat(),
 )
 
+/**
+ * How big the sideways home is this minute, 1 down to [SMALLEST]. The digits' strokes are wider than the drift, and
+ * drifting further would push the clock off centre, so it breathes in and out about its middle instead. A third
+ * period, prime like the other two.
+ */
+fun zoomAt(epochMinute: Long): Float =
+    1f - (1f - SMALLEST) * (.5f + .5f * sin(2 * PI * (epochMinute % 97) / 97).toFloat())
+
+internal const val SMALLEST = .88f
+
 /** The light comes from the left at 6am, above at noon and the right at 6pm, then swings back overnight. */
 fun lightAngleAt(time: LocalTime): Float {
     val day = time.toSecondOfDay() / 86_400.0
