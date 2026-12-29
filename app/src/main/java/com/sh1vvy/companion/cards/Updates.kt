@@ -17,7 +17,7 @@ import java.security.MessageDigest
 import javax.net.ssl.HttpsURLConnection
 import kotlin.coroutines.coroutineContext
 
-private const val REPO = "sh1vvy/companion"
+private const val REPO = "sh1vvy/dormouse"
 private const val MAX_BYTES = 256L * 1024 * 1024
 
 internal data class Update(val tag: String, val code: Int, val url: String, val digest: String, val bytes: Long)

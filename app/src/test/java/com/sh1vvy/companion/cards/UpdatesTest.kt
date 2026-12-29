@@ -7,7 +7,7 @@ class UpdatesTest {
     private val digest = "ab".repeat(32)
     private val asset = """{"name":"companion-12.apk","size":123,
         "digest":"sha256:$digest","browser_download_url":
-        "https://github.com/sh1vvy/companion/releases/download/v1.2.0/companion-12.apk"}"""
+        "https://github.com/sh1vvy/dormouse/releases/download/v1.2.0/companion-12.apk"}"""
     private val release = """{"draft":false,"prerelease":false,"tag_name":"v1.2.0","assets":[$asset]}"""
 
     @Test fun comparesNumericBuilds() {
