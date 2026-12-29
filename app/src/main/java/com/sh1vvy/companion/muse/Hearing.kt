@@ -12,28 +12,25 @@ import android.os.SystemClock
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
-import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
 import android.util.Log
 import androidx.annotation.RequiresApi
-import java.io.IOException
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.TimeUnit
 
 /**
  * The words shivvy says in a call, for the listening field to draw. Android's on-device recognizer is fed
  * the call's own microphone frames through a pipe, so it never opens the microphone itself and can't take
- * it from the call. Nothing leaves the phone, and nothing is kept: each new word goes to [onWord] once
- * and is forgotten here. Never log what it hears.
+ * it from the call. Nothing leaves the phone, and nothing is kept: all it makes of what's being said goes to
+ * [onWords] each time it thinks better of it, with whether that's final, and is forgotten here. Never log what it hears.
  *
  * Main thread only, except [feed], which any thread may call and which never blocks or throws. Without an
  * on-device recognizer (before Android 13, or none installed) it does nothing, and the field shows sparks.
  */
-class Hearing(private val context: Context, private val onWord: (String, Boolean) -> Unit) {
+class Hearing(private val context: Context, private val onWords: (List<String>, Boolean) -> Unit) {
     private val main = Handler(Looper.getMainLooper())
     private val frames = ArrayBlockingQueue<ByteArray>(QUEUE_FRAMES)
-    private val feed = WordFeed { onWord(it, true) }
     private var segmented = true
     private val sinkGuard = Any()
     private var sink: ParcelFileDescriptor? = null   // guarded by sinkGuard
@@ -45,7 +42,10 @@ class Hearing(private val context: Context, private val onWord: (String, Boolean
     private var sessionAt = 0L
     private var misses = 0
 
-    /** A 24 kHz call frame. Dropped if the recognizer is behind: the call matters, the words don't. */
+    /**
+     * A 24 kHz call frame. It waits while the recognizer starts or catches up, because losing any of it costs words.
+     * Only a recognizer that's seconds behind loses the oldest: the call never waits for the words.
+     */
     fun feed(pcm: ByteArray) {
         if (stopped) return
         if (!frames.offer(pcm)) {
@@ -81,7 +81,6 @@ class Hearing(private val context: Context, private val onWord: (String, Boolean
         feeder?.interrupt()
         feeder = null
         frames.clear()
-        feed.reset()
     }
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
@@ -90,7 +89,7 @@ class Hearing(private val context: Context, private val onWord: (String, Boolean
         val r = recognizer ?: return
         try {
             val (read, write) = ParcelFileDescriptor.createPipe()
-            // Full means the recognizer isn't reading: drop the frame rather than wait.
+            // Never blocks, so [stop] never waits for a recognizer that isn't reading.
             Os.fcntlInt(write.fileDescriptor, OsConstants.F_SETFL, OsConstants.O_NONBLOCK)
             source = read
             synchronized(sinkGuard) { sink = write }
@@ -133,27 +132,27 @@ class Hearing(private val context: Context, private val onWord: (String, Boolean
         main.postAtTime({ if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) begin() }, this, SystemClock.uptimeMillis() + wait)
     }
 
-    private fun give(words: List<String>) {
-        if (!stopped) for (w in words) onWord(w, false)
+    private fun give(heard: Bundle?, done: Boolean) {
+        if (!stopped) onWords(wordsOf(heard?.best().orEmpty()), done)
     }
 
     private fun Bundle.best(): String? = getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
 
     private val listener = object : RecognitionListener {
         override fun onSegmentResults(segmentResults: Bundle) {
-            give(feed.final(segmentResults.best().orEmpty()))
+            give(segmentResults, done = true)
         }
         override fun onEndOfSegmentedSession() {
-            feed.reset()
+            give(null, done = true)
             again(heardSomething = true)
         }
-        override fun onPartialResults(partialResults: Bundle) { partialResults.best()?.let { give(feed.partial(it)) } }
+        override fun onPartialResults(partialResults: Bundle) = give(partialResults, done = false)
         override fun onResults(results: Bundle) {
-            give(feed.final(results.best().orEmpty()))
+            give(results, done = true)
             again(heardSomething = true)
         }
         override fun onError(error: Int) {
-            feed.reset()
+            give(null, done = true)   // what it had made out so far stays
             // Some services reject segmented input. Retry with the ordinary partial/final contract.
             if (segmented && error == SpeechRecognizer.ERROR_CLIENT) {
                 segmented = false
@@ -179,23 +178,18 @@ class Hearing(private val context: Context, private val onWord: (String, Boolean
         override fun onEvent(eventType: Int, params: Bundle?) {}
     }
 
-    /** Off the microphone's thread: resample and write, dropping whatever the pipe has no room for. */
+    /** Off the microphone's thread: resample and write, waiting for room and across sessions. */
     private fun pump() {
         try {
             while (!stopped) {
-                if (synchronized(sinkGuard) { sink == null }) {
-                    Thread.sleep(10)
-                    continue
-                }
-                val frame = frames.poll(200, TimeUnit.MILLISECONDS) ?: continue
-                val pcm = to16k(frame)
-                synchronized(sinkGuard) {
-                    val out = sink ?: return@synchronized
-                    try {
-                        Os.write(out.fileDescriptor, pcm, 0, pcm.size)
-                    } catch (_: ErrnoException) {   // EAGAIN: full; EPIPE: the recognizer let go
-                    } catch (_: IOException) {
+                val pcm = to16k(frames.poll(200, TimeUnit.MILLISECONDS) ?: continue)
+                var at = 0
+                while (at < pcm.size && !stopped) {
+                    val n = synchronized(sinkGuard) {
+                        // Null between sessions. EAGAIN: full; EPIPE: the recognizer let go, and another session follows.
+                        sink?.let { runCatching { Os.write(it.fileDescriptor, pcm, at, pcm.size - at) }.getOrDefault(0) } ?: 0
                     }
+                    if (n == 0) Thread.sleep(10) else at += n
                 }
             }
         } catch (_: InterruptedException) {
@@ -205,8 +199,8 @@ class Hearing(private val context: Context, private val onWord: (String, Boolean
     private companion object {
         const val TAG = "Hearing"
         const val HEARD_RATE = 16_000
-        /** At most 400 ms across startup and session changes. */
-        const val QUEUE_FRAMES = 10
+        /** 8 seconds: a recognizer can take a few to start, and reads faster than anyone talks. */
+        const val QUEUE_FRAMES = 200
         const val GIVE_UP = 4
     }
 }

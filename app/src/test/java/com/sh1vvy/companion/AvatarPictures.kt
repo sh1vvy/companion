@@ -13,6 +13,12 @@ import app.cash.paparazzi.Paparazzi
 import com.android.resources.Density
 import com.android.resources.ScreenOrientation
 import com.sh1vvy.companion.face.Avatar
+import com.sh1vvy.companion.face.FacePose
+import com.sh1vvy.companion.face.Form
+import com.sh1vvy.companion.face.Seat
+import com.sh1vvy.companion.face.drawMuse
+import com.sh1vvy.companion.face.rememberCharacters
+import androidx.compose.foundation.Canvas
 import com.sh1vvy.companion.face.Expression
 import com.sh1vvy.companion.face.Presence
 import org.junit.Rule
@@ -38,6 +44,18 @@ class AvatarPictures {
         paparazzi.hearth("waveBack") { AvatarPair(Expression.Celebrating, .67) }
         paparazzi.hearth("asleep") { AvatarPair(Expression.Sleepy, 2.8) }
         paparazzi.hearth("exhale") { AvatarPair(Expression.Idle, 4.5) }
+    }
+
+    @Test fun forms() {
+        for (form in Form.entries) paparazzi.hearth("form$form") {
+            Avatar({ FacePose(seconds = 2.1) }, -2.2f, Modifier.fillMaxSize().background(Color.Black), form = form, seat = { Seat(center, 82f * density) })
+        }
+        for (turned in listOf(.3f, .6f)) paparazzi.hearth("turning$turned") {
+            val chars = rememberCharacters()
+            Canvas(Modifier.fillMaxSize().background(Color.Black)) {
+                drawMuse(chars, FacePose(seconds = 2.1), Seat(center, 82f * density), density, -2.2f, Form.Sun, Form.Cloud, turned)
+            }
+        }
     }
 
     @Composable

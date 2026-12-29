@@ -35,8 +35,8 @@ class CallControlsTest {
     }
 
     @Test fun expressiveButtonAndBadgeRolesMaintainReadableContrast() {
-        assertTrue("Answer primary button contrast", contrast(RingCallColors.OnPrimary, RingCallColors.Primary) >= 7f)
-        assertTrue("Decline error button contrast", contrast(RingCallColors.OnError, RingCallColors.Error) >= 3.8f)
+        assertTrue("Answer on black", contrast(RingCallColors.OnSurface, Color.Black) >= 7f)
+        assertTrue("Decline on black", contrast(RingCallColors.Error, Color.Black) >= 4.5f)
         assertTrue("End tonal button contrast", contrast(RingCallColors.OnErrorContainer, RingCallColors.ErrorContainer) >= 6f)
         assertTrue("Status pill contrast", contrast(RingCallColors.OnSecondaryContainer, RingCallColors.SurfaceContainer) >= 10f)
         assertTrue("Timer chip contrast", contrast(RingCallColors.OnSecondaryContainer, RingCallColors.SurfaceContainerLow) >= 11f)

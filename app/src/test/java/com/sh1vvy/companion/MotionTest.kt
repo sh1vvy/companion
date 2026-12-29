@@ -40,6 +40,10 @@ class MotionTest {
     @Test fun callFeedbackOnlyOnPickupFailureAndEnd() {
         val failed = Call.Failed(Call.Why.Dropped)
         assertNull(callFeedback(Call.None, Call.Starting))
+        // Its name is answered at once, and only once.
+        assertEquals(HapticFeedbackType.Confirm, callFeedback(Call.None, Call.Heard))
+        assertNull(callFeedback(Call.Heard, Call.On.Listening))
+        assertEquals(HapticFeedbackType.GestureEnd, callFeedback(Call.Heard, Call.None))
         for (on in Call.On.entries) {
             assertEquals(HapticFeedbackType.Confirm, callFeedback(Call.Starting, on))
             for (next in Call.On.entries) assertNull(callFeedback(on, next))

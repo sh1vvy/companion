@@ -16,10 +16,8 @@ import com.android.resources.Density
 import com.android.resources.NightMode
 import com.android.resources.ScreenOrientation
 import com.sh1vvy.companion.cards.Card
-import com.sh1vvy.companion.cards.CardDeckView
 import com.sh1vvy.companion.cards.CardKind
 import com.sh1vvy.companion.cards.CardPrefs
-import com.sh1vvy.companion.cards.CardStage
 import com.sh1vvy.companion.cards.Customize
 import com.sh1vvy.companion.cards.JOURNAL_BODY_CHARS
 import com.sh1vvy.companion.cards.JOURNAL_CARD
@@ -86,9 +84,7 @@ class JournalPictures {
                 time = clock(at), line = "Sunday, 27 December", faceLabel = "", lightAngle = lightAngleAt(at.toLocalTime()),
                 pose = { if (night) poseAt(5.2, wake = 1f, sleep = 1f) else FacePose() },
                 drift = { drift }, ink = { if (night) 0.64f else 0.82f },
-                cards = CardStage({ 1f }) { unit ->
-                    CardDeckView(places, card, at, 0L, false, unit, reveal = { 1f }, ink = { if (night) CARD_NIGHT_INK else 0.92f })
-                },
+                cards = cardStage(card, at, ink = if (night) CARD_NIGHT_INK else 0.92f),
             )
         }
 
@@ -145,9 +141,7 @@ class JournalPictures {
             time = "4:40", line = "Speaking", keepLine = true, faceLabel = "", lightAngle = lightAngleAt(afternoon.toLocalTime()),
             pose = { FacePose().talking(0.4, 0f, 0f, 1f, 0.6f) },
             drift = { Offset(1f, 1f) }, ink = { 0.6f }, lineInk = { 0.85f },
-            cards = CardStage({ 1f }) { unit ->
-                CardDeckView(listOf(added), added, afternoon, 0L, false, unit, reveal = { 1f }, ink = { 0.92f })
-            },
+            cards = cardStage(added, afternoon),
         )
     }
 

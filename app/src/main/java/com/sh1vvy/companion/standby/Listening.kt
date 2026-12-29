@@ -1,688 +1,472 @@
 package com.sh1vvy.companion.standby
 
-import android.graphics.Bitmap
-import android.graphics.Paint
-import android.graphics.RadialGradient
-import android.graphics.RectF
-import android.graphics.Shader
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.core.graphics.createBitmap
-import androidx.core.graphics.withTranslation
-import com.sh1vvy.companion.Palette
-import kotlin.math.abs
-import kotlin.math.ceil
-import kotlin.math.cos
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.util.lerp
+import com.sh1vvy.companion.Scheme
+import com.sh1vvy.companion.clocks.INTER_CAP
+import com.sh1vvy.companion.clocks.InterTight
+import com.sh1vvy.companion.face.CELL_BASE
+import com.sh1vvy.companion.face.CELL_H
+import com.sh1vvy.companion.face.CELL_W
+import com.sh1vvy.companion.face.Characters
+import com.sh1vvy.companion.face.DEALS
+import com.sh1vvy.companion.face.INK_RGB
+import com.sh1vvy.companion.face.chance
+import com.sh1vvy.companion.face.noiseGlyph
+import com.sh1vvy.companion.face.rememberCharacters
 import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
-import kotlin.math.roundToInt
 import kotlin.math.sin
-import kotlin.random.Random
+
+/** What the conversation is drawn with. */
+internal class VoiceKit(val chars: Characters, val measurer: TextMeasurer, val density: Density)
+
+@Composable
+internal fun rememberVoiceKit(): VoiceKit {
+    val chars = rememberCharacters()
+    val measurer = rememberTextMeasurer(cacheSize = 0)   // what's said isn't kept in a cache
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    return remember(chars, measurer, density) { VoiceKit(chars, measurer, density) }
+}
 
 /**
- * The voice being heard, as embers on the bottom edge: a hill of lit dots that follows the microphone.
- * Sparks lift off the crest with the voice. The words actually said, given to [hear] by the phone's
- * on-device recognizer, gather out of the crest into little dot-matrix words, which peel away letter by
- * letter and float up into the face's ear. No surface behind it; only lit dots use pixels.
+ * The conversation on screen. A voice is a mound of characters along the bottom edge; each word heard flies up out
+ * of it and settles as big solid type. Muse's own words come out of its body the same way, at the pace it speaks.
  *
- * Nothing is ever made up: with no recognizer there are only sparks. A word is held only while it's in
- * flight, and its slot is wiped as it lands.
+ * Nothing is made up: with no recognizer there's only the mound. Words live here, in memory, until the next turn,
+ * and are never logged, kept or sent.
  *
- * One frame is [advance] then drawing, both from [draw]. The screen's frame loop sets [on], [voice], [dim]
- * and [night] and bumps [clock] so the canvas redraws; nothing recomposes.
+ * Main thread only. Plain fields, read by the draw that [clock] triggers.
  */
-class Listening(seed: Long = 7) {
-    /** The call is in its listening turn. */
+class Listening {
+    /** Listening to shivvy. */
     var on = false
-    /** Already visible letters can finish their flight, but no new words over the reply. */
+        set(value) {
+            if (field && !value) stopped = time
+            if (!field && value) resumed = time
+            field = value
+        }
+    /** Muse is being heard. */
     var replying = false
         set(value) {
+            // Everything that came has been played by the time its voice stops.
+            if (field && !value) { quietAt = time; left = 0f }
+            if (value) early = false
             field = value
-            if (value) forgetTail()
         }
-    /** The microphone's loudness, 0 to 1. */
     var voice = 0f
-    /** Overall brightness, for the clock's dimming and the night. */
     var dim = 1f
-    /** 0 by day, 1 at night: a lower hill, so the bedside isn't lit. */
     var night = 0f
-    /** False with Remove animations on: a still hill at the current level, and no flight. */
+    /** False with Remove animations on: words appear in place and the mound doesn't move. */
     var moving = true
-        set(value) {
-            field = value
-            // Skipped words can still receive corrections after motion resumes.
-            if (!value) forgetTail()
-        }
-
-    private fun forgetTail() {
-        waiting.clear()
-        latest = -1
-    }
-
-    private fun drawableWord(word: String) = word.lowercase().filter { it in GLYPH_CHARS }.take(LETTERS)
-
-    internal val clock = mutableLongStateOf(-1L)
-    private var drawnAt = -1L
-    private val random = Random(seed)
-
-    // Where things are, in pixels.
-    private var width = 0f
-    private var height = 0f
-    private var density = 0f
-    private var pitch = 0f
-    private var cols = 0
-    private var fullRows = 0
-    private var rows = 0
-    private var ox = 0f
-    private var base = 0f
-    private var shift = 0f
-    private var wide = false
-    private var cardShare = 0f
-    private var level = FloatArray(0)
-    private var target = FloatArray(0)
+    val clock = mutableLongStateOf(0L)
 
     internal var time = 0.0
         private set
-    internal var presence = 0f
+    /** 0 with the mound sunk away, 1 with it up. */
+    var presence = 0f
         private set
-    /** Falls once the talking stops, and to nothing in a long silence: the edge mustn't stay lit. */
-    internal var alive = 1f
+    /** 0 with nothing said on screen, 1 with words. */
+    var said = 0f
         private set
-    private var heard = 0f
-    internal var earGlow = 0f
-        private set
-    private var wasOn = false
-    private var openedAt = 0.0
-    private var lastVoiced = Double.NEGATIVE_INFINITY
-    private var spoke = false
-    private var offAt = Double.NEGATIVE_INFINITY
-    /** Words said but not yet drawn, oldest first. */
+    private var level = 0f
+    private var stopped = -LATE_S
+    private var resumed = 0.0
+    private var quiet = 0f
+    /** 1 in conversation. Left alone, the bank dims and then goes dark, so a forgotten call lights nothing. */
+    internal val alive get() = lerp(1f, .35f, ((quiet - 6f) / 6f).coerceIn(0f, 1f)) * (1f - ((quiet - 30f) / 12f).coerceIn(0f, 1f))
+
+    private class Word(var text: String, val mine: Boolean, val born: Double) {
+        var red = false
+        /** Opened its page, so it has a capital. */
+        var first = false
+        /** Its page has turned. */
+        var gone = false
+        var type: TextLayoutResult? = null
+        var at = Offset.Zero
+        /** Where its characters settle, in px from its corner: x, y, x, y… */
+        var dots = FloatArray(0)
+    }
+
+    private val page = ArrayList<Word>()
+    private var leaving: List<Word> = emptyList()
+    private var turned = 0.0
+    private var lastWord = 0.0
+    private var arranged = Rect.Zero
+    /** What shivvy is saying now, still open to correction, wherever its words are. */
+    private val live = ArrayList<Word>()
+
+    // Muse's words arrive ahead of its voice, so they wait here to be spoken, however many there are.
     private val waiting = ArrayDeque<String>()
-    private var sparkDebt = 0f
-    /** Where the next word goes on its line, from the band's left; words are laid out in reading order. */
-    private var cursor = 0f
+    private val tail = StringBuilder()
+    /** All of the reply's words are here. */
+    private var ended = false
+    /** Words of a reply that hasn't been heard yet. */
+    private var early = false
+    private var nextAt = 0.0
+    private var turnPage = false
+    private var quietAt = 0.0
 
-    // Loose sparks, each on its own way to the ear.
-    private val sparkX = FloatArray(SPARKS)
-    private val sparkY = FloatArray(SPARKS)
-    private val sparkBorn = DoubleArray(SPARKS) { Double.NEGATIVE_INFINITY }
-    private val sparkLife = FloatArray(SPARKS)
-    private val sparkAlpha = FloatArray(SPARKS)
-    private val sparkJitter = FloatArray(SPARKS)
+    // Muse's pace. A word takes its length and a breath; [usual] is how long each part of that lasts, learnt as it talks.
+    private var usual = USUAL_S
+    /** Seconds of its voice that have come and not been heard yet. */
+    private var left = 0f
+    private var ahead = 0
+    private var told = 0
+    private var spoken = 0f
 
-    // Words: dots gather out of the crest into letters, hold, then the letters peel off one by one.
-    private val wordX = FloatArray(WORDS)
-    private val wordY = FloatArray(WORDS)
-    private val wordBorn = DoubleArray(WORDS) { Double.NEGATIVE_INFINITY }
-    private val wordLen = IntArray(WORDS)
-    private val wordRow = IntArray(WORDS)
-    private val wordSeed = IntArray(WORDS)
-    private val wordJitter = FloatArray(WORDS * LETTERS)
-    private val wordGlyph = IntArray(WORDS * LETTERS)
+    internal val words: List<String> get() = page.map { it.text }
+    internal val redWords: List<String> get() = page.filter { it.red }.map { it.text }
 
-    /** The letters of word [w], for tests. */
-    internal fun wordText(w: Int): String = String(CharArray(wordLen[w]) { GLYPH_CHARS[wordGlyph[w * LETTERS + it]] })
-    internal val liveWords: List<String> get() = (0 until WORDS).filter { wordLive(it) }.map { wordText(it) }
-    internal var landed = 0
-        private set
+    /** Still something to draw once the turn is over. */
+    val busy get() = replying || presence > 0.01f || page.isNotEmpty() || said > 0.01f
+    /** Nothing is moving but what has settled, so it can be drawn slowly. */
+    val settled get() = !on && !replying && presence <= 0.01f && time - lastWord > SETTLE_S && (said == 0f || said == 1f)
 
-    /** Still something to draw: the hill sinking away, or characters in flight. */
-    val busy: Boolean
-        get() = presence > 0.004f || waiting.isNotEmpty() || (0 until SPARKS).any { sparkLive(it) } || (0 until WORDS).any { wordLive(it) }
-
-    internal val wordsInFlight: Int get() = (0 until WORDS).count { wordLive(it) }
-    /** Every word still held, drawn or waiting, for tests. */
-    internal val held: List<String> get() = (0 until WORDS).filter { wordLen[it] > 0 }.map { wordText(it) } + waiting
+    /** shivvy has begun to say something, so nothing should be standing in front of their words. */
+    var onBegin: () -> Unit = {}
 
     /**
-     * A word shivvy said. Drawn if it's their turn, or only just stopped being (the recognizer settles the last
-     * words a moment after the voice stops); otherwise dropped. Only letters the font has are kept.
+     * Everything the phone's own recognizer makes of what shivvy is saying now. It keeps changing its mind, about
+     * early words too, as it hears more, so all of them are put right where they stand. [done] is its last word on it.
      */
-    fun hear(word: String) {
-        // Only while frames are still coming: a word left waiting with the field stopped would be stale later.
-        if (replying || !moving || !(on || (busy && time - offAt < LATE_S))) return
-        val drawable = drawableWord(word)
-        if (drawable.isEmpty()) return
-        // Far behind, the oldest is the least use: keep up with what's being said now.
-        if (waiting.size >= WAITING) waiting.removeFirst()
-        waiting.addLast(drawable)
+    fun hear(words: List<String>, done: Boolean) {
+        val heard = if (replying || (!on && time - stopped > LATE_S)) emptyList() else words.map { it.trim().take(LONGEST) }.filter { it.isNotEmpty() }
+        // Having heard more it can briefly offer less. Wait for the rest, unless this is all there'll be.
+        if (heard.isNotEmpty() && (done || heard.size >= live.size)) {
+            // shivvy has moved on, so whatever Muse hadn't got to is old.
+            if (on) { forget(); if (live.isEmpty()) onBegin() }
+            heard.forEachIndexed { i, text -> live.getOrNull(i)?.let { put(it, text) } ?: live.add(next(text)) }
+            while (live.size > heard.size) if (page.remove(live.removeAt(live.lastIndex))) arranged = Rect.Zero
+        }
+        if (done) live.clear()
     }
 
-    // A partial may extend its last word. Never restart a flight or replay a landed word.
-    private var latest = -1
-    internal fun revise(word: String) {
-        val text = drawableWord(word)
-        if (text.isEmpty()) return
-        if (waiting.isNotEmpty()) {
-            waiting[waiting.lastIndex] = text
-            return
-        }
-        val w = latest
-        if (w < 0 || time - wordBorn[w] >= HOLD_S || text.length > wordLen[w] &&
-            wordX[w] + text.length * LETTER_DP * density > width - 12 * density) return
-        wordLen[w] = text.length
-        for (i in text.indices) wordGlyph[w * LETTERS + i] = GLYPH_CHARS.indexOf(text[i])
-        cursor = wordX[w] + (text.length + 1) * LETTER_DP * density
+    private fun next(text: String): Word {
+        if (page.lastOrNull()?.mine == false || (page.isNotEmpty() && time - lastWord > PAUSE_S)) clearPage()
+        return add(text, mine = true)
     }
 
-    /** Dots lit above the unlit grid, a stand-in for how much of the edge is burning. */
-    internal fun litDots(): Int {
-        var n = 0
-        for (i in 0 until cols) n += min(rows, ceil(level[i] - 0.05).toInt().coerceAtLeast(0))
-        return if (presence * dim < 0.003f) 0 else n
+    private fun put(word: Word, text: String) {
+        val shown = if (word.first) opening(text) else spelled(text)
+        if (word.gone || word.text == shown) return
+        word.text = shown
+        word.type = null
+        arranged = Rect.Zero
     }
 
-    // ---- simulation ----
-
-    /** One step of [dt] seconds, for a screen [width] by [height] px. [ear] is where characters go. */
-    internal fun advance(dt: Float, width: Float, height: Float, density: Float, driftX: Float = 0f, driftY: Float = 0f) {
-        fit(width, height, density)
-        shift = driftX
-        base = height - pitch * (1f - 0.5f * driftY.coerceIn(-1f, 1f))
-        rows = (fullRows + (min(fullRows, NIGHT_ROWS) - fullRows) * night).roundToInt()
-        if (dt <= 0f) return
-        time += dt
-
-        val v = if (on) voice.coerceIn(0f, 1f) else 0f
-        heard += (v - heard) * (1f - exp(-dt / 0.18f))
-        presence += ((if (on) 1f else 0f) - presence) * (1f - exp(-dt / (if (on) 0.16f else 0.22f)))
-        if (!moving) presence = if (on) 1f else 0f
-        if (on && !wasOn) {
-            openedAt = time
-            spoke = false
-            lastVoiced = Double.NEGATIVE_INFINITY
-            alive = 1f
-        }
-        if (!on && wasOn) offAt = time
-        wasOn = on
-
-        val voiced = v > VOICED
-        if (voiced) { lastVoiced = time; spoke = true }
-        val quiet = time - if (spoke) lastVoiced else openedAt
-        val aliveTo = when {
-            spoke && quiet < FINISHED_S -> 1f
-            !spoke && quiet < INVITE_S -> 1f
-            quiet < EMBERS_S -> EMBER
-            else -> 0f
-        }
-        alive += (aliveTo - alive) * (1f - exp(-dt / (if (aliveTo > alive) 0.08f else 1.2f)))
-
-        stepHill(dt, v)
-        earGlow *= exp(-dt / 0.33f)
-
-        if (!moving || rows == 0 || (!on && time - offAt >= LATE_S)) waiting.clear()
-        // Give a burst a tighter rhythm, preserving reading order.
-        val gap = if (waiting.size > 1 || !on) 0.065 else 0.14
-        if (waiting.isNotEmpty() && time - lastSpawn >= gap && spawnWord(waiting.first())) {
-            waiting.removeFirst()
-            lastSpawn = time
-        }
-        if (on && moving && rows > 0) {
-            sparkDebt += dt * SPARKS_PER_S * v * v
-            while (sparkDebt >= 1f) { sparkDebt -= 1f; spawnSpark() }
-        }
-
-        // Count what reached the ear this step, for its glow.
-        val before = time - dt
-        for (s in 0 until SPARKS) {
-            val end = sparkBorn[s] + sparkLife[s]
-            if (end > before && end <= time) earGlow = min(1f, earGlow + 0.04f)
-        }
-        for (w in 0 until WORDS) for (i in 0 until wordLen[w]) {
-            val end = wordBorn[w] + peel(i) + fly()
-            if (end > before && end <= time) { earGlow = min(1f, earGlow + 0.1f); landed++ }
-        }
-        // Landed: forget it.
-        for (w in 0 until WORDS) if (wordLen[w] > 0 && !wordLive(w)) {
-            wordLen[w] = 0
-            wordGlyph.fill(0, w * LETTERS, (w + 1) * LETTERS)
-        }
-    }
-
-    private fun fit(width: Float, height: Float, density: Float) {
-        if (width == this.width && height == this.height && density == this.density) return
-        this.width = width
-        this.height = height
-        this.density = density
-        wide = width > height
-        pitch = PITCH_DP * density
-        // Wider than the screen by the drift each way, so the dots can slide under it.
-        val span = width + 2 * DRIFT_DP * density
-        cols = floor(span / pitch).toInt() + 1
-        ox = (width - (cols - 1) * pitch) / 2
-        fullRows = max(3, floor(height * (if (wide) 0.115f else 0.16f) / pitch).toInt())
-        level = FloatArray(cols)
-        target = FloatArray(cols)
-        sprites = null
-    }
-
-    /** One wide hill, voice-shaped ripples in it, blurred across neighbours. */
-    private fun stepHill(dt: Float, v: Float) {
-        val t = time.toFloat()
-        val w = if (wide) 0.3f else 0.36f
-        val ripplePace = 0.6f + v
-        val wander = 0.05f * sin(t * 0.45f)
-        for (i in 0 until cols) {
-            val x = (ox + i * pitch + shift) / width
-            val hill = exp(-(abs(x - 0.5f - wander) / w).pow(2.2f))
-            val ripple = if (!moving) 1f else
-                0.74f + 0.15f * sin(x * 15 + t * 2.4f) + 0.11f * sin(x * 33 - t * 4.6f * ripplePace) + 0.07f * sin(x * 61 + t * 7.1f * ripplePace)
-            val breathe = if (!moving) 0.3f else 0.3f + 0.05f * sin(t * 1.1f + x * 3)
-            val rest = (breathe * rows * hill + 0.6f) * alive
-            target[i] = max(rest, (0.3f * min(1f, v * 4f) + 0.68f * v) * rows * hill * ripple) * presence
-        }
-        val attack = if (moving) 1f - exp(-dt / 0.05f) else 1f
-        val release = if (moving) 1f - exp(-dt / (if (night > 0.5f) 0.26f else 0.22f)) else 1f
-        for (i in 0 until cols) {
-            val to = (target[max(0, i - 1)] + 2 * target[i] + target[min(cols - 1, i + 1)]) / 4
-            level[i] += (to - level[i]) * (if (to > level[i]) attack else release)
-        }
-    }
-
-    private fun column(x: Float): Int = ((x - shift - ox) / pitch).roundToInt().coerceIn(0, cols - 1)
-
-    /** The top of the hill at [x], in px. */
-    private fun crestY(x: Float): Float = base - max(0f, level[column(x)] - 1f) * pitch
-
-    private fun spawnSpark() {
-        val s = (0 until SPARKS).firstOrNull { !sparkLive(it) } ?: return
-        val x = width * (0.5f + (random.nextFloat() - 0.5f) * 0.5f) + shift
-        sparkX[s] = x
-        sparkY[s] = crestY(x) - 4 * density
-        sparkBorn[s] = time
-        sparkLife[s] = 1.5f + random.nextFloat() * 0.9f
-        sparkAlpha[s] = 0.45f + random.nextFloat() * 0.4f
-        sparkJitter[s] = random.nextFloat() * 2 - 1
-    }
-
-    private var lastSpawn = Double.NEGATIVE_INFINITY
-
-    /** False if every slot is in flight; the word waits. */
-    private fun spawnWord(text: String): Boolean {
-        val w = (0 until WORDS).firstOrNull { wordLen[it] == 0 } ?: return false
-        val len = text.length
-        val advance = LETTER_DP * density
-        // Docked, the face is on the left and the words stay under it, clear of the line on the right.
-        val margin = 24 * density
-        // Keep a full word in the gap between panes when a card moves the clock under the face.
-        val band = max(width * 0.185f, LETTERS * advance)
-        val left = if (wide) width * 0.28f - band / 2 else margin
-        val right = if (wide) left + band else width - margin
-        val span = len * advance
-        // Read left to right, like the sentence they came from: after the last word, or back at the start
-        // of the line once it's full or quiet. The second row is for when the first is still taken there.
-        val start = left + (right - left) * 0.1f + (if (wide) 0f else shift * 0.5f)
-        if ((0 until WORDS).none { it != w && wordLive(it) }) cursor = start
-        // A partial batch can leave gaps on either row. Look beyond the first occupied slot.
-        var x = if (cursor + span <= right) cursor else left
-        var row = 0
-        var scanning = x == left
-        while (onLine(x, x + span, row)) {
-            if (row == 0) {
-                row = 1
-            } else {
-                row = 0
-                x = if (scanning) x + advance else left
-                scanning = true
-                if (x + span > right) return false
+    /** More of what Muse is saying, in pieces of any size. A line break ends the reply. */
+    fun say(text: String) {
+        for (c in text) {
+            if (!c.isWhitespace()) { if (tail.length < LONGEST) tail.append(c); continue }
+            if (tail.isNotEmpty()) {
+                val word = tail.toString()
+                waiting.addLast(word)
+                ahead += weight(word)
+                told += weight(word)
+                ended = false
+                if (!replying) early = true
+            }
+            tail.clear()
+            if (c == '\n') {
+                ended = true
+                if (waiting.isNotEmpty() && waiting.last() != TURN) waiting.addLast(TURN)
             }
         }
-        cursor = x + span + advance
-        wordX[w] = x.coerceIn(margin, max(margin, width - margin - span))
-        wordRow[w] = row
-        // Just clear of the hill's highest reach, so letters never sit on lit dots.
-        wordY[w] = base - (rows - 1) * pitch - 18 * density - row * ROW_DP * density
-        latest = w
-        wordBorn[w] = time
-        wordLen[w] = len
-        wordSeed[w] = random.nextInt(1 shl 20)
-        for (i in 0 until LETTERS) wordJitter[w * LETTERS + i] = random.nextFloat() * 2 - 1
-        for (i in 0 until len) wordGlyph[w * LETTERS + i] = GLYPH_CHARS.indexOf(text[i])
-        return true
     }
 
-    /** A word on [row] still has letters gathered between [from] and [to]. */
-    private fun onLine(from: Float, to: Float, row: Int): Boolean {
-        val advance = LETTER_DP * density
-        for (w in 0 until WORDS) {
-            if (!wordLive(w) || wordRow[w] != row) continue
-            val age = time - wordBorn[w]
-            // Letters leave left to right; the rest still hold their place.
-            val first = (0 until wordLen[w]).firstOrNull { age < peel(it) } ?: continue
-            val a = wordX[w] + first * advance
-            val b = wordX[w] + wordLen[w] * advance
-            if (from < b + advance / 2 && to > a - advance / 2) return true
+    /** More of Muse's voice has come, this many seconds of it. Its words are paced to it. */
+    fun sounding(seconds: Float) { left += seconds }
+
+    /** Muse was interrupted: what it hadn't said yet is never shown. */
+    fun hush() {
+        forget()
+        left = 0f
+        told = 0
+        spoken = 0f
+    }
+
+    private fun forget() {
+        waiting.clear()
+        tail.clear()
+        ahead = 0
+    }
+
+    private fun add(text: String, mine: Boolean): Word {
+        val first = page.isEmpty()
+        val word = Word(if (first) opening(text) else spelled(text), mine, if (moving) time else time - SETTLE_S)
+        word.first = first
+        page.add(word)
+        lastWord = time
+        arranged = Rect.Zero
+        return word
+    }
+
+    private fun clearPage() {
+        leaving = page.filter { it.type != null }
+        turned = time
+        page.forEach { it.gone = true }
+        page.clear()
+        arranged = Rect.Zero
+    }
+
+    fun advance(seconds: Float) {
+        val dt = seconds.coerceIn(0f, 0.1f)
+        time += dt
+        fun ease(from: Float, to: Float, settle: Float): Float {
+            if (!moving) return to
+            val now = from + (to - from) * (1f - exp(-dt / settle))
+            return if (kotlin.math.abs(now - to) < 0.002f) to else now
         }
-        return false
+        level = ease(level, if (on) voice.coerceIn(0f, 1f) else 0f, if (voice > level) 0.05f else 0.16f)
+        presence = ease(presence, if (on) 1f else 0f, 0.18f)
+        quiet = if (!on || voice > .06f) 0f else quiet + dt
+        if (replying) {
+            spoken += dt
+            left = max(0f, left - dt)
+        }
+        // Back to listening, and not just for a breath: whatever Muse hadn't got to is old, and its pace is known.
+        if (on && !replying && time - resumed > STALE_S && told > 0) {
+            if (ended && told > ENOUGH) usual = (spoken / told).coerceIn(USUAL_S * .7f, USUAL_S * 1.6f)
+            hush()
+        }
+        speak()
+        if (page.lastOrNull()?.mine == false && !replying && time - max(lastWord, quietAt) > LINGER_S) clearPage()
+        if (page.lastOrNull()?.mine == true && on && time - lastWord > SILENCE_S) clearPage()
+        said = ease(said, if (page.isEmpty()) 0f else 1f, 0.12f)
     }
 
-    private fun sparkLive(s: Int) = time - sparkBorn[s] < sparkLife[s]
-    private fun wordLive(w: Int) = time - wordBorn[w] < peel(wordLen[w] - 1) + fly()
-    private fun emerge(i: Int) = i * EMERGE_STAGGER_S
-    /** Docked, the flight is short, so letters leave further apart or they'd land on each other. */
-    private fun peel(i: Int) = HOLD_S + i * STAGGER_S * (if (wide) 2.2 else 1.0)
-    private fun fly() = if (wide) 0.68 else 0.84
-
-    // ---- drawing ----
-
-    fun draw(scope: DrawScope, ear: Offset, driftX: Float, driftY: Float, compact: Float = 0f, displayInk: Float = 1f) {
-        cardShare = if (scope.size.width > scope.size.height) compact.coerceIn(0f, 1f) else 0f
-        val now = clock.longValue
-        val dt = if (drawnAt < 0 || now < 0) 0f else ((now - drawnAt) / 1e9f).coerceIn(0f, 0.05f)
-        drawnAt = now
-        advance(dt, scope.size.width, scope.size.height, scope.density, driftX, driftY)
-        scope.drawIntoCanvas { render(it.nativeCanvas, ear, displayInk) }
+    /** Muse's next word, once its voice would have reached it. */
+    private fun speak() {
+        // It finished a moment before its last words did.
+        val closing = !replying && ended && !early && time - quietAt < STALE_S
+        if (!replying && !closing) return
+        while (waiting.isNotEmpty() && time >= nextAt) {
+            val word = waiting.removeFirst()
+            if (word == TURN) { turnPage = true; continue }
+            // With all the words here, what's left of the voice says how slowly to take them.
+            val pace = if (closing) usual / 4 else if (ended) max(usual, min(left / ahead, usual * 2)) else usual
+            ahead -= weight(word)
+            if (page.lastOrNull()?.mine == true || turnPage) clearPage()
+            turnPage = false
+            add(word, mine = false)
+            nextAt = time + pace * weight(word)
+        }
     }
 
-    private class Sprites(density: Float, width: Float) {
-        val poolRadius = (width - 28 * density) * 0.62f
-        val pool = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            val ember = Palette.Ember.toArgb() and 0xFFFFFF
-            shader = RadialGradient(
-                0f, 0f, poolRadius, intArrayOf(ember or 0xFF000000.toInt(), ember or 0x4D000000, ember),
-                floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP,
+    /**
+     * @param area where words go, and [mouth] where Muse's come from, in px
+     * @param clear kept free of the mound, for the controls
+     */
+    internal fun draw(scope: DrawScope, kit: VoiceKit, area: Rect, mouth: Offset, drift: Float, ink: Float, words: Float, clear: Rect?) {
+        if (presence > 0f && alive > 0f) mound(scope, kit.chars, drift, ink * dim * alive, clear)
+        if (area.width <= 0f || area.height <= 0f || words <= 0f) return
+        if (arranged != area) arrange(kit, area)
+        val shade = ink * words * lerp(1f, NIGHT_WORDS, night)
+        val gone = ((time - turned) / LEAVE_S).toFloat()
+        if (gone < 1f) leaving.forEach { w ->
+            w.type?.let { scope.drawText(it, colorOf(w), w.at, alpha = (1f - gone) * shade) }
+        } else leaving = emptyList()
+        val unit = kit.density.density
+        page.forEachIndexed { i, w ->
+            val type = w.type ?: return@forEachIndexed
+            val age = (time - w.born).toFloat()
+            val solid = ((age - 0.5f) / 0.26f).coerceIn(0f, 1f)
+            if (solid < 1f) fly(scope, kit.chars, w, i, age, solid, mouth, unit, shade)
+            if (solid > 0f) scope.drawText(type, colorOf(w), w.at, alpha = solid * shade)
+        }
+        kit.chars.flush(scope)
+    }
+
+    private fun colorOf(w: Word) = if (w.red) Scheme.error else Scheme.onSurface
+
+    private fun fly(scope: DrawScope, chars: Characters, w: Word, i: Int, age: Float, solid: Float, mouth: Offset, unit: Float, shade: Float) {
+        val rgb = colorOf(w).toArgb()
+        val size = scope.size
+        val spread = 230f * unit * min(1f, size.width / unit / 936f + 0.2f)
+        for (k in w.dots.indices step 2) {
+            val h = chance(k / 2, i + 5)
+            val u = ((age - h * 0.26f) / 0.36f).coerceIn(0f, 1f)
+            if (u == 0f) continue
+            val f = 1f - (1f - u).pow(3)
+            val fromX = if (w.mine) size.width * PEAK + (h - .5f) * spread else mouth.x + (h - .5f) * 70f * unit
+            val fromY = if (w.mine) size.height - 110f * unit else mouth.y + (chance(k / 2, 9) - .5f) * 80f * unit
+            val glyph = noiseGlyph(k / 2, if (u < 1f) floor(time * 14).toInt() else 2)
+            chars.put(
+                glyph,
+                lerp(fromX, w.at.x + w.dots[k], f) + sin(h * 40 + u * 5) * 26f * unit * (1f - f),
+                lerp(fromY, w.at.y + w.dots[k + 1], f) + 3f * unit,
+                unit * 0.86f, rgb, (.35f + .65f * f) * (1f - solid) * shade,
             )
         }
-        val halo: Bitmap = createBitmap(64, 64, Bitmap.Config.ARGB_8888).also { bmp ->
-            val c = android.graphics.Canvas(bmp)
-            val ember = Palette.Ember.toArgb()
-            fun a(alpha: Float) = (ember and 0xFFFFFF) or ((alpha * 255).roundToInt() shl 24)
-            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                shader = RadialGradient(32f, 32f, 32f, intArrayOf(a(0.55f), a(0.18f), a(0f)), floatArrayOf(0f, 0.25f, 1f), Shader.TileMode.CLAMP)
+    }
+
+    /** Sets the page in lines from the top left. A word past the last line starts a new page. */
+    private fun arrange(kit: VoiceKit, area: Rect) {
+        arranged = area
+        val size = min(area.height / LINES / LEADING, area.width / 6.7f)
+        var x = area.left
+        var line = 0
+        var i = 0
+        while (i < page.size) {
+            val w = page[i]
+            val type = w.type?.takeIf { it.layoutInput.density == kit.density } ?: kit.set(w.text, size).let {
+                // A single very long word is set smaller instead of running off the side.
+                if (it.size.width > area.width) kit.set(w.text, size * area.width / it.size.width) else it
+            }.also {
+                w.type = it
+                w.dots = dotsOf(it, 5f * kit.density.density)
             }
-            c.drawCircle(32f, 32f, 32f, p)
-        }
-        val image = Paint(Paint.FILTER_BITMAP_FLAG)
-        val dot = Paint(Paint.ANTI_ALIAS_FLAG)
-        /** Dot-matrix letters, a round point per lit cell. */
-        val points = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
-        val buffer = FloatArray(GLYPH_MOST * 2)
-        val rect = RectF()
-    }
-    private var sprites: Sprites? = null
-
-    private fun render(canvas: android.graphics.Canvas, ear: Offset, displayInk: Float = 1f) {
-        val s = sprites ?: Sprites(density, width).also { sprites = it }
-        val glow = (dim * displayInk).coerceIn(0f, 1f)
-        val shown = presence * glow
-        if (shown > 0.003f && rows > 0) {
-            drawPool(canvas, s, shown)
-            drawHill(canvas, s, shown)
-        }
-        drawSparks(canvas, s, ear, glow)
-        drawWords(canvas, s, ear, glow)
-        val earA = ((earGlow * 0.8f + heard * 0.12f) * glow).coerceIn(0f, 1f)
-        if (earA > 0.01f) halo(canvas, s, ear.x, ear.y, 40 * density, earA)
-    }
-
-    /** Light pooling at the edge, under the hill. */
-    private fun drawPool(canvas: android.graphics.Canvas, s: Sprites, shown: Float) {
-        val r = s.poolRadius
-        val a = (0.06f + 0.3f * heard) * shown * max(alive, heard)
-        if (a < 0.004f) return
-        s.pool.alpha = (a * 255).roundToInt().coerceIn(0, 255)
-        canvas.withTranslation(width / 2 + shift, base + 20 * density) {
-            scale(1f, 0.32f)
-            drawCircle(0f, 0f, r, s.pool)
-        }
-    }
-
-    private fun drawHill(canvas: android.graphics.Canvas, s: Sprites, shown: Float) {
-        val ember = Palette.Ember.toArgb()
-        val core = Palette.EmberCore.toArgb()
-        val ash = Palette.Ash.toArgb()
-        val bright = shown * (0.5f + 0.5f * max(alive, min(1f, heard * 1.5f)))
-        val dp = density
-        for (i in 0 until cols) {
-            val x = ox + i * pitch + shift
-            if (x < -pitch || x > width + pitch) continue
-            val side = (1f - (abs(x / width - 0.5f) * 2).pow(3) * 0.75f).coerceIn(0f, 1f)
-            val lv = level[i]
-            for (r in 0 until rows) {
-                val y = base - r * pitch
-                val cover = (lv - r).coerceIn(0f, 1f)
-                if (cover <= 0f) {
-                    // The unlit grid, fading upward, and only while the hill is awake.
-                    val a = 0.32f * (1f - r.toFloat() / rows) * side * shown * alive
-                    if (a < 0.04f) break
-                    s.dot.color = ash
-                    s.dot.alpha = (a * 255).roundToInt()
-                    canvas.drawCircle(x, y, 1.7f * dp, s.dot)
-                    continue
-                }
-                val frac = r / max(lv, 1f)
-                val crest = lv - r < 1.6f
-                val b = ((0.98f - 0.5f * frac + (if (crest) 0.3f else 0f)) * cover * side).coerceIn(0f, 1f) * bright
-                if (b < 0.01f) continue
-                // Halftone: fuller at the edge, the crest running hot.
-                s.dot.color = if (crest) core else ember
-                s.dot.alpha = (b * 255).roundToInt()
-                canvas.drawCircle(x, y, (1.32f - 0.38f * frac) * (if (crest) 1.12f else 1f) * 2f * dp, s.dot)
-                if (b > 0.08f) halo(canvas, s, x, y, 11 * dp, b * 0.22f)
+            if (x > area.left && x + type.size.width > area.right) { x = area.left; line++ }
+            if (line == LINES) {
+                val before = page.subList(0, i)
+                leaving = before.toList()
+                turned = time
+                before.forEach { it.gone = true }
+                before.clear()
+                i = 0
+                line = 0
+                x = area.left
+                continue
             }
+            w.at = Offset(x, area.top + line * size * LEADING + INTER_CAP * size - type.firstBaseline)
+            x += type.size.width + size * 0.2f
+            i++
         }
+        var red: Word? = null
+        page.forEachIndexed { k, w ->
+            w.red = false
+            if (matters(w.text, page.getOrNull(k - 1)?.text)) red = w
+        }
+        red?.red = true
     }
 
-    private fun drawSparks(canvas: android.graphics.Canvas, s: Sprites, ear: Offset, glow: Float) {
-        s.dot.color = Palette.Ember.toArgb()
-        for (k in 0 until SPARKS) {
-            if (!sparkLive(k)) continue
-            val q = ((time - sparkBorn[k]) / sparkLife[k]).toFloat()
-            val fade = if (q < 0.1f) q / 0.1f else if (q > 0.8f) (1 - q) / 0.2f else 1f
-            val a = sparkAlpha[k] * fade * glow
-            if (a < 0.01f) continue
-            flight(sparkX[k], sparkY[k], sparkJitter[k], ear, smooth(q))
-            s.dot.alpha = (a * 255).roundToInt()
-            canvas.drawCircle(flownX, flownY, (1.5f - 0.7f * q) * density, s.dot)
-            if (a > 0.2f) halo(canvas, s, flownX, flownY, 7 * density, a * 0.3f)
-        }
+    private fun VoiceKit.set(text: String, px: Float) = measurer.measure(
+        text, TextStyle(
+            fontFamily = InterTight, fontWeight = FontWeight.Medium, letterSpacing = (-0.045).em,
+            fontSize = with(density) { px.toSp() },
+        ), softWrap = false, maxLines = 1, density = density,
+    )
+
+    /** How tall the mound stands [x] across a [w] by [h] screen, all in dp. */
+    internal fun hill(x: Float, w: Float, h: Float): Float {
+        val s = max(w / 936f, 0.5f)
+        val m = (x - w * PEAK) / s
+        val beat = if (moving) time % 1000.0 else 0.0
+        val side = { at: Float, wide: Float, rate: Double -> exp(-(m - at) * (m - at) / wide) * (1f + .4f * sin(beat * rate).toFloat()) }
+        val shape = .72f * exp(-m * m / 17000f) + .3f * side(-190f, 15000f, 6.0) + .28f * side(210f, 19000f, 7.3)
+        // At rest it's a low bank, enough to say it's listening.
+        return (13f + min(h * .42f, 215f) * level * shape * lerp(1f, .6f, night)) * presence
     }
 
-    private fun drawWords(canvas: android.graphics.Canvas, s: Sprites, ear: Offset, glow: Float) {
-        val dp = density
-        val adv = LETTER_DP * dp
-        val cell = CELL_DP * dp
-        // Apply the current drift even to words already in flight as the card opens.
-        val offset = if (wide) shift + width * 0.22f * cardShare else 0f
-        val ember = Palette.Ember.toArgb()
-        val core = Palette.EmberCore.toArgb()
-        for (w in 0 until WORDS) {
-            if (!wordLive(w)) continue
-            val age = (time - wordBorn[w]).toFloat()
-            for (i in 0 until wordLen[w]) {
-                val glyph = GLYPHS[wordGlyph[w * LETTERS + i]]
-                val n = glyph.size / 2
-                val cx = wordX[w] + i * adv + adv / 2 + offset
-                val peelAt = peel(i).toFloat()
-                val rise = min(age, peelAt) * RISE_DP * dp
-                if (age < peelAt) {
-                    // Gathering: each lit cell starts as one of the hill's dots near the crest and lifts
-                    // into its place, ember turning to the crest's hot core as the letter settles.
-                    val e = ((age - emerge(i).toFloat()) / EMERGE_S).coerceIn(0f, 1f)
-                    if (e <= 0f) continue
-                    val cy = wordY[w] - rise
-                    var settled = 0f
-                    for (d in 0 until n) {
-                        val gx = cx + (glyph[2 * d] - 2f) * cell
-                        val gy = cy + (glyph[2 * d + 1] - 6f) * cell
-                        val h = hash(wordSeed[w], i, d)
-                        // Out of the grid below: the column under the cell, one to three rows into the hill.
-                        val col = ox + shift + ((cx + (glyph[2 * d] - 2f) * cell * 1.9f - ox - shift) / pitch).roundToInt() * pitch
-                        val sy = crestY(col) + (h % 3) * pitch
-                        val delay = (h % 7) / 7f * 0.28f
-                        val k = easeOut(((e - delay) / (1f - delay)).coerceIn(0f, 1f))
-                        settled += k
-                        s.buffer[2 * d] = col + (gx - col) * k
-                        s.buffer[2 * d + 1] = sy + (gy - sy) * k
-                    }
-                    val k = settled / n
-                    s.points.color = blend(ember, core, k)
-                    s.points.strokeWidth = (2.5f - 0.65f * k) * dp
-                    s.points.alpha = ((0.45f + 0.5f * k) * glow * 255).roundToInt().coerceIn(0, 255)
-                    if (k > 0.5f) halo(canvas, s, cx, cy - 3 * cell, 14 * dp, (k - 0.5f) * 0.5f * glow)
-                    canvas.drawPoints(s.buffer, 0, n * 2, s.points)
-                    continue
-                }
-                val q = (age - peelAt) / fly().toFloat()
-                if (q >= 1f) continue
-                // Into the ear: round the face's side, shrinking, the letter folding into a spark at the end.
-                val y0 = wordY[w] - rise - 3 * cell
-                flight(cx, y0, wordJitter[w * LETTERS + i], ear, smooth(q))
-                val scale = 1f - 0.55f * smooth(q)
-                val fold = ((q - 0.62f) / 0.38f).coerceIn(0f, 1f).let { it * it }
-                val spread = cell * scale * (1f - fold)
-                for (d in 0 until n) {
-                    s.buffer[2 * d] = flownX + (glyph[2 * d] - 2f) * spread
-                    s.buffer[2 * d + 1] = flownY + (glyph[2 * d + 1] - 3f) * spread
-                }
-                val a = (1f - smooth(q)) * 0.9f * glow
-                s.points.color = blend(core, ember, smooth(q))
-                s.points.strokeWidth = (1.85f * (0.6f + 0.4f * scale) + fold * 0.8f) * dp
-                s.points.alpha = (a * 255).roundToInt().coerceIn(0, 255)
-                halo(canvas, s, flownX, flownY, (12 - 5 * q) * dp, a * 0.32f)
-                canvas.drawPoints(s.buffer, 0, n * 2, s.points)
+    private fun mound(scope: DrawScope, chars: Characters, drift: Float, ink: Float, clear: Rect?) {
+        val unit = scope.density
+        val w = scope.size.width / unit
+        val h = scope.size.height / unit
+        val slide = drift / unit
+        val deal = if (moving) floor(time * DEALS).toInt() else 0
+        val last = (h / CELL_H).toInt()
+        for (col in floor(-slide / CELL_W).toInt() - 1..((w - slide) / CELL_W).toInt() + 1) {
+            val x = col * CELL_W + CELL_W / 2
+            val hill = hill(x, w, h)
+            for (row in last downTo 0) {
+                val cell = row * 1024 + col + 64
+                val up = h - row * CELL_H - CELL_H * .6f + 10f * chance(cell, deal)
+                if (up - 10f > hill) break
+                if (up >= hill) continue
+                val px = (col * CELL_W + slide) * unit
+                val py = (row * CELL_H + CELL_BASE) * unit
+                if (clear != null && px + CELL_W * unit > clear.left && px < clear.right && py > clear.top && py - CELL_H * unit < clear.bottom) continue
+                val d = .5f + .5f * (1f - (up / hill).coerceAtLeast(0f)).pow(.5f)
+                chars.put(noiseGlyph(cell, deal), px, py, unit, INK_RGB, (.12f + .78f * d) * ink)
             }
         }
+        chars.flush(scope)
     }
 
-    private fun halo(canvas: android.graphics.Canvas, s: Sprites, x: Float, y: Float, radius: Float, alpha: Float) {
-        s.image.alpha = (alpha.coerceIn(0f, 1f) * 255).roundToInt()
-        s.rect.set(x - radius, y - radius, x + radius, y + radius)
-        canvas.drawBitmap(s.halo, null, s.rect, s.image)
+    private companion object {
+        const val LINES = 3
+        const val LEADING = 1.04f
+        /** Where the mound is highest, across the screen. */
+        const val PEAK = .43f
+        const val LONGEST = 24
+        const val TURN = "\n"
+        /** From its first character leaving to solid type. */
+        const val SETTLE_S = .8
+        /** Longer than any breath Muse takes in the middle of a reply. */
+        const val STALE_S = 2.5
+        /** A usual voice, about 165 words a minute. */
+        const val USUAL_S = .058f
+        /** Heard enough to know its pace, in parts, about six to a word. */
+        const val ENOUGH = 120
+        const val LEAVE_S = .3
+        /** The recognizer's last words come a moment after the turn is over. */
+        const val LATE_S = 3.0
+        /** A new thought starts a new page. */
+        const val PAUSE_S = 6.0
+        const val LINGER_S = 5.0
+        const val SILENCE_S = 20.0
+        const val NIGHT_WORDS = .7f
     }
+}
 
-    private var flownX = 0f
-    private var flownY = 0f
+/** How long a word takes to say, next to the others: its letters, and the breath after it. */
+private fun weight(word: String) = word.length + 1 + if (word.last() in ".!?…।") 5 else if (word.last() in ",;:") 2 else 0
 
-    /** Lift straight up, swing out past the face's side, come into the ear from below. Sets [flownX], [flownY]. */
-    private fun flight(x: Float, y: Float, jitter: Float, ear: Offset, q: Float) {
-        val dy = y - ear.y
-        // In portrait sweep below the line, then rise along the outside of the clock.
-        val rim = width - (18 + jitter * 9) * density
-        val liftX = x + (ear.x - x) * 0.15f
-        val x1 = if (wide) liftX + (width * 0.5f + shift - liftX) * cardShare else rim
-        val y1 = if (wide) y - dy * 0.45f else y - 12 * density
-        val x2 = if (wide) ear.x + (44 + jitter * 26) * density else rim
-        val y2 = ear.y + dy * 0.32f + jitter * 18 * density
-        val u = 1 - q
-        val a = u * u * u
-        val b = 3 * u * u * q
-        val c = 3 * u * q * q
-        val d = q * q * q
-        flownX = a * x + b * x1 + c * x2 + d * ear.x
-        flownY = a * y + b * y1 + c * y2 + d * ear.y
+private val small = Regex("i(['’].*)?")
+
+/** "i" and "i'm" get their capital back; the rest is as it was said. */
+private fun spelled(word: String) = if (small.matches(word)) word.replaceFirstChar { 'I' } else word
+private fun opening(word: String) = word.replaceFirstChar { it.titlecase() }
+
+private val days = setOf(
+    "today", "tonight", "tomorrow", "noon", "midnight",
+    "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+)
+private val numbers = setOf(
+    "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
+)
+private val before = setOf("at", "to", "by", "till", "until", "before", "after", "around", "about", "for", "from")
+
+/** The word worth finding: a number, a day, or an hour after "at" or "by". The last one on the page goes red. */
+internal fun matters(word: String, previous: String?): Boolean {
+    val w = word.lowercase().trim { !it.isLetterOrDigit() }
+    return w.any { it.isDigit() } || w in days || (w in numbers && previous?.lowercase() in before)
+}
+
+/** Points inside the letters, [step] px apart: the places a word's characters fly to. */
+private fun dotsOf(type: TextLayoutResult, step: Float): FloatArray {
+    val w = (type.size.width / step).toInt() + 1
+    val h = (type.size.height / step).toInt() + 1
+    val image = ImageBitmap(w, h)
+    Canvas(image).apply { scale(1f / step, 1f / step); type.multiParagraph.paint(this, Color.White) }
+    val pixels = image.toPixelMap()
+    val out = FloatArray(w * h * 2)
+    var n = 0
+    for (y in 0 until h) for (x in 0 until w) if (pixels[x, y].alpha > .45f) {
+        out[n++] = x * step
+        out[n++] = y * step
     }
-
-    companion object {
-        /** Where the face's ear is: its right rim at eye height, turned with the listening tilt. */
-        fun earOf(centre: Offset, faceSize: Float, wake: Float, attend: Float): Offset {
-            val r = faceSize * 0.36f * (1f + 0.05f * wake) * 0.96f
-            val turn = Math.toRadians(8.0 * attend).toFloat()
-            return centre + Offset(r * cos(turn), r * sin(turn) + faceSize * 0.36f * 0.04f)
-        }
-
-        private const val PITCH_DP = 7f
-        private const val DRIFT_DP = 32f
-        private const val NIGHT_ROWS = 10
-        private const val SPARKS = 48
-        private const val WORDS = 16
-        /** The longest word drawn; longer ones are cut, as they'd run off a docked screen. */
-        private const val LETTERS = 12
-        /** Words waiting to be drawn, at most. */
-        private const val WAITING = 32
-        /** After the turn ends, the last words may still come. */
-        private const val LATE_S = 2.5
-        /** One cell of a letter's 5 by 7 dot grid. */
-        private const val CELL_DP = 2.15f
-        /** A letter and the gap after it: five cells and one. */
-        private const val LETTER_DP = CELL_DP * 6
-        /** The second row of words, above the first. */
-        private const val ROW_DP = 26f
-        /** How fast a gathered word drifts up while it holds. */
-        private const val RISE_DP = 7f
-        private const val VOICED = 0.14f
-        private const val SPARKS_PER_S = 6f
-        private const val EMERGE_S = 0.13f
-        private const val EMERGE_STAGGER_S = 0.009
-        private const val HOLD_S = 0.64
-        private const val STAGGER_S = 0.032
-        /** Talking, then this much quiet, is someone done talking. */
-        private const val FINISHED_S = 1.0
-        /** Before anything is said, the hill stays up this long to invite it. */
-        private const val INVITE_S = 8.0
-        /** Then it rests as low embers, and after this goes out. */
-        private const val EMBERS_S = 40.0
-        private const val EMBER = 0.32f
-
-        /**
-         * Lowercase dot-matrix letters, digits and the apostrophe, 5 cells wide and 7 tall, baseline on the
-         * bottom row. No descenders: g, j, p, q and y sit their tails on the baseline.
-         */
-        private val FONT = mapOf(
-            'a' to "..... ..... .###. ....# .#### #...# .####",
-            'b' to "#.... #.... ####. #...# #...# #...# ####.",
-            'c' to "..... ..... .###. #.... #.... #...# .###.",
-            'd' to "....# ....# .#### #...# #...# #...# .####",
-            'e' to "..... ..... .###. #...# ##### #.... .###.",
-            'f' to "..##. .#..# .#... ###.. .#... .#... .#...",
-            'g' to "..... .#### #...# #...# .#### ....# .###.",
-            'h' to "#.... #.... ####. #...# #...# #...# #...#",
-            'i' to "..#.. ..... .##.. ..#.. ..#.. ..#.. .###.",
-            'j' to "...#. ..... ..##. ...#. ...#. #..#. .##..",
-            'k' to "#.... #.... #..#. #.#.. ##... #.#.. #..#.",
-            'l' to ".##.. ..#.. ..#.. ..#.. ..#.. ..#.. .###.",
-            'm' to "..... ..... ##.#. #.#.# #.#.# #.#.# #.#.#",
-            'n' to "..... ..... ####. #...# #...# #...# #...#",
-            'o' to "..... ..... .###. #...# #...# #...# .###.",
-            'p' to "..... ####. #...# #...# ####. #.... #....",
-            'q' to "..... .#### #...# #...# .#### ....# ....#",
-            'r' to "..... ..... #.##. ##..# #.... #.... #....",
-            's' to "..... ..... .#### #.... .###. ....# ####.",
-            't' to ".#... .#... ####. .#... .#... .#..# ..##.",
-            'u' to "..... ..... #...# #...# #...# #..## .##.#",
-            'v' to "..... ..... #...# #...# #...# .#.#. ..#..",
-            'w' to "..... ..... #...# #...# #.#.# #.#.# .#.#.",
-            'x' to "..... ..... #...# .#.#. ..#.. .#.#. #...#",
-            'y' to "..... #...# #...# #...# .#### ....# .###.",
-            'z' to "..... ..... ##### ...#. ..#.. .#... #####",
-            '0' to ".###. #...# #..## #.#.# ##..# #...# .###.",
-            '1' to "..#.. .##.. ..#.. ..#.. ..#.. ..#.. .###.",
-            '2' to ".###. #...# ....# ...#. ..#.. .#... #####",
-            '3' to "##### ...#. ..#.. ...#. ....# #...# .###.",
-            '4' to "...#. ..##. .#.#. #..#. ##### ...#. ...#.",
-            '5' to "##### #.... ####. ....# ....# #...# .###.",
-            '6' to "..##. .#... #.... ####. #...# #...# .###.",
-            '7' to "##### ....# ...#. ..#.. .#... .#... .#...",
-            '8' to ".###. #...# #...# .###. #...# #...# .###.",
-            '9' to ".###. #...# #...# .#### ....# ...#. .##..",
-            '\'' to "..#.. ..#.. .#... ..... ..... ..... .....",
-        )
-        internal val GLYPH_CHARS = String(FONT.keys.toCharArray())
-        /** Each letter's lit cells as (column, row) pairs. */
-        private val GLYPHS: Array<IntArray> = Array(GLYPH_CHARS.length) { g ->
-            val rows = FONT.getValue(GLYPH_CHARS[g]).split(' ')
-            buildList { for (r in rows.indices) for (c in 0 until 5) if (rows[r][c] == '#') { add(c); add(r) } }.toIntArray()
-        }
-        private val GLYPH_MOST = GLYPHS.maxOf { it.size / 2 }
-
-        private fun blend(from: Int, to: Int, k: Float): Int {
-            fun ch(shift: Int) = (((from shr shift) and 0xFF) + (((to shr shift) and 0xFF) - ((from shr shift) and 0xFF)) * k).roundToInt()
-            return (0xFF shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
-        }
-
-        private fun hash(a: Int, b: Int, c: Int): Int {
-            var h = a * 374761393 + b * 668265263 + c * 1274126177
-            h = (h xor (h ushr 13)) * 1274126177
-            return (h xor (h ushr 16)) and 0x7FFFFFFF
-        }
-        private fun smooth(q: Float) = q * q * (3 - 2 * q)
-        private fun easeOut(q: Float) = 1 - (1 - q).pow(3)
-    }
+    return out.copyOf(n)
 }

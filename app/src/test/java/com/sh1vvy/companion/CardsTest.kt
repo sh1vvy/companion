@@ -174,6 +174,19 @@ class CardsTest {
         assertEquals("", deck.draftBody)
     }
 
+    @Test fun `a card gives way to shivvy's words, but a page being written stays`() {
+        val deck = DeckState(kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job()))
+        val card = com.sh1vvy.companion.cards.JournalCard(com.sh1vvy.companion.cards.JOURNAL_CARD, now.toLocalDate(), emptyList())
+        deck.show(card)
+        deck.giveWay()
+        assertNull(deck.showing)
+        deck.show(card)
+        deck.write(evening = false)
+        deck.giveWay()
+        assertTrue(deck.writing)
+        assertEquals(card.id, deck.showing)
+    }
+
     @Test fun `phone alarm, swipe, shelf, action and text boundaries`() {
         // Exact 24h boundary included; 24h + 1s and exact now excluded.
         assertEquals(1, withPhoneAlarm(emptyList(), now.plusHours(24), now).size)

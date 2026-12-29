@@ -65,7 +65,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import com.sh1vvy.companion.GoogleSansFlex
+import com.sh1vvy.companion.clocks.InterTight
+import com.sh1vvy.companion.clocks.GeistMono
 import com.sh1vvy.companion.Scheme
 
 /*
@@ -74,8 +75,8 @@ import com.sh1vvy.companion.Scheme
  * are the real androidx Material 3 Expressive components; the roles here colour them.
  */
 
-/** The one place these screens take their typeface from: the theme's Google Sans Flex. */
-internal val ExpressiveFamily: FontFamily = GoogleSansFlex
+/** The one place these screens take their typeface from: the same family as the gallery. */
+internal val ExpressiveFamily: FontFamily = InterTight
 
 /** The Hearth [Scheme] roles these screens use. Surface stays unlit black; containers are low, warm and small. */
 internal object Roles {
@@ -114,10 +115,10 @@ internal object Springs {
 /** Emphasised type scale, sized for a phone across the room. */
 internal object M3Type {
     private val base = TextStyle(color = Roles.OnSurface, fontFamily = ExpressiveFamily)
-    val HeadlineEmphasized = base.copy(fontSize = 32.sp, lineHeight = 40.sp, fontWeight = FontWeight.Medium, letterSpacing = (-0.02).em)
+    val HeadlineEmphasized = base.copy(fontSize = 38.sp, lineHeight = 42.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.045).em)
     val TitleEmphasized = base.copy(fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.Medium, letterSpacing = (-0.01).em)
     val TitleMedium = base.copy(fontSize = 22.sp, lineHeight = 30.sp)
-    val LabelEmphasized = base.copy(color = Roles.Primary, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.01.em)
+    val LabelEmphasized = base.copy(fontFamily = GeistMono, color = Roles.Primary, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.01.em)
     val BodyLarge = base.copy(fontSize = 18.sp, lineHeight = 24.sp)
     val Body = base.copy(fontSize = 18.sp, lineHeight = 27.sp)
     val Supporting = base.copy(color = Roles.OnSurfaceVariant, fontSize = 15.sp, lineHeight = 21.sp)

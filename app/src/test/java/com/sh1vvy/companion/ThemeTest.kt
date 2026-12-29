@@ -54,13 +54,13 @@ class ThemeTest {
     /** Variable axes are baked in, so a phone that ignores variation settings still draws the right letters. */
     @Test fun fontsAreStaticInstances() {
         val fonts = File("src/main/res/font").listFiles()!!.sortedBy { it.name }
-        // Nine Google Sans Flex for Hearth; seven Inter Tight and two Space Grotesk for clocks and words.
+        // Nine Google Sans Flex for cards and settings, seven Inter Tight for anything big, one Geist Mono for labels and Muse.
         assertEquals(9, fonts.count { it.name.startsWith("google_sans_flex_") })
         assertEquals(7, fonts.count { it.name.startsWith("inter_tight_") })
-        assertEquals(2, fonts.count { it.name.startsWith("space_grotesk_") })
-        assertEquals(18, fonts.size)
+        assertEquals(1, fonts.count { it.name.startsWith("geist_mono_") })
+        assertEquals(17, fonts.size)
         // Each family ships its licence.
-        listOf("google_sans_flex", "inter_tight", "space_grotesk").forEach {
+        listOf("google_sans_flex", "inter_tight", "geist_mono").forEach {
             assertTrue(it, File("src/main/assets/licenses/${it}_OFL.txt").isFile)
         }
         fonts.forEach { file ->
@@ -77,12 +77,14 @@ class ThemeTest {
         return (0 until count).map { String(font, 12 + it * 16, 4, Charsets.US_ASCII) }.toSet()
     }
 
-    @Test fun hearthIsCreamAndEmber() {
-        // Cream ink is warm (red over blue) and light; ember is a warm orange accent, readable on black.
-        assertTrue(Scheme.onSurface.red > Scheme.onSurface.blue && Scheme.onSurface.luminance() > 0.7f)
-        assertTrue(Scheme.primary.red > Scheme.primary.green && Scheme.primary.green > Scheme.primary.blue)
-        assertTrue(contrast(Scheme.primary, Color.Black) >= 7f)
+    @Test fun oneInkOneGreyOneRed() {
+        // Warm white and grey, never tinted, and a red that's easy to find on black.
+        for (c in listOf(Scheme.onSurface, Scheme.primary, Scheme.onSurfaceVariant, Scheme.outline)) {
+            assertTrue("$c", c.red >= c.blue && c.red - c.blue < 0.05f)
+        }
+        assertTrue(contrast(Scheme.onSurface, Color.Black) >= 15f)
         assertTrue(contrast(Scheme.onSurfaceVariant, Color.Black) >= 7f)
+        assertTrue(contrast(Scheme.error, Color.Black) >= 4.5f)
         // Card containers stay barely lit so nothing on standby reads as a bright slab.
         listOf(Scheme.surfaceContainerLow, Scheme.surfaceContainer, Scheme.surfaceContainerHigh)
             .forEach { assertTrue("$it", it.luminance() < 0.015f) }

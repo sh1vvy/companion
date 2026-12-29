@@ -6,48 +6,56 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.abs
 
-enum class Wake { Off, Starting, Listening, Unavailable }
+/** [Waiting]: it's on, but the microphone can't be had just now, so it tries again every little while. */
+enum class Wake { Off, Starting, Listening, Waiting, Unavailable }
 
 internal fun wakeEnabled(preferences: Map<String, *>) = preferences["hey_muse"] == true
 
 internal fun canListen(enabled: Boolean, visible: Boolean, link: Link, call: Call) =
     enabled && visible && link != Link.Unpaired && call.available
 
-/** Standby only. Learn the room from unmodified 40 ms frames, following drops
- * quickly and rises slowly so a phrase doesn't immediately become the noise floor.
- * Never gate the detector, even on frames too quiet to boost. */
+/**
+ * Standby only. Lifts everything by the same steady amount, so a soft voice reaches the detector with its shape intact.
+ * A loud one eases the lift down at once, and it creeps back over several seconds. It must never follow the words:
+ * a boost that jumped as they began made the detector miss more soft voices than no boost at all.
+ */
 internal class WakeGain {
     private var floor = 0f
-    private var gain = 1f
+    private var gain = STEADY
+    /** How far the room is above its own quiet right now, 0 to 4. Falls a step at a time. Only this leaves here, never sound. */
+    var loud = 0
+        private set
 
     fun apply(frame: ByteArray) {
         val level = rms(frame)
+        val above = if (floor == 0f || level < 25f) 0f else level / floor
+        loud = maxOf(if (above < 2f) 0 else if (above < 4f) 1 else if (above < 8f) 2 else if (above < 16f) 3 else 4, loud - 1)
         // Digital silence at startup or during capture suppression isn't room tone.
-        if (level == 0f) {
-            gain = 1f
-            return
-        }
+        if (level == 0f) return
         if (floor == 0f) floor = level
+        // Learn the room: drops quickly, rises slowly, so a phrase doesn't become its quiet.
         floor += (level - floor) * (if (level < floor) 0.25f else 0.01f)
-        // Require about 10 dB above the room. Aim for -30 dBFS, at most +6 dB.
-        val target = if (level >= maxOf(80f, floor * 3f)) (1024f / level).coerceIn(1f, 2f) else 1f
-        if (target == 1f && gain == 1f) return
 
         val samples = ByteBuffer.wrap(frame).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
         var peak = 1
         for (i in 0 until samples.limit()) peak = maxOf(peak, abs(samples[i].toInt()))
-        // Limit both ends of the ramp so a sudden loud syllable can't clip.
-        val limit = (30_000f / peak).coerceAtLeast(1f)
-        val start = minOf(gain, limit)
-        gain = minOf(target, limit)
+        val target = minOf(STEADY, PEAK / peak)
+        // Down for the whole frame, so nothing clips; up a little at a time.
+        val start = minOf(gain, target)
+        gain = start + (target - start) * 0.01f
         for (i in 0 until samples.limit()) {
             val scale = start + (gain - start) * (i + 1) / samples.limit()
             samples.put(i, (samples[i] * scale).toInt().toShort())
         }
     }
+
+    private companion object {
+        const val STEADY = 4f
+        const val PEAK = 24_000f
+    }
 }
 
-/** Shared only across retries of the same standby session. */
+/** Shared only across retries of the same standby session. Quick at first, then every half minute until it works. */
 internal class WakeRecovery {
     private var failures = 0
     private var frames = 0
@@ -56,13 +64,17 @@ internal class WakeRecovery {
         if (frames < 250 && ++frames == 250) failures = 0 // ten uninterrupted seconds
     }
 
-    fun retryDelay(): Long? {
+    /** The quick tries are used up: something else has the microphone, or it isn't working. */
+    val waiting get() = failures > 3
+
+    fun retryDelay(): Long {
         frames = 0
-        return when (failures++) {
-            0 -> 250L
-            1 -> 1_000L
-            2 -> 4_000L
-            else -> null
+        if (failures < 4) failures++
+        return when (failures) {
+            1 -> 250L
+            2 -> 1_000L
+            3 -> 4_000L
+            else -> 30_000L
         }
     }
 }
@@ -140,10 +152,9 @@ internal class WakeController<T : Any>(
         val recovery = activeRecovery
         if (attemptedCapture && recovery != null) {
             val delay = recovery.retryDelay()
-            if (delay != null) {
-                update(Wake.Starting)
-                if (scheduleRetry(token, delay)) return false
-            }
+            update(if (recovery.waiting) Wake.Waiting else Wake.Starting)
+            // The choice to listen is shivvy's: a busy microphone never switches it off.
+            if (scheduleRetry(token, delay)) return false
         }
         enabled = false
         persistEnabled(false)
@@ -174,7 +185,7 @@ internal class WakeController<T : Any>(
             update(Wake.Off)
             return
         }
-        update(Wake.Starting)
+        if (!recovery.waiting) update(Wake.Starting)
         val token = create(recovery)
         active = token
         activeRecovery = recovery
@@ -197,7 +208,7 @@ internal class WakeController<T : Any>(
 /** One detector run on the same serial worker as calls. Python asks for the first frame
  * only after the model loads. A cancelled run can never hand its recorder to a call. */
 @Keep
-internal class WakeInput(val recovery: WakeRecovery, private val started: () -> Unit) {
+internal class WakeInput(val recovery: WakeRecovery, private val onRoom: (Int) -> Unit = {}, private val started: () -> Unit) {
     @Volatile var cancelled = false
     private val gain = WakeGain()
     var attemptedCapture = false
@@ -209,7 +220,7 @@ internal class WakeInput(val recovery: WakeRecovery, private val started: () -> 
     fun read(): ByteArray? {
         if (cancelled) return null
         attemptedCapture = true
-        val recorder = mic ?: checkNotNull(openMicrophone()).also {
+        val recorder = mic ?: checkNotNull(openMicrophone(forItsName = true)).also {
             mic = it
             if (cancelled) return null
             it.startRecording()
@@ -230,6 +241,7 @@ internal class WakeInput(val recovery: WakeRecovery, private val started: () -> 
         }
         recovery.frameRead()
         gain.apply(frame)
+        onRoom(gain.loud)
         return frame
     }
 

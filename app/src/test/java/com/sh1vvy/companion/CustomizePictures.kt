@@ -15,6 +15,7 @@ import app.cash.paparazzi.Paparazzi
 import com.android.resources.Density
 import com.android.resources.NightMode
 import com.android.resources.ScreenOrientation
+import com.sh1vvy.companion.clocks.ClockFace
 import com.sh1vvy.companion.cards.CardKind
 import com.sh1vvy.companion.cards.CardPrefs
 import com.sh1vvy.companion.cards.Customize
@@ -116,7 +117,7 @@ class CustomizePictures {
     // Landscape (night mode): top and bottom scrolled states, plus wind-down collapsed.
     @Test fun landscapeTopNight() {
         paparazzi.unsafeUpdateConfig(dockedNight)
-        draw("landscapeTopNight", prefs = expanded.copy(clock24 = true), h24 = true, musicAccess = true, scrollPx = 0)
+        draw("landscapeTopNight", prefs = expanded.copy(clock24 = true, clockFace = ClockFace.Dot), h24 = true, musicAccess = true, scrollPx = 0)
     }
 
     @Test fun landscapeBottomNight() {

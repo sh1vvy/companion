@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.semantics.SemanticsProperties as Props
 import androidx.compose.ui.semantics.getOrNull
+import com.sh1vvy.companion.clocks.ClockGallery
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import org.junit.Assert.assertEquals
 import androidx.compose.ui.Modifier
@@ -30,12 +32,11 @@ import com.sh1vvy.companion.cards.Weather
 import com.sh1vvy.companion.cards.deckOf
 import com.sh1vvy.companion.cards.withPhoneAlarm
 import com.sh1vvy.companion.cards.Card
-import com.sh1vvy.companion.cards.CardDeckView
 import com.sh1vvy.companion.cards.CardKind
 import com.sh1vvy.companion.cards.CardPrefs
-import com.sh1vvy.companion.cards.CardStage
 import com.sh1vvy.companion.cards.Customize
 import com.sh1vvy.companion.cards.DeliveryCard
+import com.sh1vvy.companion.cards.JournalCard
 import com.sh1vvy.companion.cards.MovieCard
 import com.sh1vvy.companion.cards.PlaybackCard
 import com.sh1vvy.companion.cards.Push
@@ -118,10 +119,7 @@ class CardsPictures {
         StandbyLayout(
             time = clock(at, h24), line = "Sunday, 27 December", faceLabel = "", lightAngle = lightAngleAt(at.toLocalTime()),
             pose = { pose }, drift = { drift }, ink = { ink },
-            cards = CardStage({ compact }) { unit ->
-                CardDeckView(places, card, at, 0L, h24, unit, reveal = { compact }, ink = { cardInk },
-                    modifier = Modifier.captureSemantics(probe), active = active)
-            },
+            cards = cardStage(card, at, h24, compact, cardInk, Modifier.captureSemantics(probe), active),
         )
     }
 
@@ -134,9 +132,7 @@ class CardsPictures {
             time = "9:10", line = "Speaking", keepLine = true, faceLabel = "", lightAngle = lightAngleAt(morning.toLocalTime()),
             pose = { FacePose().talking(0.4, 0f, 0f, 1f, 0.6f) },
             drift = { Offset(1f, 1f) }, ink = { 0.6f }, lineInk = { 0.85f },
-            cards = CardStage({ 1f }) { unit ->
-                CardDeckView(listOf(card), card, morning, 0L, false, unit, reveal = { 1f }, ink = { 0.92f })
-            },
+            cards = cardStage(card, morning),
         )
     }
 
@@ -200,12 +196,11 @@ class CardsPictures {
     @Test fun museReminder() {
         val probe = SemanticsProbe()
         card("museReminder", museReminder, places = all + museReminder, probe = probe)
-        val rail = probe.nodes.filter { Props.Selected in it.config }
-        val reminders = rail.filter { it.config[Props.ContentDescription].single().startsWith("Reminder") }
-        assertEquals(listOf("Reminder 1 of 2", "Reminder 2 of 2"), reminders.map { it.config[Props.ContentDescription].single() })
-        assertEquals(reminders.last(), rail.single { it.config[Props.Selected] })
-        assertEquals("Reminder 2 of 2", probe.nodes.single { Props.PaneTitle in it.config }.config[Props.PaneTitle])
-        assertEquals(1f, probe.nodes.single { it.id == rail.first().parentId }.config[Props.TraversalIndex])
+        val pane = probe.nodes.single { Props.PaneTitle in it.config }
+        assertEquals("Reminder", pane.config[Props.PaneTitle])
+        assertEquals(1f, pane.config[Props.TraversalIndex])
+        assertEquals(listOf("Back to standby"), pane.config[SemanticsActions.CustomActions].map { it.label })
+        assertEquals(1, probe.nodes.count { it.config.getOrNull(Props.ContentDescription) == listOf("Remind me") })
     }
     @Test fun museReminderKept() = card("museReminderKept", museReminder.copy(kept = true), places = all + museReminder)
     @Test fun talkingReminderSet() = talking("talkingReminderSet", museReminder.copy(title = "Stretch", at = morning.plusMinutes(20), kept = true))
@@ -266,7 +261,7 @@ class CardsPictures {
 
     @Test fun movieLongest() {
         val longestMovie = MovieCard(
-            "ml", "Everything Everywhere All at Once", "INOX Junction Mall City Centre",
+            "ml", "Everything Everywhere All at Once", "INOX Garden Mall City Centre",
             LocalDate.of(2026, 12, 30),
             listOf(LocalTime.of(10, 15), LocalTime.of(14, 30), LocalTime.of(18, 45), LocalTime.of(22, 30)),
             "Dolby Atmos · English",
@@ -275,35 +270,31 @@ class CardsPictures {
     }
     @Test fun dockedControls() {
         paparazzi.unsafeUpdateConfig(docked)
-        val probe = SemanticsProbe()
-        val places = all + movieTicket
-        card("dockedAlarm", alarm, places = places, drift = Offset(-1f, -1f), probe = probe)
-        val rail = probe.nodes.filter { Props.Selected in it.config }
-        assertEquals(places.size + 1, rail.size)
-        val targetPx = 48 * 420 / 160
-        rail.forEach {
-            val bounds = it.bounds
-            check(bounds.width >= targetPx && bounds.height >= targetPx) { "Small rail target $bounds" }
-            check(bounds.left >= 0 && bounds.right <= docked.screenWidth && bounds.top >= 0 && bounds.bottom <= docked.screenHeight)
-        }
+        card("dockedAlarm", alarm, drift = Offset(-1f, -1f))
         talking("dockedTalkingPlayback", song)
         talking("dockedTalkingToday", today)
+        talking("dockedTalkingReminder", museReminder)
     }
 
-    /** Sideways, at both drift extremes, every tappable thing on a card is a full finger wide and on screen. */
-    @Test fun dockedTargets() {
-        paparazzi.unsafeUpdateConfig(docked)
+    /** Either way up, at both drift extremes, every touch a card offers is a full finger wide and on screen. */
+    @Test fun touchTargets() {
         val targetPx = 48 * 420 / 160
-        listOf(alarm, song, reminder).forEachIndexed { i, shown ->
-            listOf(Offset(-1f, -1f), Offset(1f, 1f)).forEachIndexed { j, drift ->
-                val probe = SemanticsProbe()
-                card("dockedTargets$i$j", shown, drift = drift, probe = probe)
-                val taps = probe.nodes.filter { SemanticsActions.OnClick in it.config }
-                check(taps.size >= 2) { "Expected the close target and the rail on ${shown.kind}" }
-                taps.forEach {
-                    val b = it.bounds
-                    check(b.width >= targetPx - 1 && b.height >= targetPx - 1) { "Small target $b on ${shown.kind}" }
-                    check(b.left >= 0 && b.right <= docked.screenWidth && b.top >= 0 && b.bottom <= docked.screenHeight) { "Off screen $b" }
+        for ((way, device) in listOf("upright" to onePlus7, "docked" to docked)) {
+            paparazzi.unsafeUpdateConfig(device)
+            listOf(alarm to 1, song to 3, reminder to 2, JournalCard("j", today.day, emptyList()) to 1).forEachIndexed { i, (shown, touches) ->
+                listOf(Offset(-1f, -1f), Offset(1f, 1f)).forEachIndexed { j, drift ->
+                    val probe = SemanticsProbe()
+                    card("${way}Targets$i$j", shown, drift = drift, probe = probe)
+                    val taps = probe.nodes.filter { SemanticsActions.OnClick in it.config }
+                    assertEquals("$way ${shown.kind}", touches, taps.size)
+                    val reach = taps + probe.nodes.filter { SemanticsActions.SetProgress in it.config }
+                    assertEquals(if (shown == song) touches + 1 else touches, reach.size)
+                    reach.forEach {
+                        val b = it.bounds
+                        check(b.width >= targetPx - 1 && b.height >= targetPx - 1) { "Small target $b on ${shown.kind}" }
+                        check(b.left >= 0 && b.right <= device.screenWidth && b.top >= 0 && b.bottom <= device.screenHeight) { "Off screen $b" }
+                    }
+                    for (a in reach.indices) for (c in a + 1 until reach.size) check(!reach[a].bounds.overlaps(reach[c].bounds)) { "Touches overlap on ${shown.kind}" }
                 }
             }
         }
@@ -421,6 +412,14 @@ class CardsPictures {
                 onChange = {}, onDone = {}, modifier = Modifier.captureSemantics(probe))
         }
         assertEquals("Customize", probe.nodes.single { Props.PaneTitle in it.config }.config[Props.PaneTitle])
+        val names = listOf("Hearth") + ClockGallery.map { it.label }
+        val choices = probe.nodes.filter {
+            it.config.getOrNull(Props.Role) == Role.RadioButton &&
+                it.config.getOrNull(Props.Text)?.singleOrNull()?.text in names
+        }
+        assertEquals(names, choices.map { it.config[Props.Text].single().text })
+        assertEquals("Hearth", choices.single { it.config[Props.Selected] }.config[Props.Text].single().text)
+        assertEquals(true, choices.all { SemanticsActions.OnClick in it.config })
         val columns = listOf("Cards", "Standby").map { title ->
             val heading = probe.nodes.single {
                 Props.Heading in it.config && it.config.getOrNull(Props.Text)?.singleOrNull()?.text == title

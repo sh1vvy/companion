@@ -20,7 +20,7 @@ import kotlinx.coroutines.delay
 /**
  * The rotation shell: the chosen clock full screen, then (only when there's something to say) [words] with the
  * same clock small in the corner, then the clock again. It drifts and dims like the rest of standby: the whole
- * picture travels with [drift] (-1 to 1 on each axis, ±32 dp across and ±20 dp up and down, standby's sideways
+ * picture travels with [drift] (-1 to 1 on each axis, ±8 dp across and ±20 dp up and down, standby's sideways
  * drift) and is lit at [ink], 0 to 1, read while drawing.
  *
  * Motion is only the 1.2 s flow between the two; at rest nothing animates.
@@ -53,7 +53,7 @@ fun ClockStandby(
 }
 
 /** Standby's sideways drift, so a clock face burns in no more than the Hearth clock does. */
-internal val CLOCK_DRIFT_X = 32.dp
+internal val CLOCK_DRIFT_X = 8.dp
 internal val CLOCK_DRIFT_Y = 20.dp
 
 /** 0 with the clock full screen, 1 with it in the corner. Follows [rotationAt] on the wall clock. */

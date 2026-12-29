@@ -38,6 +38,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.util.lerp
 import com.sh1vvy.companion.R
+import com.sh1vvy.companion.face.Characters
+import com.sh1vvy.companion.face.rememberCharacters
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -98,11 +100,12 @@ fun ClockScreen(
 ) {
     val measurer = rememberTextMeasurer(cacheSize = 48)
     val density = LocalDensity.current
+    val chars = rememberCharacters()
     val avatar = remember { mutableStateOf(Rect.Zero) }
     Box(modifier.fillMaxSize().clearAndSetSemantics {}) {
         Canvas(Modifier.fillMaxSize()) {
             val u = min(size.width / FRAME_W, size.height / FRAME_H)
-            val kit = Kit(measurer, density, u, Offset((size.width - FRAME_W * u) / 2, (size.height - FRAME_H * u) / 2))
+            val kit = Kit(measurer, chars, density, u, Offset((size.width - FRAME_W * u) / 2, (size.height - FRAME_H * u) / 2))
             val at = drawClockScreen(kit, face, moment, mood, words, labels, rotation().coerceIn(0f, 1f), shift)
             if (at != avatar.value) avatar.value = at
         }
@@ -131,7 +134,10 @@ private const val CORNER_TOP = 40f
  * Sizes become text units through the density without the font scale, like the Hearth clock: clocks fit the
  * screen, not the font setting.
  */
-internal class Kit(val measurer: TextMeasurer, val density: Density, val u: Float, val origin: Offset) {
+internal class Kit(val measurer: TextMeasurer, val chars: Characters, val density: Density, val u: Float, val origin: Offset) {
+    /** A character cell's px per dp here: the phone's own on a full screen, smaller in a preview. */
+    val cell get() = u * FRAME_W / 936f
+
     fun at(x: Float, y: Float) = Offset(origin.x + x * u, origin.y + y * u)
 
     fun style(
@@ -163,7 +169,7 @@ internal class Kit(val measurer: TextMeasurer, val density: Density, val u: Floa
     fun h(layout: TextLayoutResult) = layout.size.height / u
 
     /** The same frame drawn [scale] times smaller with its top-left at [corner] (screen pixels). */
-    fun scaled(scale: Float, corner: Offset) = Kit(measurer, density, u * scale, corner)
+    fun scaled(scale: Float, corner: Offset) = Kit(measurer, chars, density, u * scale, corner)
 }
 
 /** Draws [layout] with its first baseline at ([x], [baseline]); [align] 0 is left, 1 right, 0.5 centred. */
@@ -174,7 +180,7 @@ internal fun DrawScope.put(kit: Kit, layout: TextLayoutResult, x: Float, baselin
 }
 
 private fun Kit.label(text: AnnotatedString, color: Color = ClockInk.dim, maxWidth: Float? = null) =
-    line(text, style(SpaceGrotesk, FontWeight.Normal, 15f, color, tracking = 0.14f), maxWidth)
+    line(text, style(GeistMono, FontWeight.Normal, 15f, color, tracking = 0.14f), maxWidth)
 
 private fun Kit.label(text: String, color: Color = ClockInk.dim, maxWidth: Float? = null) =
     label(AnnotatedString(text.uppercase()), color, maxWidth)
@@ -270,7 +276,7 @@ private fun dotCore(kit: Kit, m: ClockMoment, mood: CloudMood): Core {
         put(k, hour, 0f, baseline)
         val cloudX = k.w(hour) + DOT_GAP
         val cloudY = baseline - INTER_CAP * DOT_SIZE / 2 - DOT_CLOUD * CLOUD_ASPECT / 2
-        drawCloud(mood, k.at(cloudX, cloudY), DOT_CLOUD * k.u)
+        drawCloud(k.chars, mood, k.at(cloudX, cloudY), DOT_CLOUD * k.u, k.cell)
         put(k, k.line(m.minute, s), cloudX + DOT_CLOUD + DOT_GAP, baseline)
     }
 }
@@ -301,7 +307,7 @@ private const val TALL_DOT = 54f
 
 private fun tallCore(kit: Kit, m: ClockMoment, room: Float): Core {
     fun numerals(k: Kit, size: Float) = k.style(InterTight, FontWeight.Black, size, ClockInk.ink, tracking = -0.02f, scaleX = TALL_SQUEEZE)
-    val pmStyle = { k: Kit -> k.style(SpaceGrotesk, FontWeight.Medium, 46f, ClockInk.ink, tracking = 0.04f) }
+    val pmStyle = { k: Kit -> k.style(GeistMono, FontWeight.Medium, 46f, ClockInk.ink, tracking = 0.04f) }
     val st = numerals(kit, TALL_SIZE)
     val digitsW = kit.w(kit.line(m.hour, st)) + kit.w(kit.line(m.minute, st)) + TALL_GAP * 2 + TALL_DOT + 12f
     val pmW = m.meridiem?.let { kit.w(kit.line(it, pmStyle(kit))) + 6f } ?: 0f
@@ -320,13 +326,13 @@ private fun tallCore(kit: Kit, m: ClockMoment, room: Float): Core {
         val minute = k.line(m.minute, s)
         val minuteX = dotX + dot + (TALL_GAP + 6f) * r
         put(k, minute, minuteX, h)
-        m.meridiem?.let { put(k, k.line(it, pmStyle(k)), minuteX + k.w(minute) + 6f, GROTESK_CAP * 46f) }
+        m.meridiem?.let { put(k, k.line(it, pmStyle(k)), minuteX + k.w(minute) + 6f, MONO_CAP * 46f) }
     }
 }
 
 private fun DrawScope.pill(kit: Kit, text: String, right: Float, bottom: Float, red: Boolean, a: Float): Float {
     if (a <= 0f) return 0f
-    val layout = kit.line(text, kit.style(SpaceGrotesk, FontWeight.Normal, 15f, if (red) Color.White else ClockInk.ink, tracking = 0.04f), 300f)
+    val layout = kit.line(text, kit.style(GeistMono, FontWeight.Normal, 15f, if (red) Color.White else ClockInk.ink, tracking = 0.04f), 300f)
     val w = kit.w(layout) + 24f
     val h = 30f
     val topLeft = kit.at(right - w, bottom - h)
@@ -343,14 +349,14 @@ private fun tallPills(m: ClockMoment) = listOfNotNull(m.next?.let { it to true }
 private fun DrawScope.tallFace(kit: Kit, m: ClockMoment, mood: CloudMood, a: Float): Placed {
     val pills = tallPills(m)
     val pillsW = pills.maxOfOrNull { (text, _) ->
-        kit.w(kit.line(text, kit.style(SpaceGrotesk, FontWeight.Normal, 15f, ClockInk.ink, tracking = 0.04f), 300f)) + 24f
+        kit.w(kit.line(text, kit.style(GeistMono, FontWeight.Normal, 15f, ClockInk.ink, tracking = 0.04f), 300f)) + 24f
     } ?: 0f
     val room = min(1060f, FRAME_W - 88f - if (pills.isEmpty()) 0f else pillsW + 30f)
     val core = tallCore(kit, m, room)
     var bottom = FRAME_H - 44f
     for ((text, red) in pills) bottom -= pill(kit, text, FRAME_W - 44f, bottom, red, a) + 10f
     // The cloud peeks in from the right edge.
-    drawCloud(mood, kit.at(FRAME_W + 22f - 72f, 236f), 72f * kit.u, a)
+    drawCloud(kit.chars, mood, kit.at(FRAME_W + 22f - 72f, 236f), 72f * kit.u, kit.cell, a)
     return Placed(core, 44f, FRAME_H - 44f - core.h, fixed(kit, FRAME_W + 22f - 72f, 236f, 72f))
 }
 
@@ -362,7 +368,7 @@ private const val WORD_ROOM = 1064f
 private fun wordCore(kit: Kit, m: ClockMoment): Core {
     val (hour, minutes) = spelled(m.time)
     fun heavy(k: Kit, size: Float) = k.style(InterTight, FontWeight.SemiBold, size, ClockInk.ink, tracking = -0.06f)
-    fun light(k: Kit, size: Float) = k.style(InterTight, FontWeight.Light, size, ClockInk.lilac, tracking = -0.06f)
+    fun light(k: Kit, size: Float) = k.style(InterTight, FontWeight.Light, size, ClockInk.pale, tracking = -0.06f)
     val widest = max(kit.w(kit.line(hour, heavy(kit, WORD_SIZE))), kit.w(kit.line(minutes, light(kit, WORD_SIZE))))
     val size = WORD_SIZE * min(1f, WORD_ROOM / widest)
     val first = 0.80f * size
@@ -378,11 +384,11 @@ private fun DrawScope.wordFace(kit: Kit, m: ClockMoment, mood: CloudMood, labels
     put(kit, kit.label(dateLabel(m)), FRAME_W - EDGE, TOP_LINE, 1f, a)
     val bottom = m.next?.let { "${labels.next} · $it" } ?: weatherLine(m)
     bottom?.let {
-        put(kit, kit.line(it, kit.style(SpaceGrotesk, FontWeight.Normal, 22f, ClockInk.dim), 900f), 58f, BOTTOM_LINE, alpha = a)
+        put(kit, kit.line(it, kit.style(GeistMono, FontWeight.Normal, 22f, ClockInk.dim), 900f), 58f, BOTTOM_LINE, alpha = a)
     }
     val cloudX = FRAME_W - EDGE - 72f
     val cloudY = FRAME_H - 40f - 72f * CLOUD_ASPECT
-    drawCloud(mood, kit.at(cloudX, cloudY), 72f * kit.u, a)
+    drawCloud(kit.chars, mood, kit.at(cloudX, cloudY), 72f * kit.u, kit.cell, a)
     return Placed(wordCore(kit, m), 50f, 66f, fixed(kit, cloudX, cloudY, 72f))
 }
 
@@ -423,8 +429,8 @@ private fun DrawScope.standByFace(kit: Kit, m: ClockMoment, mood: CloudMood, lab
             hair(RAIL, top + 30f + kit.h(title) + 30f, RAIL_W, 1f)
         }
         val cloudY = FRAME_H - 44f - 58f * CLOUD_ASPECT
-        drawCloud(mood, kit.at(RAIL, cloudY), 58f * kit.u, a)
-        put(kit, kit.line(labels.resting, kit.style(SpaceGrotesk, FontWeight.Normal, 15f, ClockInk.dim), RAIL_W - 74f), RAIL + 74f, cloudY + 32f, alpha = a)
+        drawCloud(kit.chars, mood, kit.at(RAIL, cloudY), 58f * kit.u, kit.cell, a)
+        put(kit, kit.line(labels.resting, kit.style(GeistMono, FontWeight.Normal, 15f, ClockInk.dim), RAIL_W - 74f), RAIL + 74f, cloudY + 32f, alpha = a)
     }
     val y = ((FRAME_H - 60f) / 2 - core.h / 2).coerceAtLeast(EDGE)
     return Placed(core, 44f, y, fixed(kit, RAIL, FRAME_H - 44f - 58f * CLOUD_ASPECT, 58f))
@@ -434,22 +440,22 @@ private fun DrawScope.standByFace(kit: Kit, m: ClockMoment, mood: CloudMood, lab
 
 private const val DIAL_SIZE = 460f
 
-private fun blobCore(m: ClockMoment): Core = Core(DIAL_SIZE, DIAL_SIZE) { k, small ->
-    drawDial(m.time.hour, m.time.minute, k.at(0f, 0f), DIAL_SIZE * k.u, eyes = !small)
+private fun blobCore(m: ClockMoment): Core = Core(DIAL_SIZE, DIAL_SIZE) { k, _ ->
+    drawDial(k.chars, m.time.hour, m.time.minute, k.at(0f, 0f), DIAL_SIZE * k.u, k.cell)
 }
 
 private fun DrawScope.blobFace(kit: Kit, m: ClockMoment, a: Float): Placed {
     put(kit, kit.line(m.digits, kit.style(InterTight, FontWeight.SemiBold, 118f, ClockInk.ink, tracking = -0.055f)), 720f, 246f, alpha = a)
     put(kit, kit.label(dateLabel(m, m.meridiem?.let { " · $it" }.orEmpty())), 726f, 296f, alpha = a)
-    m.next?.let { put(kit, kit.block(it, kit.style(SpaceGrotesk, FontWeight.Normal, 17f, ClockInk.dim), 380f, 2), 726f, 346f, alpha = a) }
+    m.next?.let { put(kit, kit.block(it, kit.style(GeistMono, FontWeight.Normal, 17f, ClockInk.dim), 380f, 2), 726f, 346f, alpha = a) }
     weatherLine(m)?.let { put(kit, kit.label(it, maxWidth = 380f), 726f, BOTTOM_LINE, alpha = a) }
-    // The dial is the cloud, with its own eyes: no second avatar. A tap on the dial is a tap on the face.
+    // The dial is the cloud: no second avatar. A tap on the dial is a tap on the face.
     return Placed(blobCore(m), 120f, 40f) { corner, scale ->
         Rect(corner, Size(DIAL_SIZE * kit.u * scale, DIAL_SIZE * kit.u * scale))
     }
 }
 
-// ---------- Night: one dim violet, thin numerals, no accent ----------
+// ---------- Night: one dim grey, thin numerals, no accent ----------
 
 private const val NIGHT_SIZE = 250f
 
@@ -464,7 +470,7 @@ private fun DrawScope.nightFace(kit: Kit, m: ClockMoment, mood: CloudMood, label
     m.alarm?.let { put(kit, kit.label("${labels.alarm} $it", ClockInk.nightLow), EDGE, BOTTOM_LINE, alpha = a) }
     m.meridiem?.let { put(kit, kit.label(it, ClockInk.nightLow), FRAME_W - EDGE, BOTTOM_LINE, 1f, a) }
     val cloudX = (FRAME_W - 52f) / 2
-    drawCloud(mood, kit.at(cloudX, 400f), 52f * kit.u, a * 0.55f)
+    drawCloud(kit.chars, mood, kit.at(cloudX, 400f), 52f * kit.u, kit.cell, a * 0.55f)
     return Placed(core, (FRAME_W - core.w) / 2, 160f, fixed(kit, cloudX, 400f, 52f))
 }
 
@@ -473,21 +479,28 @@ private fun DrawScope.nightFace(kit: Kit, m: ClockMoment, mood: CloudMood, label
 /** Draws the words and returns where their cloud is. */
 private fun DrawScope.drawWords(kit: Kit, words: RotationWords, labels: ClockLabels, a: Float): Rect {
     val rise = (1f - a) * 24f
-    drawCloud(CloudMood.Up, kit.at(EDGE, 44f + rise), 46f * kit.u, a)
+    // Keep the face beside the message, large enough to tap even at the smaller docked sizes.
+    val cloud = kit.at(64f, 176f + rise)
+    val diameter = 208f * kit.u
+    drawCloud(kit.chars, CloudMood.Up, cloud, diameter, kit.cell, a)
     val label = buildAnnotatedString {
         append(labels.muse.uppercase() + " · ")
-        withStyle(SpanStyle(color = ClockInk.ink)) { append(words.label.uppercase()) }
+        withStyle(SpanStyle(color = ClockInk.pale)) { append(words.label.uppercase()) }
     }
-    put(kit, kit.label(label, maxWidth = 600f), EDGE + 58f, 70f + rise, alpha = a)
-    val headline = kit.block(words.headline, kit.style(InterTight, FontWeight.SemiBold, 112f, ClockInk.ink, tracking = -0.05f), 1060f, 2)
-    val top = 150f + rise
-    put(kit, headline, 52f, top + headline.firstBaseline / kit.u, alpha = a)
-    words.detail?.let {
-        val detail = kit.block(it, kit.style(InterTight, FontWeight.Normal, 38f, ClockInk.dim, tracking = -0.025f), 900f, 2)
-        val dTop = top + kit.h(headline) + 22f
-        put(kit, detail, 58f, dTop + detail.firstBaseline / kit.u, alpha = a)
+    val headline = kit.block(words.headline,
+        kit.style(InterTight, FontWeight.ExtraBold, 98f, ClockInk.ink, tracking = -0.045f), 794f, 2)
+    val detail = words.detail?.let {
+        kit.block(it, kit.style(InterTight, FontWeight.Light, 42f, ClockInk.pale, tracking = -0.02f), 790f, 2)
     }
-    return Rect(kit.at(EDGE, 44f), Size(46f * kit.u, 46f * CLOUD_ASPECT * kit.u))
+    val height = kit.h(headline) + (detail?.let { kit.h(it) + 10f } ?: 0f)
+    val top = 292f - height / 2f + rise
+    put(kit, kit.label(label, maxWidth = 550f), 320f, top - 18f, alpha = a)
+    put(kit, headline, 316f, top + headline.firstBaseline / kit.u, alpha = a)
+    if (detail != null) {
+        val dTop = top + kit.h(headline) + 10f
+        put(kit, detail, 320f, dTop + detail.firstBaseline / kit.u, alpha = a)
+    }
+    return Rect(cloud, Size(diameter, diameter * CLOUD_ASPECT))
 }
 
 /**

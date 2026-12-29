@@ -46,6 +46,38 @@ class DeckStateTest {
         }
     }
 
+    @Test fun aLongListTurnsRoundOnceByItselfAndStartsAgainOnlyWhenItChanges() = withDeck {
+        fun films(count: Int) = AnswerCard(MUSE_SLOT, "Films", rows = List(count) { AnswerCard.Row("Film $it") })
+        deck.keepUp(listOf(films(9)))
+        assertFalse(deck.turn())
+        deck.show(films(9))
+        deck.pages = 3
+        assertTrue(deck.turn(byItself = true))
+        assertEquals(1, deck.page)
+        deck.keepUp(listOf(films(9)))
+        assertEquals(1, deck.page)
+        assertTrue(deck.turn(byItself = true))
+        assertFalse(deck.turnedAll)
+        assertTrue(deck.turn(byItself = true))
+        assertTrue(deck.page == 0 && deck.turnedAll)
+        // A tap starts it going again.
+        assertTrue(deck.turn())
+        assertTrue(deck.page == 1 && !deck.turnedAll)
+        deck.keepUp(listOf(films(4)))
+        assertTrue(deck.page == 0 && deck.pages == 1)
+        deck.openCustomize()
+        deck.pages = 2
+        assertFalse(deck.turn())
+        frames(200)
+    }
+
+    @Test fun aListFromMuseStaysUntilEveryPageHasBeenSeen() {
+        val many = AnswerCard(MUSE_SLOT, "Films", rows = List(24) { AnswerCard.Row("Film $it") })
+        assertTrue(readingMs(many) >= 8 * PAGE_MS)
+        assertTrue(readingMs(Push("", "Hi")) <= 30_000)
+        assertTrue(CardPrefs.RecedeChoices.all { it * 1000L > PAGE_MS })
+    }
+
     @Test fun repeatedRestocksAndDismissalsBetweenFramesLeaveOnlyTheLatestSelection() = withDeck {
         val shelf = Shelf()
         repeat(300) { i ->

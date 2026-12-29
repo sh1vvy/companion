@@ -5,10 +5,11 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import com.sh1vvy.companion.R
+import com.sh1vvy.companion.Scheme
 
 /**
- * Inter Tight for words and numerals, Space Grotesk for labels: sharp, not rounded (shivvy, 27 Dec). Both SIL OFL
- * 1.1 from github.com/google/fonts (`ofl/intertight`, `ofl/spacegrotesk`), licences in `assets/licenses/`. Shipped
+ * Inter Tight for words and numerals: sharp, not rounded (shivvy, 27 Dec). SIL OFL
+ * 1.1 from github.com/google/fonts (`ofl/intertight`), licences in `assets/licenses/`. Shipped
  * as static instances cut from the variable files with `tools/clock-font-instances.sh`, so phones and Paparazzi
  * draw the same letters with no runtime variation.
  */
@@ -21,27 +22,22 @@ internal val InterTight = FontFamily(
     Font(R.font.inter_tight_black, FontWeight.Black),
 )
 
-internal val SpaceGrotesk = FontFamily(
-    Font(R.font.space_grotesk_regular, FontWeight.Normal),
-    Font(R.font.space_grotesk_medium, FontWeight.Medium),
-)
+/** For small labels: times, dates, states. SIL OFL 1.1, from github.com/vercel/geist-font. */
+internal val GeistMono = FontFamily(Font(R.font.geist_mono_regular, FontWeight.Normal))
 
 /** Cap heights as a share of the font size, from each font's OS/2 table: digits stand this tall. */
 internal const val INTER_CAP = 1490f / 2048f
-internal const val GROTESK_CAP = 0.70f
+internal const val MONO_CAP = 0.71f
 
-/**
- * The gallery's colours: lavender-white on true black, violet for the avatar and quiet tones, and one red that's
- * kept for what matters (the next thing, the analog pivot). Night uses a single dim violet and no red at all.
- */
+/** The clocks' colours: the app's ink and grey on true black, and the one red for the next thing. */
 internal object ClockInk {
-    val ink = Color(0xFFEDE9FF)
-    val dim = Color(0xFF8E86B4)
-    val low = Color(0xFF4F477A)
-    val lilac = Color(0xFFB9AEFF)
-    val red = Color(0xFFEB0028)
-    val hair = Color(0x24B9AEFF)
-    val pill = Color(0x47EDE9FF)
-    val night = Color(0xFF3B3370)
-    val nightLow = Color(0xFF2F2856)
+    val ink = Scheme.onSurface
+    val dim = Scheme.onSurfaceVariant
+    val low = Color(0xFF5A5A57)
+    val pale = Scheme.primary
+    val red = Scheme.error
+    val hair = Color(0x24F4F4F1)
+    val pill = Color(0x47F4F4F1)
+    val night = Color(0xFF3E3E3C)
+    val nightLow = Color(0xFF323230)
 }

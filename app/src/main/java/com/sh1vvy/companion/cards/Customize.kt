@@ -44,8 +44,6 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import com.sh1vvy.companion.BuildConfig
 import com.sh1vvy.companion.R
-import com.sh1vvy.companion.clocks.ClockFace
-import com.sh1vvy.companion.clocks.ClockGallery
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -97,7 +95,7 @@ fun Customize(
                 BasicText(title, Modifier.weight(1f).semantics { heading() }, style = M3Type.HeadlineEmphasized)
                 M3Button(stringResource(R.string.done), ButtonKind.Tonal, Modifier.padding(start = 16.dp), onClick = onDone)
             }
-            BasicText(stringResource(R.string.customize_about), Modifier.padding(start = 20.dp, top = 4.dp), style = M3Type.Supporting)
+            ClockPicker(prefs.clockFace, h24) { face -> onChange { copy(clockFace = face) } }
             if (wide) {
                 Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                     Column(Modifier.weight(1f).semantics { isTraversalGroup = true }) { cards(); music(); display(); wind() }
@@ -144,27 +142,11 @@ private fun StandbyGroup(prefs: CardPrefs, h24: Boolean, onChange: (CardPrefs.()
     Section(stringResource(R.string.standby)) {
         SwitchItem(stringResource(R.string.customize_24h), h24) { onChange { copy(clock24 = !(clock24 ?: h24)) } }
         SwitchItem(stringResource(R.string.customize_alarm), prefs.showAlarm) { onChange { copy(showAlarm = !showAlarm) } }
-        ClockFaceChoices(prefs.clockFace) { face -> onChange { copy(clockFace = face) } }
         BasicText(stringResource(R.string.customize_recede), Modifier.padding(top = 12.dp, bottom = 12.dp), style = M3Type.BodyLarge)
         ConnectedChoices(CardPrefs.RecedeChoices, prefs.recedeAfterS, { s ->
             if (s < 60) pluralStringResource(R.plurals.seconds, s, s) else pluralStringResource(R.plurals.minutes, s / 60, s / 60)
         }, Modifier.padding(bottom = 12.dp)) { onChange { copy(recedeAfterS = it) } }
     }
-
-/** Hearth (the usual clock) or a face from the gallery, in two connected rows so each name keeps its room. */
-@Composable
-private fun ClockFaceChoices(chosen: ClockFace?, onChoose: (ClockFace?) -> Unit) {
-    BasicText(stringResource(R.string.customize_clock_face), Modifier.padding(top = 12.dp), style = M3Type.BodyLarge)
-    BasicText(
-        stringResource(R.string.customize_clock_face_about), Modifier.padding(top = 2.dp, bottom = 12.dp),
-        style = M3Type.Supporting,
-    )
-    val options = listOf<ClockFace?>(null) + ClockGallery
-    val hearth = stringResource(R.string.clock_hearth)
-    for (row in options.chunked(4)) {
-        ConnectedChoices(row, chosen, { it?.label ?: hearth }, Modifier.padding(bottom = 8.dp), onChoose)
-    }
-}
 
 @Composable
 private fun CallsGroup(prefs: CardPrefs, onChange: (CardPrefs.() -> CardPrefs) -> Unit) = Section(stringResource(R.string.customize_ring)) {

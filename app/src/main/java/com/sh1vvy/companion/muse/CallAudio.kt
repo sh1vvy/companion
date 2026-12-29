@@ -27,7 +27,12 @@ import kotlin.math.sqrt
  * must be waiting before sound starts never apply, and even the shortest word is heard.
  */
 @Keep
-class CallAudio(private val context: Context, private val onSpeaking: (Boolean) -> Unit) {
+class CallAudio(
+    private val context: Context,
+    /** shivvy talked over Muse, which has just gone quiet. From the microphone's thread. */
+    private val onCut: () -> Unit = {},
+    private val onSpeaking: (Boolean) -> Unit,
+) {
     private val guard = Any()
     private var closed = false
     private var opened = false
@@ -40,6 +45,11 @@ class CallAudio(private val context: Context, private val onSpeaking: (Boolean) 
     private var suppressor: NoiseSuppressor? = null
     private var route: Route? = null
     private var record: AudioRecord? = null
+    /** The call's own microphone, already recording, for [listen] to move to. */
+    private var better: AudioRecord? = null
+    // Which threads have started. Each lets its own device go.
+    private var hears = false
+    private var talks = false
     private var track: AudioTrack? = null
     private var focus: AudioFocusRequest? = null
 
@@ -54,22 +64,26 @@ class CallAudio(private val context: Context, private val onSpeaking: (Boolean) 
     private var captureLimit = CAPTURE_FRAMES
 
     /**
-     * Shown each captured frame after the call has it, silence while Muse is speaking so its own voice isn't
-     * taken for shivvy's. Must be quick and must not keep or change the frame; anything it throws is ignored.
+     * Given exactly what Muse hears, frame for frame: silence in place of its own voice, and the whole start of a word
+     * said over it or right after it. Must be quick and must not change the frame; anything it throws is ignored.
      */
     @Volatile var tap: ((ByteArray) -> Unit)? = null
 
     /** False if the microphone or speaker can't be had. Closed before it opened counts as fine: nobody's waiting. */
     fun open(listening: AudioRecord? = null): Boolean {
+        var spare: AudioRecord? = null   // the call's own microphone, until something else is there to let it go
         try {
-            // A wake passes its running recorder directly to the call. Keep up to ten seconds
-            // of post-detection speech while connecting, then go back to the usual small queue.
+            // A wake passes its running recorder directly to the call, and it's read from now on, so nothing said
+            // straight after the name is lost. Keep up to ten seconds of it while connecting, then go back to the
+            // usual small queue.
             if (listening != null) {
                 val alreadyClosed = synchronized(guard) {
                     // WakeInput has transferred ownership, even if hang-up won the race.
                     if (closed) true else {
                         record = listening
                         captureLimit = RATE * 2 * 10 / FRAME_BYTES
+                        opened = true
+                        hears = true
                         false
                     }
                 }
@@ -78,23 +92,31 @@ class CallAudio(private val context: Context, private val onSpeaking: (Boolean) 
                     runCatching { listening.release() }
                     return true
                 }
+                Thread({ listen(listening) }, "call-microphone").start()
             }
             // Before the microphone opens: the echo canceller only gets the speaker's signal as its
             // reference on the communication route, and some phones pick their input processing then.
             val held = Route.take(context)
             synchronized(guard) { if (closed) { held?.restore(); return true } else route = held }
-            val mic = listening ?: openMicrophone() ?: return false
+            // A wake's recorder hears far voices best but has no echo canceller, and adding one to it does nothing on
+            // some phones: Muse's own voice then drowns shivvy's. So the call opens its own beside it and [listen]
+            // moves over as soon as that has sound. If it can't, the wake's carries on.
+            val own = openMicrophone()
+            val mic = own ?: listening ?: return false
+            spare = own
             synchronized(guard) {
-                if (closed) {
-                    if (listening == null) mic.release()
-                    return true
-                }
-                record = mic
+                if (closed) return true
+                if (listening == null) { record = own; spare = null }
             }
             val out = openSpeaker()
-            synchronized(guard) { if (closed) { out.release(); return true } else track = out }
-            // Also attach to an already running wake recorder. Some ROMs advertise an
-            // effect but refuse creation or enabling. The software check always runs.
+            synchronized(guard) {
+                if (closed) {
+                    out.release()
+                    return true
+                }
+                track = out
+            }
+            // Some ROMs advertise an effect but refuse creation or enabling. The software check always runs.
             val effect = runCatching {
                 if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(mic.audioSessionId) else null
             }.getOrNull()
@@ -102,23 +124,35 @@ class CallAudio(private val context: Context, private val onSpeaking: (Boolean) 
                 if (NoiseSuppressor.isAvailable()) NoiseSuppressor.create(mic.audioSessionId) else null
             }.getOrNull()
             synchronized(guard) {
-                if (closed) { effect?.release(); quieter?.release(); return true }
+                if (closed) {
+                    effect?.release()
+                    quieter?.release()
+                    return true
+                }
                 aec = effect
                 suppressor = quieter
                 runCatching { effect?.setEnabled(true) }
                 runCatching { quieter?.setEnabled(true) }
             }
             requestFocus()
-            if (listening == null) mic.startRecording()
+            own?.startRecording()
             out.play()
-            synchronized(guard) { if (closed) return true else opened = true }
-            Thread({ listen(mic) }, "call-microphone").start()
+            synchronized(guard) {
+                if (closed) return true
+                if (listening != null) { better = own; spare = null }
+                opened = true
+                hears = true
+                talks = true
+            }
+            if (listening == null) Thread({ listen(mic) }, "call-microphone").start()
             Thread({ speak(out) }, "call-speaker").start()
             return true
         } catch (e: RuntimeException) {   // IllegalState, UnsupportedOperation, Security
             val gone = synchronized(guard) { closed }
             if (!gone) Log.w(TAG, "call audio wouldn't start (${e.javaClass.simpleName})")
             return gone
+        } finally {
+            runCatching { spare?.release() }
         }
     }
 
@@ -158,12 +192,14 @@ class CallAudio(private val context: Context, private val onSpeaking: (Boolean) 
         val mic: AudioRecord?
         val out: AudioTrack?
         val request: AudioFocusRequest?
-        val threads: Boolean
+        val spare: AudioRecord?
+        val threads: Pair<Boolean, Boolean>
         val held: Route?
         synchronized(guard) {
             if (closed) return
             closed = true
-            threads = opened
+            threads = hears to talks
+            spare = better; better = null
             cutPending = false
             runCatching { aec?.release() }
             runCatching { suppressor?.release() }
@@ -180,40 +216,64 @@ class CallAudio(private val context: Context, private val onSpeaking: (Boolean) 
         // Stopping them makes a blocked read or write return; each thread then lets its own device go.
         runCatching { mic?.stop() }
         runCatching { out?.pause(); out?.flush() }
-        if (!threads) {
-            runCatching { mic?.release() }
-            runCatching { out?.release() }
-        }
+        runCatching { spare?.stop() }
+        runCatching { spare?.release() }
+        if (!threads.first) runCatching { mic?.release() }
+        if (!threads.second) runCatching { out?.release() }
         runCatching { request?.let { context.getSystemService(AudioManager::class.java)?.abandonAudioFocusRequest(it) } }
         held?.restore()
     }
 
-    private fun listen(mic: AudioRecord) {
+    /** Moves to the call's own microphone the moment it has something, partway through [frame]. */
+    private fun moveOver(from: AudioRecord, frame: ByteArray): Pair<AudioRecord, Int> {
+        val to = synchronized(guard) { better } ?: return from to 0
+        val n = to.read(frame, 0, frame.size, AudioRecord.READ_NON_BLOCKING)
+        if (n <= 0) return from to 0
+        synchronized(guard) {
+            if (closed || better !== to) return from to 0
+            better = null
+            record = to
+        }
+        runCatching { from.stop() }
+        runCatching { from.release() }
+        return to to n
+    }
+
+    private fun listen(first: AudioRecord) {
+        var mic = first
         try {
             runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO) }
+            val sent = ArrayList<ByteArray>()
             while (isOpen()) {
                 val frame = ByteArray(FRAME_BYTES)
-                var filled = 0
+                val (now, had) = moveOver(mic, frame)
+                mic = now
+                var filled = had
                 while (filled < frame.size) {
                     val n = mic.read(frame, filled, frame.size - filled)
                     if (n <= 0) return
                     filled += n
                 }
                 val loud = rms(frame)
+                sent.clear()
                 if (!speaking) level = loudness(loud)
+                val cutNow: Boolean
                 synchronized(guard) {
                     if (closed) return
                     val cut = detector.input(frame, loud, speaking) { pcm ->
                         if (captured.size >= captureLimit) captured.removeFirst()
                         captured.addLast(pcm)
+                        sent.add(pcm)
                     }
                     if (cut) {
                         cutPending = true
                         queue.clear()
                         flushTrack = true
                     }
+                    cutNow = cut
                 }
-                tap?.let { runCatching { it(if (speaking) SILENT_FRAME else frame) } }
+                if (cutNow) onCut()
+                tap?.let { sent.forEach { pcm -> runCatching { it(pcm) } } }
             }
         } catch (e: RuntimeException) {
             if (isOpen()) Log.w(TAG, "call audio stopped (${e.javaClass.simpleName})")
@@ -298,7 +358,6 @@ class CallAudio(private val context: Context, private val onSpeaking: (Boolean) 
         const val AUDIBLE = BargeIn.AUDIBLE
         /** A breath between sentences isn't the end of speaking. */
         const val PAUSE_BYTES = RATE * 2 * 6 / 10
-        val SILENT_FRAME = ByteArray(FRAME_BYTES)
         // A voice call, not media: Android's echo canceller takes this stream as its reference.
         val Speech: AudioAttributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
@@ -434,11 +493,19 @@ internal fun loudness(rms: Float): Float = ((20 * log10(rms.coerceAtLeast(1f)) -
 
 // The screen asks for the permission before it starts a call; a refusal here is caught in open().
 @SuppressLint("MissingPermission")
-internal fun openMicrophone(): AudioRecord? {
+/**
+ * @param forItsName listening for Hey Muse, often from across the room. The plain source: on the OnePlus 7 the
+ * recognition source and the call's both go through a noise filter meant for a mouth close by, and in a quiet room pass
+ * on about a twentieth of what the plain one does. A call that follows opens its own, with the echo canceller.
+ */
+internal fun openMicrophone(forItsName: Boolean = false): AudioRecord? {
     val least = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
     if (least <= 0) return null
-    // The first one takes the speaker's echo out, where the phone can.
-    for (source in intArrayOf(MediaRecorder.AudioSource.VOICE_COMMUNICATION, MediaRecorder.AudioSource.MIC)) {
+    // The call's takes the speaker's echo out, where the phone can.
+    val sources = listOfNotNull(
+        MediaRecorder.AudioSource.MIC.takeIf { forItsName }, MediaRecorder.AudioSource.VOICE_COMMUNICATION, MediaRecorder.AudioSource.MIC.takeIf { !forItsName },
+    )
+    for (source in sources) {
         val mic = AudioRecord(
             source, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(least, FRAME_BYTES * 5),
         )

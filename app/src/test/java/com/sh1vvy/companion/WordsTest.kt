@@ -1,6 +1,5 @@
 package com.sh1vvy.companion
 
-import com.sh1vvy.companion.muse.WordFeed
 import com.sh1vvy.companion.muse.to16k
 import com.sh1vvy.companion.muse.wordsOf
 import org.junit.Assert.assertEquals
@@ -9,42 +8,11 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 class WordsTest {
-    @Test fun `words come out lowercase, plain and drawable`() {
-        assertEquals(listOf("what's", "the", "cafe", "doing", "at", "9"), wordsOf("What’s the café doing at 9?"))
-        assertEquals(listOf("rock", "n", "roll"), wordsOf("rock-'n'-roll"))
+    @Test fun `words come out as they were said, without the punctuation around them`() {
+        assertEquals(listOf("What’s", "the", "café", "doing", "at", "9"), wordsOf("What’s the café doing at 9?"))
+        assertEquals(listOf("rock-'n'-roll", "5:30"), wordsOf("\"rock-'n'-roll\" 5:30,"))
+        assertEquals(listOf("আজ", "কী", "আছে"), wordsOf("আজ কী আছে?"))
         assertEquals(emptyList<String>(), wordsOf("  …  "))
-    }
-
-    @Test fun `partials stream immediately and correct the tail in place`() {
-        val revisions = mutableListOf<String>()
-        val feed = WordFeed { revisions.add(it) }
-        assertEquals(listOf("what"), feed.partial("what"))
-        assertEquals(listOf("on"), feed.partial("what's on"))
-        assertEquals(emptyList<String>(), feed.partial("what's on"))
-        assertEquals(listOf("to"), feed.partial("what's on to"))
-        assertEquals(emptyList<String>(), feed.final("what's on today"))
-        assertEquals("today", revisions.last())
-        // The next utterance starts over.
-        assertEquals(listOf("thanks"), feed.final("thanks"))
-    }
-
-    @Test fun `a revision never repeats a word`() {
-        val feed = WordFeed()
-        assertEquals(listOf("put", "the", "kettle"), feed.partial("put the kettle"))
-        assertEquals(emptyList<String>(), feed.partial("but"))
-        assertEquals(listOf("on"), feed.final("put the kettle on"))
-    }
-
-    @Test fun `rapid recognizer stops discard the partial count before each restart`() {
-        var revisions = 0
-        val feed = WordFeed { revisions++ }
-        repeat(50) {
-            assertEquals(3, feed.partial("a b c").size)
-            feed.reset()
-            feed.reset()
-            assertEquals(1, feed.final("d").size)
-        }
-        assertEquals(0, revisions)
     }
 
     @Test fun `24 kHz becomes 16 kHz`() {

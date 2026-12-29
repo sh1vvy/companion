@@ -80,14 +80,32 @@ class CallPictures {
         this.night = night
         dim = 1f - 0.65f * night
         val words = ArrayDeque(listOf(0.35f to "put", 0.6f to "the", 0.85f to "kettle", 1.15f to "on"))
+        val so = mutableListOf<String>()
         var t = 0f
         while (t < 1.55f) {
-            while (words.isNotEmpty() && words.first().first <= t) hear(words.removeFirst().second)
-            voice = ListeningTest.speech(this.time)
-            advance(1f / 60, width, height, 2.625f)
+            while (words.isNotEmpty() && words.first().first <= t) {
+                so += words.removeFirst().second
+                hear(so, done = false)
+            }
+            voice = ListeningTest.speech(t.toDouble())
+            advance(1f / 60)
             t += 1f / 60
         }
     }
+
+    /** Muse part of the way through an answer, the last word still in the air. */
+    private fun answering() = Listening().apply {
+        replying = true
+        say("Done. Lunch is at one, and Ana knows.\n")
+        repeat(165) { advance(1f / 60) }
+    }
+
+    @Test fun answeringDocked() {
+        paparazzi.unsafeUpdateConfig(docked)
+        inCall("answeringDocked", "Speaking", FacePose(wake = 1f).talking(1.2, 0f, 0f, 1f, 0.8f), "0:21", listening = answering())
+    }
+
+    @Test fun answeringPortrait() = inCall("answering", "Speaking", FacePose(wake = 1f).talking(1.2, 0f, 0f, 1f, 0.8f), "0:21", listening = answering())
 
     @Test fun cameraOff() = inCall("cameraOff", "I’m listening", FacePose(wake = 1f), "0:04", camera = State.Off)
 

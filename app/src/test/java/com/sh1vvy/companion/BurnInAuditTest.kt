@@ -19,13 +19,9 @@ import app.cash.paparazzi.Snapshot
 import app.cash.paparazzi.SnapshotHandler
 import com.android.resources.Density
 import com.android.resources.ScreenOrientation
-import com.sh1vvy.companion.cards.CardDeckView
-import com.sh1vvy.companion.cards.CardStage
 import com.sh1vvy.companion.cards.Glyph
 import com.sh1vvy.companion.cards.JOURNAL_CARD
 import com.sh1vvy.companion.cards.JournalCard
-import com.sh1vvy.companion.cards.TodayCard
-import com.sh1vvy.companion.cards.WeatherCard
 import com.sh1vvy.companion.face.FacePose
 import com.sh1vvy.companion.face.poseAt
 import com.sh1vvy.companion.face.talking
@@ -129,17 +125,6 @@ class BurnInAuditTest {
 
     private fun List<NodeInfo>.boundsOfSwitch(): Rect =
         first { node -> node.config.getOrNull(SemanticsProperties.Role) == Role.Switch }.bounds
-
-    private fun List<NodeInfo>.boundsOfRail(): Rect {
-        val dots = filter { SemanticsProperties.Selected in it.config }.map { it.bounds }
-        assertTrue("expected rail dots", dots.size >= 2)
-        return Rect(
-            left = dots.minOf { it.left },
-            top = dots.minOf { it.top },
-            right = dots.maxOf { it.right },
-            bottom = dots.maxOf { it.bottom },
-        )
-    }
 
     private fun luminance(img: CapturedImage, rect: Rect, pad: Int = 0): Double {
         val x0 = (rect.left.toInt() - pad).coerceIn(0, img.width - 1)
@@ -324,7 +309,7 @@ class BurnInAuditTest {
             var t = 0f
             while (t < 1.2f) {
                 voice = 0.8f
-                advance(1f / 60f, 1080f, 2340f, 2.625f)
+                advance(1f / 60)
                 t += 1f / 60f
             }
         }
@@ -353,19 +338,18 @@ class BurnInAuditTest {
         assertDrifts("call end button", cornerA.nodes.boundsOfDescription("End the call"), cornerB.nodes.boundsOfDescription("End the call"))
         val (hxA, _) = centroid(cornerA.image, hillBand, pad = 0)
         val (hxB, _) = centroid(cornerB.image, hillBand, pad = 0)
-        assertTrue("listening field must shift horizontally with drift ($hxA vs $hxB)", abs(hxB - hxA) > 40.0)
+        assertTrue("listening field must shift horizontally with drift ($hxA vs $hxB)", abs(hxB - hxA) > 30.0)   // 16 dp from side to side, less what the edges cut off
     }
 
     @Test
-    fun cardsRailsAndEveningJournalPromptObeyDisplayInkAndDrift() {
+    fun eveningJournalPromptObeysDisplayInkAndDrift() {
         val zone = ZoneId.of("Asia/Kolkata")
         val day = LocalDate.of(2026, 12, 27)
         // 22:04 is before the 22:30 bedtime, so night == false when the evening journal prompt appears.
         val evening = ZonedDateTime.of(day, LocalTime.of(22, 4), zone)
-        val weather = WeatherCard("w", "Contai", 23, "Clear")
-        val today = TodayCard("t", day, listOf(TodayCard.Event(LocalTime.of(10, 0), "Review")))
         val prompt = JournalCard(JOURNAL_CARD, day, emptyList(), evening = true)
-        val places = listOf(weather, today, prompt)
+
+        val asked = "Journal  Sunday, 27 Dec. What got in the way today?. One line is enough. Small things count."
 
         fun checkOrientation(label: String) {
             fun draw(drift: Offset = Offset.Zero, care: Float = 1f) = render {
@@ -373,9 +357,7 @@ class BurnInAuditTest {
                     time = "22:04", line = "Sunday, 27 December", faceLabel = "Face",
                     lightAngle = lightAngleAt(evening.toLocalTime()), pose = { FacePose() },
                     drift = { drift }, ink = { 0.82f }, displayInk = { care },
-                    cards = CardStage({ 1f }) { unit ->
-                        CardDeckView(places, prompt, evening, 0L, true, unit, reveal = { 1f }, ink = { 0.92f })
-                    },
+                    cards = cardStage(prompt, evening, h24 = true),
                 )
             }
 
@@ -386,17 +368,16 @@ class BurnInAuditTest {
             val cornerA = draw(drift = Offset(-1f, -1f))
             val cornerB = draw(drift = Offset(1f, 1f))
 
-            val headline = base.nodes.boundsOfText("What got in the way today?")
-            val writePill = base.nodes.boundsOfText("Write it down")
-            val rail = base.nodes.boundsOfRail()
+            val words = base.nodes.boundsOfDescription(asked)
+            val write = base.nodes.boundsOfDescription("Write it down")
 
-            for ((name, rect) in listOf("journal prompt headline" to headline, "journal write pill" to writePill, "card rail" to rail)) {
+            for ((name, rect) in listOf("journal prompt" to words, "journal write" to write)) {
                 assertDims("$label $name micro-dim", base.image, micro.image, rect, 0.93f)
                 assertDims("$label $name idle-dim", base.image, idle.image, rect, 0.84f)
                 assertDims("$label $name idle+dip", base.image, both.image, rect, 0.84f * 0.93f)
             }
-            assertDrifts("$label journal prompt", cornerA.nodes.boundsOfText("What got in the way today?"), cornerB.nodes.boundsOfText("What got in the way today?"))
-            assertDrifts("$label card rail", cornerA.nodes.boundsOfRail(), cornerB.nodes.boundsOfRail())
+            assertDrifts("$label journal prompt", cornerA.nodes.boundsOfDescription(asked), cornerB.nodes.boundsOfDescription(asked))
+            assertDrifts("$label journal write", cornerA.nodes.boundsOfDescription("Write it down"), cornerB.nodes.boundsOfDescription("Write it down"))
         }
 
         checkOrientation("portrait")
@@ -460,9 +441,7 @@ class BurnInAuditTest {
                 drift = { Offset.Zero }, ink = { 0.64f },
                 digitOffset = Offset.Zero,
                 displayInk = { lerp(care, 1f, 1f) },
-                cards = CardStage({ 1f }) { unit ->
-                    CardDeckView(listOf(prompt), prompt, nightAt, 0L, true, unit, reveal = { 1f }, ink = { CARD_NIGHT_INK })
-                },
+                cards = cardStage(prompt, nightAt, h24 = true, ink = CARD_NIGHT_INK),
             )
         }
         assertImagesIdentical(drawNightCard(1f).image, drawNightCard(0.84f * 0.93f).image)

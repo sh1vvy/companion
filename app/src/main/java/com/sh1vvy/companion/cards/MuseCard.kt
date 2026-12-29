@@ -1,5 +1,6 @@
 package com.sh1vvy.companion.cards
 
+import com.sh1vvy.companion.face.Form
 import org.json.JSONObject
 import java.time.LocalDate
 import java.time.LocalTime
@@ -28,6 +29,7 @@ internal fun museCard(json: String, now: ZonedDateTime = ZonedDateTime.now(), de
         "reminder" -> decodeReminder(now)
         "delivery" -> decodeDelivery()
         "movie" -> decodeMovie()
+        "answer" -> decodeAnswer()
         "generic" -> optText("text", TEXT_LIMIT)?.let { Push(optText("title", TITLE_LIMIT).orEmpty(), it) }
         else -> null
     }
@@ -58,7 +60,7 @@ private fun JSONObject.decodeToday(now: ZonedDateTime): TodayCard? {
             if (size >= MAX_TODAY_EVENTS) break
             val row = raw.optJSONObject(i) ?: continue
             val title = row.optText("title", TITLE_LIMIT) ?: continue
-            add(TodayCard.Event(row.optTime("at"), title))
+            add(TodayCard.Event(row.optTime("at"), title, row.optTime("was")))
         }
     }
     return TodayCard(MUSE_SLOT, optDate("date") ?: now.toLocalDate(), events)
@@ -111,15 +113,7 @@ private fun JSONObject.decodeDelivery(): DeliveryCard? {
 
 private fun JSONObject.decodeMovie(): MovieCard? {
     val title = optText("title", TITLE_LIMIT) ?: return null
-    val timings = optJSONArray("timings")?.let { items ->
-        buildList {
-            for (i in 0 until items.length()) {
-                if (size >= MAX_MOVIE_TIMINGS) break
-                val value = if (items.isNull(i)) null else items.opt(i) as? String
-                value?.trim()?.let { runCatching { LocalTime.parse(it) }.getOrNull() }?.let(::add)
-            }
-        }
-    } ?: emptyList()
+    val timings = optTimes("timings", MAX_MOVIE_TIMINGS)
     return MovieCard(
         MUSE_SLOT,
         title,
@@ -130,6 +124,36 @@ private fun JSONObject.decodeMovie(): MovieCard? {
         optText("seats", TITLE_LIMIT),
         optText("screen", TITLE_LIMIT),
     )
+}
+
+private fun JSONObject.decodeAnswer(): AnswerCard? {
+    val title = optText("title", TITLE_LIMIT) ?: return null
+    fun JSONObject.whenAt(key: String) = optTime(key)?.let(AnswerCard.When::At) ?: optText(key, TITLE_LIMIT)?.let(AnswerCard.When::Words)
+    return AnswerCard(
+        MUSE_SLOT, title, optText("topic", TITLE_LIMIT), optText("note", DETAIL_LIMIT),
+        optObjectRows("rows", MAX_ROWS) {
+            val text = optText("text", TITLE_LIMIT) ?: return@optObjectRows null
+            AnswerCard.Row(
+                text, whenAt("at") ?: whenAt("label"), optTimes("times", MAX_ROW_TIMES), optText("note", TITLE_LIMIT),
+                whenAt("was"), optBoolStrict("pick") ?: false,
+            )
+        },
+        optObjectRows("facts", MAX_FACTS) {
+            AnswerCard.Fact(optText("label", TITLE_LIMIT) ?: return@optObjectRows null, optText("value", TITLE_LIMIT) ?: return@optObjectRows null)
+        },
+        optText("look", TITLE_LIMIT)?.let { look -> Form.entries.firstOrNull { it.name.equals(look, ignoreCase = true) } },
+    )
+}
+
+private fun JSONObject.optTimes(key: String, limit: Int): List<LocalTime> {
+    val items = optJSONArray(key) ?: return emptyList()
+    return buildList {
+        for (i in 0 until items.length()) {
+            if (size >= limit) break
+            val value = if (items.isNull(i)) null else items.opt(i) as? String
+            value?.trim()?.let { runCatching { LocalTime.parse(it) }.getOrNull() }?.let(::add)
+        }
+    }
 }
 
 private fun JSONObject.fallbackPush(component: String): Push? {
@@ -186,8 +210,11 @@ private const val TITLE_LIMIT = 40
 private const val DETAIL_LIMIT = 80
 private const val TEXT_LIMIT = 160
 private const val MAX_WEATHER_HOURS = 5
-private const val MAX_TODAY_EVENTS = 3
+private const val MAX_TODAY_EVENTS = 16
+private const val MAX_ROWS = 24
+private const val MAX_ROW_TIMES = 12
+private const val MAX_FACTS = 4
 private const val MAX_DELIVERY_STEPS = 3
-private const val MAX_MOVIE_TIMINGS = 4
+private const val MAX_MOVIE_TIMINGS = 12
 private const val MAX_PLAYBACK_S = 86400
 private val TEMP_RANGE = -100..70

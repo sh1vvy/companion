@@ -1,16 +1,20 @@
 package com.sh1vvy.companion.muse
 
+import com.sh1vvy.companion.standby.labelStyle
+import com.sh1vvy.companion.Scheme
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.semantics.Role
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.clickable
 import android.Manifest
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ContainedLoadingIndicator
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.Text
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
@@ -32,7 +36,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -61,7 +64,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -83,12 +85,9 @@ import com.sh1vvy.companion.R
 import com.sh1vvy.companion.face.Avatar
 import com.sh1vvy.companion.face.FacePose
 import com.sh1vvy.companion.face.poseAt
-import com.sh1vvy.companion.standby.CallSymbol
-import com.sh1vvy.companion.standby.CallSymbolIcon
 import com.sh1vvy.companion.standby.Pace
 import com.sh1vvy.companion.standby.RingCallColors
 import com.sh1vvy.companion.standby.RingCallMotion
-import com.sh1vvy.companion.standby.RingCallShapes
 import com.sh1vvy.companion.standby.RingCallType
 import com.sh1vvy.companion.standby.rememberDrift
 import com.sh1vvy.companion.standby.rememberFaceClock
@@ -246,17 +245,10 @@ private fun StepCard(
         },
         label = "step",
     ) { (at, online) ->
-        val tone = stepTone(at, online)
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(RingCallShapes.ExtraLarge)
-                .background(RingCallColors.SurfaceContainerLow)
-                .border(1.dp, RingCallColors.OutlineVariant.copy(alpha = 0.45f), RingCallShapes.ExtraLarge)
-                .padding(horizontal = 24.dp, vertical = if (wide) 18.dp else 28.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            StepHeader(tone, wide)
+        val tone = stepTone(at)
+        // Straight on the black, everything from one left edge.
+        Column(Modifier.fillMaxWidth()) {
+            StepHeader(tone)
             Spacer(Modifier.height(if (wide) 12.dp else 18.dp))
             when (at) {
                 Pairing.NeedsKey, Pairing.WrongKey -> {
@@ -267,26 +259,26 @@ private fun StepCard(
                         wide,
                     )
                     ActionRow {
-                        ExpressiveActionButton(R.string.key_open, CallSymbol.OpenInNew, ButtonTone.Tonal, onOpenKeys)
-                        ExpressiveActionButton(R.string.key_paste, CallSymbol.ContentPaste, ButtonTone.Filled, onPaste)
+                        WordButton(R.string.key_open, ButtonTone.Tonal, onOpenKeys)
+                        WordButton(R.string.key_paste, ButtonTone.Filled, onPaste)
                     }
                 }
                 Pairing.Ready -> {
                     Words(stringResource(R.string.ready_title), stringResource(R.string.ready_body), wide)
                     ActionRow {
-                        ExpressiveActionButton(R.string.ready_start, CallSymbol.Bluetooth, ButtonTone.Filled, onPair)
+                        WordButton(R.string.ready_start, ButtonTone.Filled, onPair)
                     }
                 }
                 Pairing.Opening -> {
                     Words(stringResource(R.string.opening_title), stringResource(R.string.opening_body), wide)
                     ActionRow {
-                        ExpressiveActionButton(R.string.stop, CallSymbol.Close, ButtonTone.Tonal, onStop)
+                        WordButton(R.string.stop, ButtonTone.Tonal, onStop)
                     }
                 }
                 is Pairing.Waiting -> {
                     Words(at.name, stringResource(R.string.waiting_body), wide)
                     ActionRow {
-                        ExpressiveActionButton(R.string.stop, CallSymbol.Close, ButtonTone.Tonal, onStop)
+                        WordButton(R.string.stop, ButtonTone.Tonal, onStop)
                     }
                 }
                 Pairing.Paired -> {
@@ -296,10 +288,7 @@ private fun StepCard(
                         wide,
                     )
                     ActionRow {
-                        ExpressiveActionButton(
-                            R.string.done,
-                            if (online) CallSymbol.CheckCircle else null,
-                            if (online) ButtonTone.Filled else ButtonTone.Tonal,
+                        WordButton(R.string.done, if (online) ButtonTone.Filled else ButtonTone.Tonal,
                             onDone,
                         )
                     }
@@ -315,9 +304,9 @@ private fun StepCard(
                     Words(stringResource(R.string.failed_title), why, wide)
                     ActionRow {
                         if (at.why == Pairing.Why.Offline) {
-                            ExpressiveActionButton(R.string.app_info, CallSymbol.Settings, ButtonTone.Tonal, onAppInfo)
+                            WordButton(R.string.app_info, ButtonTone.Tonal, onAppInfo)
                         }
-                        ExpressiveActionButton(R.string.again, CallSymbol.Refresh, ButtonTone.Filled, onPair)
+                        WordButton(R.string.again, ButtonTone.Filled, onPair)
                     }
                 }
             }
@@ -327,95 +316,45 @@ private fun StepCard(
 
 private enum class ButtonTone { Filled, Tonal }
 
-private data class StepTone(
-    val stepIndex: Int,
-    val symbol: CallSymbol,
-    val container: Color,
-    val iconColor: Color,
-    /** Waiting on the glasses: the badge becomes the Expressive loading indicator. */
-    val working: Boolean = false,
-)
+private class StepTone(val step: Int, val working: Boolean = false)
 
-private fun stepTone(pairing: Pairing, connected: Boolean): StepTone = when (pairing) {
-    Pairing.NeedsKey -> StepTone(0, CallSymbol.Key, RingCallColors.PrimaryContainer, RingCallColors.OnPrimaryContainer)
-    Pairing.WrongKey -> StepTone(0, CallSymbol.Error, RingCallColors.ErrorContainer, RingCallColors.OnErrorContainer)
-    Pairing.Ready -> StepTone(1, CallSymbol.Bluetooth, RingCallColors.PrimaryContainer, RingCallColors.OnPrimaryContainer)
-    Pairing.Opening, is Pairing.Waiting ->
-        StepTone(1, CallSymbol.Bluetooth, RingCallColors.SecondaryContainer, RingCallColors.Primary, working = true)
-    Pairing.Paired -> if (connected) {
-        StepTone(2, CallSymbol.CheckCircle, RingCallColors.TertiaryContainer, RingCallColors.OnTertiaryContainer)
-    } else {
-        StepTone(2, CallSymbol.Bluetooth, RingCallColors.SecondaryContainer, RingCallColors.Primary)
+private fun stepTone(pairing: Pairing): StepTone = when (pairing) {
+    Pairing.NeedsKey, Pairing.WrongKey -> StepTone(1)
+    Pairing.Opening, is Pairing.Waiting -> StepTone(2, working = true)
+    Pairing.Paired -> StepTone(3)
+    else -> StepTone(2)
+}
+
+/** "==#--- 2/3": how far along, drawn like the rest of the small print. While it waits, the red mark wanders. */
+@Composable
+private fun StepHeader(tone: StepTone) {
+    val moving = remember { ValueAnimator.areAnimatorsEnabled() }
+    var wander by remember { mutableIntStateOf(0) }
+    if (tone.working && moving) LaunchedEffect(Unit) { while (true) { delay(240); wander++ } }
+    val mark = when {
+        tone.working && moving -> STEP_BAR / 3 + wander % (STEP_BAR / 3)
+        else -> tone.step * STEP_BAR / 3 - 1
     }
-    is Pairing.Failed -> StepTone(
-        stepIndex = 1,
-        symbol = if (pairing.why == Pairing.Why.Offline) CallSymbol.WifiOff else CallSymbol.Error,
-        container = RingCallColors.ErrorContainer,
-        iconColor = RingCallColors.OnErrorContainer,
+    BasicText(
+        buildAnnotatedString {
+            append("=".repeat(mark))
+            withStyle(SpanStyle(color = Scheme.error)) { append("#") }
+            append("-".repeat(STEP_BAR - 1 - mark) + "  ${tone.step}/3")
+        },
+        Modifier.clearAndSetSemantics {}, style = labelStyle, maxLines = 1,
     )
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun StepHeader(tone: StepTone, wide: Boolean) {
-    val moving = remember { ValueAnimator.areAnimatorsEnabled() }
-    val badgeSize = if (wide) 42.dp else 52.dp
-    val badge = @Composable {
-        if (tone.working && moving) {
-            // The real Material 3 Expressive loading indicator, in the badge's own tones and corners.
-            ContainedLoadingIndicator(
-                Modifier.size(badgeSize).clearAndSetSemantics {},
-                containerColor = tone.container, indicatorColor = tone.iconColor, containerShape = RingCallShapes.Medium,
-            )
-        } else Box(
-            Modifier
-                .size(badgeSize)
-                .clip(RingCallShapes.Medium)
-                .background(tone.container),
-            contentAlignment = Alignment.Center,
-        ) {
-            CallSymbolIcon(tone.symbol, if (wide) 22.dp else 26.dp, tone.iconColor)
-        }
-    }
-    val dots = @Composable {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            for (i in 0..2) {
-                val active = i == tone.stepIndex
-                val done = i < tone.stepIndex
-                val dotColor = when {
-                    active -> RingCallColors.Primary
-                    done -> RingCallColors.Primary.copy(alpha = 0.50f)
-                    else -> RingCallColors.OutlineVariant
-                }
-                Box(
-                    Modifier
-                        .size(width = if (active) 22.dp else 7.dp, height = 7.dp)
-                        .clip(RingCallShapes.Pill)
-                        .background(dotColor),
-                )
-            }
-        }
-    }
-    if (wide) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            badge()
-            dots()
-        }
-    } else {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            badge()
-            Spacer(Modifier.height(14.dp))
-            dots()
-        }
-    }
-}
+private const val STEP_BAR = 15
 
 @Composable
 private fun Words(title: String, body: String, wide: Boolean) {
     BasicText(
         title,
         Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite },
-        style = RingCallType.HeadlineMedium,
+        style = RingCallType.HeadlineMedium.copy(fontSize = 44.sp, lineHeight = 46.sp),
+        autoSize = TextAutoSize.StepBased(26.sp, 44.sp, 1.sp),
+        maxLines = if (' ' in title) 3 else 1,   // a device name shrinks before it breaks
     )
     Spacer(Modifier.height(if (wide) 8.dp else 12.dp))
     BasicText(
@@ -429,42 +368,28 @@ private fun Words(title: String, body: String, wide: Boolean) {
 @Composable
 private fun ActionRow(content: @Composable () -> Unit) {
     FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+        horizontalArrangement = Arrangement.spacedBy(30.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         content()
     }
 }
 
-/** The real Material 3 Expressive button: round at rest, squarer while pressed, in the ring-and-call tones. */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+/** A word to press. The one that moves things along is in full ink. */
 @Composable
-private fun ExpressiveActionButton(
-    @StringRes label: Int,
-    symbol: CallSymbol?,
-    tone: ButtonTone,
-    onClick: () -> Unit,
-) {
-    val filled = tone == ButtonTone.Filled
-    val colors = ButtonDefaults.buttonColors(
-        containerColor = if (filled) RingCallColors.Primary else RingCallColors.SurfaceContainerHigh,
-        contentColor = if (filled) RingCallColors.OnPrimary else RingCallColors.OnSurface,
-    )
-    val content: @Composable RowScope.() -> Unit = {
-        if (symbol != null) {
-            CallSymbolIcon(symbol, 20.dp, LocalContentColor.current)
-            Spacer(Modifier.width(9.dp))
-        }
-        Text(stringResource(label), style = RingCallType.LabelLarge.copy(color = LocalContentColor.current))
-    }
-    val padding = PaddingValues(horizontal = 24.dp, vertical = 14.dp)
-    val sized = Modifier.heightIn(min = 56.dp)
-    if (filled) {
-        Button(onClick, ButtonDefaults.shapes(), sized, colors = colors, contentPadding = padding, content = content)
-    } else {
-        FilledTonalButton(
-            onClick, ButtonDefaults.shapes(), sized, colors = colors,
-            border = BorderStroke(1.dp, RingCallColors.OutlineVariant.copy(alpha = 0.7f)), contentPadding = padding, content = content,
+private fun WordButton(@StringRes label: Int, tone: ButtonTone, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    Box(
+        Modifier.heightIn(min = 56.dp).widthIn(min = 56.dp).clickable(source, null, role = Role.Button, onClick = onClick),
+        Alignment.CenterStart,
+    ) {
+        BasicText(
+            stringResource(label), Modifier.graphicsLayer { alpha = if (pressed) .5f else 1f },
+            style = RingCallType.HeadlineMedium.copy(
+                color = if (tone == ButtonTone.Filled) RingCallColors.OnSurface else RingCallColors.OnSurfaceVariant,
+                fontSize = 24.sp, lineHeight = 30.sp,
+            ),
         )
     }
 }

@@ -49,6 +49,15 @@ class DeckState internal constructor(private val scope: CoroutineScope) {
     var touches by mutableIntStateOf(0)
         private set
 
+    /** Which page of a long list is up, and how many there are. */
+    var page by mutableIntStateOf(0)
+        private set
+    var pages by mutableIntStateOf(1)
+        internal set
+    /** Every page has had its turn, so the first one stays. */
+    internal var turnedAll by mutableStateOf(false)
+        private set
+
     val compact = Animatable(0f)
     val slide = Animatable(0f)
     val drop = Animatable(0f)
@@ -61,14 +70,30 @@ class DeckState internal constructor(private val scope: CoroutineScope) {
 
     fun touched() { touches++ }
 
+    /** The next page of a long list, round to the first again. False when there's only one. */
+    fun turn(byItself: Boolean = false): Boolean {
+        if (showing == null || pages < 2 || customizing || writing) return false
+        page = (page + 1) % pages
+        turnedAll = byItself && page == 0
+        touched()
+        return true
+    }
+
+    private fun toFirstPage() {
+        page = 0
+        pages = 1
+        turnedAll = false
+    }
+
     /**
      * Shows [card], or standby for null. [from] is the side it comes in from: 1 the right, -1 the left, 0 for
      * a card that arrives by itself.
      */
-    fun show(card: Card?, from: Int = 0) {
+    fun show(card: Card?, from: Int = 0, promptly: Boolean = false) {
         // A release belongs to the view the finger started on, even if a ring or removal closes it.
         dragging = false
         val wasOpen = showing != null
+        if (card != null && (card != last || showing != card.id)) toFirstPage()
         showing = card?.id
         if (card != null) last = card
         touched()
@@ -83,7 +108,7 @@ class DeckState internal constructor(private val scope: CoroutineScope) {
             if (card != null) compact.animateTo(1f, spring(dampingRatio = 0.9f, stiffness = 260f))
             // Receding is slow on purpose: it should feel like the room settling, not a door shutting.
             else {
-                compact.animateTo(0f, spring(dampingRatio = 1f, stiffness = 150f))
+                compact.animateTo(0f, spring(dampingRatio = 1f, stiffness = if (promptly) 700f else 150f))
                 if (showing == null) last = null
             }
         }
@@ -95,6 +120,11 @@ class DeckState internal constructor(private val scope: CoroutineScope) {
         customizing = false
         writing = false
         show(null)
+    }
+
+    /** shivvy is talking: the card gives the screen to their words at once. It can still be swiped back to. */
+    fun giveWay() {
+        if (showing != null && !customizing && !writing) show(null, promptly = true)
     }
 
     /** Opens Customize, cancelling any in-flight drag. Ignored while writing a journal entry. */
@@ -178,7 +208,10 @@ class DeckState internal constructor(private val scope: CoroutineScope) {
         places = deck
         val id = showing ?: return
         val now = deck.firstOrNull { it.id == id }
-        if (now == null) show(null) else last = now
+        if (now == null) show(null) else {
+            if (now.pageable != last?.pageable) toFirstPage()
+            last = now
+        }
     }
 
     internal fun startDrag() {
@@ -280,6 +313,12 @@ fun rememberDeck(
         delay(prefs.recedeAfterS * 1000L)
         state.close()
     }
+    // Long lists turn by themselves, once through. Any touch gives the page its full time again.
+    LaunchedEffect(state.showing, state.touches, state.pages, state.turnedAll, state.customizing, state.writing) {
+        if (state.showing == null || state.pages < 2 || state.turnedAll) return@LaunchedEffect
+        delay(PAGE_MS)
+        state.turn(byItself = true)
+    }
     LaunchedEffect(state.customizing, state.touches) {
         if (!state.customizing) return@LaunchedEffect
         delay(CUSTOMIZE_MS)
@@ -292,6 +331,9 @@ fun rememberDeck(
     }
     return state
 }
+
+/** What a page number belongs to: the list itself, whatever else about the card is refreshed. */
+private val Card.pageable: Any get() = when (this) { is AnswerCard -> rows; is TodayCard -> events; is MovieCard -> timings; else -> id }
 
 /** Swipes sideways between standby and the cards, and down back to standby. Taps pass straight through. */
 fun Modifier.cardSwipes(deck: DeckState, customize: () -> Boolean): Modifier = pointerInput(deck) {

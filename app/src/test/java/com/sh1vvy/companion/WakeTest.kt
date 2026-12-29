@@ -29,7 +29,7 @@ class WakeTest {
     }
 
     @Test fun invitationAndCallHaveExclusiveUse() {
-        for (call in listOf(Call.Ringing(1), Call.Starting, Call.On.Listening, Call.On.Thinking, Call.On.Speaking))
+        for (call in listOf(Call.Ringing(1), Call.Starting, Call.Heard, Call.On.Listening, Call.On.Thinking, Call.On.Speaking))
             assertFalse(canListen(true, true, Link.Connected, call))
         assertTrue(canListen(true, true, Link.Connected, Call.Missed))
         assertTrue(canListen(true, true, Link.Connected, Call.Failed(Call.Why.Unreachable)))
@@ -41,56 +41,67 @@ class WakeTest {
         return buffer.array()
     }
 
-    @Test fun steadyRoomAndSilenceStayUnchanged() {
-        for (level in listOf(0, 35, 200)) {
-            val gain = WakeGain()
-            gain.apply(frame(0))
-            repeat(100) {
-                val pcm = frame(level)
-                gain.apply(pcm)
-                assertEquals(level.toFloat(), rms(pcm), 0f)
-            }
+    @Test fun everySoundIsLiftedTheSameSoWordsKeepTheirShape() {
+        val gain = WakeGain()
+        // A quiet room, a soft phrase rising and falling, and the room again.
+        for (level in List(50) { 20 } + listOf(60, 150, 240, 90, 300, 40) + List(10) { 20 }) {
+            assertEquals(level * 4f, rms(frame(level).also(gain::apply)), 0f)
         }
+        assertEquals("silence stays silence", 0f, rms(frame(0).also(gain::apply)), 0f)
     }
 
-    @Test fun quietPhraseGetsBoundedGainOnlyAboveRoom() {
-        val gain = WakeGain()
-        gain.apply(frame(40))
-        assertEquals(100f, rms(frame(100).also(gain::apply)), 0f)
-        val onset = rms(frame(240).also(gain::apply))
-        assertTrue(onset > 240f && onset < 480f)
-        repeat(20) { assertEquals(480f, rms(frame(240).also(gain::apply)), 0f) }
-        gain.apply(frame(40))
-        assertEquals(40f, rms(frame(40).also(gain::apply)), 0f)
-    }
-
-    @Test fun loudOnsetCannotWrap() {
+    @Test fun aLoudVoiceEasesItDownAtOnceAndItComesBackSlowly() {
         val gain = WakeGain()
         gain.apply(frame(20))
-        gain.apply(frame(200))
+        repeat(5) { assertEquals(24_000f, rms(frame(12_000).also(gain::apply)), 2f) }
+        val after = List(200) { rms(frame(100).also(gain::apply)) }
+        assertTrue(after.first() < 210f)
+        assertTrue("never jumps", after.zipWithNext().all { (a, b) -> b - a in 0f..3f })
+        assertTrue("back within eight seconds", after.last() > 370f)
+    }
+
+    @Test fun theRoomShowsOnlyAboveItsOwnQuietAndSettles() {
+        val gain = WakeGain()
+        fun loud(level: Int) = frame(level).let(gain::apply).let { gain.loud }
+        assertEquals("nothing to compare with yet", 0, loud(100))
+        repeat(50) { assertEquals("a steady hum is quiet", 0, loud(100)) }
+        assertEquals(4, loud(4_000))
+        assertEquals(listOf(3, 2, 1, 0, 0), List(5) { loud(100) })
+        repeat(20) { loud(0) }
+        repeat(20) { loud(3) }
+        assertEquals("a near-silent room never stirs", 0, loud(20))
+    }
+
+    @Test fun fullScaleCannotWrap() {
+        val gain = WakeGain()
+        gain.apply(frame(20))
         val loud = frame(32_767)
-        ByteBuffer.wrap(loud).order(ByteOrder.LITTLE_ENDIAN).putShort(Short.MIN_VALUE)
-        assertTrue(loud.copyOf().also(gain::apply).contentEquals(loud))
+        val samples = ByteBuffer.wrap(loud).order(ByteOrder.LITTLE_ENDIAN).putShort(0, Short.MIN_VALUE)
+        gain.apply(loud)
+        for (i in 0 until FRAME_BYTES / 2) assertTrue(if (i % 2 == 0 && i > 0) samples.getShort(2 * i) > 0 else samples.getShort(2 * i) < 0)
     }
 
-    @Test fun isolatedPeakLimitsTheWholeRamp() {
+    @Test fun anIsolatedPeakLowersTheWholeFrame() {
         val gain = WakeGain()
         gain.apply(frame(20))
-        gain.apply(frame(200))
         val burst = frame(100)
         val samples = ByteBuffer.wrap(burst).order(ByteOrder.LITTLE_ENDIAN)
         samples.putShort(FRAME_BYTES - 2, -20_000)
         gain.apply(burst)
-        assertEquals(-30_000, samples.getShort(FRAME_BYTES - 2).toInt())
+        assertEquals(-24_000.0, samples.getShort(FRAME_BYTES - 2).toDouble(), 2.0)
+        assertEquals(120, samples.getShort(0).toInt())
     }
 
-    @Test fun shortRunsCannotRetryForeverButHealthyStreamRearms() {
+    @Test fun shortRunsSlowDownButHealthyStreamRearms() {
         val recovery = WakeRecovery()
         for (delay in listOf(250L, 1000L, 4000L)) {
             repeat(249) { recovery.frameRead() }
             assertEquals(delay, recovery.retryDelay())
         }
-        assertNull(recovery.retryDelay())
+        repeat(20) {
+            assertEquals(30_000L, recovery.retryDelay())
+            assertTrue(recovery.waiting)
+        }
         repeat(500) { recovery.frameRead() }
         assertEquals(250L, recovery.retryDelay())
     }
@@ -308,7 +319,7 @@ class WakeTest {
         assertEquals(3, h.started.size)
     }
 
-    @Test fun exhaustedRetriesMarkUnavailableWithoutOffFlickerAndHealthyStreamRearms() {
+    @Test fun aBusyMicrophoneKeepsTheChoiceAndIsTriedUntilItComesBack() {
         val h = Harness(enabled = true)
         h.controller.setResumed(true)
         val delays = mutableListOf<Long>()
@@ -320,14 +331,22 @@ class WakeTest {
         }
         assertEquals(listOf(250L, 1_000L, 4_000L), delays)
 
-        // 4th failure exhausts retries -> disables pref and transitions directly to Unavailable.
-        val fourth = h.started.last()
+        // From the 4th on it says so and tries every half minute. Still on, and never flickering.
         h.states.clear()
-        assertFalse(h.controller.onFinished(fourth, detected = false, attemptedCapture = true, paired = true, wanted = true, canBeginCall = true))
-        assertEquals(listOf(false), h.persisted)
-        assertEquals(listOf(Wake.Unavailable), h.states)
+        repeat(5) {
+            val current = h.started.last()
+            assertFalse(h.controller.onFinished(current, detected = false, attemptedCapture = true, paired = true, wanted = true, canBeginCall = true))
+            assertEquals(30_000L, h.retries.last().second)
+            h.controller.onRetryTimer(current)
+        }
+        assertTrue(h.persisted.isEmpty())
+        assertEquals(listOf(Wake.Waiting), h.states)
+        // The microphone comes back.
+        h.controller.onFirstFrame(h.started.last())
+        assertEquals(Wake.Listening, h.controller.state)
 
         // Fresh session: 250 frames read rearms the retry budget back to 250 ms.
+        h.controller.setEnabled(false)
         h.controller.setEnabled(true)
         val fifth = h.started.last()
         assertFalse(h.controller.onFinished(fifth, detected = false, attemptedCapture = true, paired = true, wanted = true, canBeginCall = true))

@@ -8,6 +8,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import sys
 import threading
 import types
@@ -30,26 +31,25 @@ _call = None         # (Kotlin's number for it, event loop, task)
 QUIET_S = 10
 LONGEST_S = 6 * 60 * 60
 
-GUIDE = """# Companion
+GUIDE = """# Dormouse
 
 Portrait or landscape. DayClock can show weather and a rotating line. Dim from 22:30 to 05:00.
 Default weather city: Contai unless the owner specifies another. Live music controls are local and opt-in.
 Hold a card for Customize, including version and optional GitHub updates. Only the owner can install.
 
 `device.health` returns its battery level and whether it is charging.
-To call the owner on Companion, invoke `call.ring` once with {}. It returns ringing or busy.
+To call the owner on Dormouse, invoke `call.ring` once with {}. It returns ringing or busy.
 Rings for up to 30 seconds, off screen only with Ring when I’m closed enabled. Only if the owner answers will the phone start a voice call.
 Camera sharing is unavailable in this build. You cannot turn it on or see the phone’s surroundings. Only the owner may enable it from a foreground call, off by default and reset on leaving.
-Use `cards.show` proactively whenever a glance would help, including while speaking or listening.
-Pick the matching component for any ask so Companion renders the right retro card:
+Use `cards.show` proactively whenever a glance helps, also while talking. Give the parts; Dormouse lays them out:
 """ + card_components.EXAMPLES + """
-Omit component for generic; unknown component names with readable text also fall back to generic.
-Use printable single lines up to 40 chars (detail 80, text 160); longer text or extra items are trimmed cleanly.
-Use local HH:MM and optional YYYY-MM-DD date (today by default for today/reminder, next occurrence for alarm,
-as given for movie). Up to 5 hours, 3 events (omit at for all day), 3 steps (done defaults true), 4 movie timings
-(one for a ticket stub, several for showtimes). Celsius (-100..70) and seconds (1..86400) are integers.
+answer: title is the answer itself in 2-5 words. Put lists in rows (text, and any of at or label, times, note, was;
+pick the best one), figures in facts (label, value), never in a sentence. look: """ + ", ".join(card_components.LOOKS) + """.
+One card holds the whole answer: a row for every place or thing you say. After moving or swapping plans, show the result again with `was` on each thing moved.
+Single lines up to 40 chars (detail, note 80, text 160). Local HH:MM, dates YYYY-MM-DD (today if left out). Best first: long lists turn in pages.
+Up to 24 rows, 16 events, 12 times, 5 hours, 4 facts, 3 steps. 4 digits in a row are refused: write 1,499.
 Send only public facts (display-only snapshots). Never include secrets, booking codes, private details or transcripts.
-A new card replaces the previous one and expires after 30 seconds or when a call ends. Acceptance doesn't guarantee visibility.
+A new card replaces the previous one and expires after 30 seconds (long lists later) or when a call ends. Acceptance doesn't guarantee visibility.
 Use `cards.clear` with {} to dismiss it. No card, calendar, alarm, reminder or playback data is returned.
 """ + phone_reminders.GUIDE + """There is no shell or file access.
 """
@@ -249,7 +249,7 @@ class PhoneStatus:
         "description": "The companion phone's battery level and whether it is charging.",
         "required": {}, "optional": {},
     }, "call.ring": {
-        "description": "Ring Companion for up to 30 seconds. The owner must answer to start a call.",
+        "description": "Ring Dormouse for up to 30 seconds. The owner must answer to start a call.",
         "required": {}, "optional": {},
     }}
 
@@ -353,7 +353,7 @@ def connect(files_dir, display_name, events):
         _use_workers()
         service = Companion(
             identity=identity.load_or_create(), executor=PhoneStatus(events), sdk_token=config.sdk_token(),
-            display_name=display_name, model_id="sh1vvy-companion", model_name="Companion", guide=guide(events),
+            display_name=display_name, model_id="sh1vvy-companion", model_name="Dormouse", guide=guide(events),
         )
         with _guard:
             _connection = (asyncio.get_running_loop(), service)
@@ -430,9 +430,10 @@ def listen_for_wake(native_dir, microphone):
 
     _quiet_logs()
     os.environ["MUSE_WAKEWORD_LIBRARY"] = os.path.join(native_dir, "libmuse_wakeword.so")
-    # Five 30 ms scores above 0.22 on average. High (0.13) more than triples
-    # false wakes in the pinned model evaluation. Keep this choice explicit.
-    with WakeWordDetector(sensitivity="default") as detector, closing(detector.resampler()) as resampler:
+    # Five 30 ms scores above 0.13 on average. Default (0.22) made people shout: it caught about
+    # 40% of soft synthetic voices, and High with WakeGain's steady lift about 65%. The price, in the pinned model's evaluation, is about
+    # 1.4 false wakes an hour of nearby talk or TV, up from 0.4. Keep this choice explicit.
+    with WakeWordDetector(sensitivity="high") as detector, closing(detector.resampler()) as resampler:
         while (frame := microphone.read()) is not None:
             if detector.feed(resampler.feed(bytes(frame))):
                 return True
@@ -484,7 +485,8 @@ class PhoneAudio:
 
 
 class _Thinking:
-    """Boils the call's events down to the one thing the face can't hear for itself: whether Muse is busy."""
+    """Boils the call's events down to what the screen can't hear for itself: whether Muse is busy, and the
+    words it's saying. The words go only to the screen. They're never logged or kept here."""
 
     def __init__(self, events):
         self._events = events
@@ -495,9 +497,24 @@ class _Thinking:
         if self._told:
             self._told = False
             self._events.onThinking(False)
+        self._events.onHush()
 
     def __call__(self, event):
-        from musegadget.voice_call import ResponseDone, ResponseStarted, Working
+        from musegadget.voice_call import (
+            SAMPLE_RATE, AudioChunk, PlaybackFlushed, ResponseDone, ResponseStarted, TranscriptDelta, TranscriptDone, Working,
+        )
+        if isinstance(event, AudioChunk):
+            self._events.onVoice(len(event.pcm) / (SAMPLE_RATE * 2))   # only how long it is, to pace the words
+            return
+        if isinstance(event, PlaybackFlushed):
+            self._events.onHush()   # what was thrown away won't be said
+            return
+        if isinstance(event, TranscriptDelta):
+            self._events.onSpoken(event.text)
+            return
+        if isinstance(event, TranscriptDone):
+            self._events.onSpoken("\n")   # its words have already come; this only ends the reply
+            return
         if isinstance(event, Working):
             self._working = event.working
         elif isinstance(event, ResponseStarted):
@@ -510,12 +527,27 @@ class _Thinking:
             self._events.onThinking(busy)
 
 
-async def _talk(audio, events, wake=False):
+def _side_chat(files_dir):
+    """The Muse chat calls go to, when the owner has given them one of their own: its ID, in the app's private
+    `side_chat` file. None is the main chat."""
+    try:
+        with open(os.path.join(files_dir, "side_chat"), encoding="ascii") as file:
+            chat = file.read(100).strip()
+    except (OSError, ValueError):
+        return None
+    if re.fullmatch(r"[A-Za-z0-9-]{1,64}", chat):
+        return chat
+    if chat:
+        log.warning("the side chat's ID isn't one")
+    return None
+
+
+async def _talk(audio, events, wake=False, chat=None):
     """One call, on a connection of its own to the Muse this phone is paired with."""
     from musegadget import __version__, config, identity, muse_api, server_hosts
     from musegadget.link_client import DeviceDescription, LinkSession
     from musegadget.service import select_vm
-    from musegadget.voice_call import TRANSPORT_READY_TIMEOUT_S, VoiceCall
+    from musegadget.voice_call import TRANSPORT_READY_TIMEOUT_S
 
     def check_wanted():
         # A device can die before the first frame. Kotlin separately ignores
@@ -540,28 +572,59 @@ async def _talk(audio, events, wake=False):
     session = LinkSession(
         noise_host=server_hosts.noise_host(pairing.get("noise_host")),
         vm_id=muse_api.vm_session_id(vm), vm_auth_token=vm["vm_auth_token"], app_id="hatch-web",
-        register_device=False, device=DeviceDescription(node_id, "Companion voice", __version__, commands(events)),
+        register_device=False, device=DeviceDescription(node_id, "Dormouse voice", __version__, commands(events)),
         run_command=partial(_run, events),
         # Unpairing, or pairing with someone else, ends the call.
         owner_guard=lambda: config.pairing_is(owner),
     )
     stop = asyncio.Event()
     connection = asyncio.create_task(session.run(stop))
-    greeting = None
     try:
         await session.wait_transport_ready(TRANSPORT_READY_TIMEOUT_S)
         check_wanted()
+        while True:
+            try:
+                return await _converse(session, node_id, audio, events, wake, chat)
+            except _ChatRefused:
+                # Better a call in the main chat than none. What was said meanwhile is still queued.
+                if connection.done():
+                    raise ConnectionError("the connection closed") from None
+                check_wanted()
+                chat = None
+    finally:
+        stop.set()
+        try:
+            await asyncio.wait_for(connection, 3)
+        except Exception as exc:
+            log.info("call connection closed (%s)", type(exc).__name__)
+
+
+class _ChatRefused(Exception):
+    """Muse wouldn't start a call in the side chat. The log already says what kind of refusal it was."""
+
+
+async def _converse(session, node_id, audio, events, wake, chat):
+    """The call itself, in the side chat [chat] or the main one, on a connection that's up."""
+    from musegadget.streaming import HTTPStatusError
+    from musegadget.voice_call import VoiceCall
+
+    greeting = None
+    try:
         thinking = _Thinking(events)
         # Kotlin gates speaker bleed. SDK half duplex would discard the onset
         # even after a flush, for both device latencies plus its settle time.
-        call = VoiceCall(session, device_id=node_id, half_duplex=False, idle_timeout=QUIET_S, overall_timeout=LONGEST_S,
+        call = VoiceCall(session, device_id=node_id, thread_id=chat, half_duplex=False, idle_timeout=QUIET_S, overall_timeout=LONGEST_S,
                          # No preroll. Count only frames captured after detection.
                          speech_timeout=5.0 if wake else None, speech_after_bytes=0,
                          on_event=thinking)
 
         async def announce():
             await call.ready.wait()
+            if chat:
+                # The SDK checked that Muse named the same one.
+                log.info("the call is in its side chat")
             events.onReady()
+
         async def interrupt():
             thinking.interrupted()
             await call.barge_in()
@@ -571,6 +634,12 @@ async def _talk(audio, events, wake=False):
         try:
             return await call.run(phone, phone, realtime_input=True)
         except Exception as exc:
+            if chat and not call.reason and not call.ready.is_set() and not isinstance(exc, (_AudioStopped, TimeoutError, asyncio.TimeoutError)):
+                if isinstance(exc, HTTPStatusError):
+                    log.warning("the side chat wasn't accepted (HTTP %s); using the main one", exc.status)
+                else:
+                    log.warning("the side chat wasn't accepted (%s); using the main one", type(exc).__name__)
+                raise _ChatRefused from None
             if not call.reason:
                 raise
             # It was already over; only the goodbye went unanswered.
@@ -579,11 +648,6 @@ async def _talk(audio, events, wake=False):
     finally:
         if greeting is not None:
             greeting.cancel()
-        stop.set()
-        try:
-            await asyncio.wait_for(connection, 3)
-        except Exception as exc:
-            log.info("call connection closed (%s)", type(exc).__name__)
 
 
 def talk(files_dir, number, audio, events, wake=False):
@@ -600,7 +664,7 @@ def talk(files_dir, number, audio, events, wake=False):
             _call = (number, asyncio.get_running_loop(), asyncio.current_task())
         if not audio.isOpen():   # ended while Python was starting
             return "hung_up"
-        return await _talk(audio, events, wake)
+        return await _talk(audio, events, wake, _side_chat(files_dir))
 
     try:
         asyncio.run(main())

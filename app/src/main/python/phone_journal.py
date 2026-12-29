@@ -24,7 +24,7 @@ def _body(value):
 _VALID = cc.fields({"title": cc.line(TITLE_CHARS)}, {"body": _body})
 
 SPECS = {"journal.add": {
-    "description": "Add an entry to the owner's journal on Companion, only when they ask. Add only. See device.guide.",
+    "description": "Add an entry to the owner's journal on Dormouse, only when they ask. Add only. See device.guide.",
     "required": {"title": {"type": "string", "description": f"The entry in a line, up to {TITLE_CHARS} characters."}},
     "optional": {"body": {"type": "string", "description": f"More of it in their words, up to {BODY_CHARS} characters."}},
 }}

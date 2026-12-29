@@ -17,6 +17,22 @@ import java.time.*
 // Identity matters even when Muse repeats exactly the same card.
 class Presentation(val card: Card)
 
+/** How long a page of a long list stays up before it turns. */
+const val PAGE_MS = 7_000L
+
+/** Time enough for every page of [card] at its longest, three lines to a page, and a look back at the first. */
+internal fun readingMs(card: Card): Long {
+    val lines = when (card) {
+        is AnswerCard -> card.rows.sumOf { (it.times.size + 3).coerceAtLeast(4) / 4 }
+        is TodayCard -> card.events.size
+        is MovieCard -> (card.timings.size + 3) / 4 * 3
+        else -> 0
+    }
+    // Two events to a page, in a day.
+    val pages = if (card is TodayCard) (lines + 1) / 2 else (lines + 2) / 3
+    return (pages + 1) * PAGE_MS
+}
+
 object Cards {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val current = MutableStateFlow<Presentation?>(null)
@@ -28,7 +44,7 @@ object Cards {
         val update = Presentation(card)
         current.value = update
         expiry = scope.launch {
-            delay(30_000)
+            delay(maxOf(30_000L, readingMs(card)))
             expire(update)
         }
     }

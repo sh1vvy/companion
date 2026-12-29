@@ -18,8 +18,24 @@ class MuseCardTest {
 
         val rows = List(10_000) { """{"title":"event $it"}""" }.joinToString(",")
         val today = decode("""{"component":"today","events":[null,{},$rows]}""") as TodayCard
-        assertEquals(listOf("event 0", "event 1", "event 2"), today.events.map { it.title })
+        assertEquals(List(16) { "event $it" }, today.events.map { it.title })
         assertEquals(MUSE_SLOT, today.id)
+    }
+
+    @Test fun answersDecodeByTheirParts() {
+        val card = decode("""{"component":"answer","title":"Two films","topic":"INOX","look":"Reel","note":"n","rows":[
+            {"text":"Past Lives","times":["19:30","x","22:15"],"pick":true},{"label":"no text"},{"text":"Gym","at":"19:30","was":"18:00"},{"text":"Milk","label":"1 cup","was":"2 cups"}],
+            "facts":[{"label":"Screen","value":"2"},{"label":"empty"}]}""") as AnswerCard
+        assertEquals(com.sh1vvy.companion.face.Form.Reel, card.look)
+        assertEquals(listOf("Past Lives", "Gym", "Milk"), card.rows.map { it.text })
+        assertEquals(listOf(LocalTime.of(19, 30), LocalTime.of(22, 15)), card.rows[0].times)
+        assertEquals(AnswerCard.When.At(LocalTime.of(18, 0)), card.rows[1].was)
+        assertEquals(AnswerCard.When.Words("1 cup"), card.rows[2].label)
+        assertEquals(listOf(AnswerCard.Fact("Screen", "2")), card.facts)
+        assertNull((decode("""{"component":"answer","title":"A","look":"dragon"}""") as AnswerCard).look)
+        val rows = List(500) { """{"text":"r","times":[${List(500) { "\"10:00\"" }.joinToString(",")}]}""" }.joinToString(",")
+        val huge = decode("""{"component":"answer","title":"A","rows":[$rows]}""") as AnswerCard
+        assertTrue(huge.rows.size == 24 && huge.rows.all { it.times.size == 12 })
     }
 
     @Test fun clippedTitleKeepsWholeCharacters() {
@@ -80,7 +96,7 @@ class MuseCardTest {
         val movieNulls = decode("""{"component":"movie","title":"Past Lives","cinema":null,"seats":null,"timings":["10:00","13:00","16:00","19:00","22:00","bad"]}""") as MovieCard
         assertNull(movieNulls.cinema)
         assertNull(movieNulls.seats)
-        assertEquals(4, movieNulls.timings.size)
+        assertEquals(5, movieNulls.timings.size)
         // Oversized strings and lists are capped cleanly.
         val longTitle = "Out for delivery today from the regional distribution hub"
         val longDetail = "Package with books and stationery arriving before noon at the front porch reception desk today"
@@ -178,7 +194,7 @@ class MuseCardTest {
     }
 
     @Test fun todayAlarmReminderAndPlaybackEdgeCases() {
-        // Today: empty events is valid; invalid date falls back to today; bad rows skipped; bad time becomes null; max 3.
+        // Today: empty events is valid; invalid date falls back to today; bad rows skipped; bad time becomes null.
         assertEquals(
             TodayCard(MUSE_SLOT, now.toLocalDate(), emptyList()),
             decode("""{"component":"today","date":"2026-02-29","events":[]}"""),
@@ -188,7 +204,7 @@ class MuseCardTest {
             {"at":"10:00","title":"Second"}, {"at":"11:00","title":"Third"}, {"at":"12:00","title":"Fourth"}]}""") as TodayCard
         assertEquals(LocalDate.of(2026, 12, 30), today.day)
         assertEquals(
-            listOf(TodayCard.Event(null, "First"), TodayCard.Event(LocalTime.of(10, 0), "Second"), TodayCard.Event(LocalTime.of(11, 0), "Third")),
+            listOf(TodayCard.Event(null, "First"), TodayCard.Event(LocalTime.of(10, 0), "Second"), TodayCard.Event(LocalTime.of(11, 0), "Third"), TodayCard.Event(LocalTime.of(12, 0), "Fourth")),
             today.events,
         )
 

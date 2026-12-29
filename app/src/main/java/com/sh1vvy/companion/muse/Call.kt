@@ -7,6 +7,8 @@ sealed interface Call {
     class Ringing internal constructor(val until: Long) : Call
     data object Missed : Call
     data object Starting : Call
+    /** Woken by its name. Still connecting, but what's said is already being kept for Muse, so there's no need to wait. */
+    data object Heard : Call
 
     /** Someone is there. */
     enum class On : Call { Listening, Thinking, Speaking }
@@ -16,16 +18,17 @@ sealed interface Call {
 }
 
 /** On the phone right now, or getting there. */
-val Call.active: Boolean get() = this == Call.Starting || this is Call.On
+val Call.active: Boolean get() = this == Call.Starting || this == Call.Heard || this is Call.On
 
 /**
  * What a call has told us so far.
  *
+ * @param heard it began with Hey Muse
  * @param speaking Muse's voice is coming out of the speaker, which outlasts Muse being done with it
  */
-data class Signs(val ready: Boolean = false, val thinking: Boolean = false, val speaking: Boolean = false) {
+data class Signs(val ready: Boolean = false, val thinking: Boolean = false, val speaking: Boolean = false, val heard: Boolean = false) {
     fun call(): Call = when {
-        !ready -> Call.Starting
+        !ready -> if (heard) Call.Heard else Call.Starting
         speaking -> Call.On.Speaking
         thinking -> Call.On.Thinking
         else -> Call.On.Listening

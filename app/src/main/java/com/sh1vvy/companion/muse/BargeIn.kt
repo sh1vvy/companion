@@ -296,9 +296,10 @@ internal class BargeIn(seed: Float = startingCoupling()) {
         const val CALIBRATION_FRAMES = 15
         const val LEAD_FRAMES = 2
         const val MAX_PENDING = 25
-        const val MIN_SPEECH = 450f
+        /** An ordinary voice from the sofa, after the noise filter. 450 made people raise theirs. */
+        const val MIN_SPEECH = 300f
         const val SOFT_SPEECH = 150f
-        const val NOISE_MARGIN = 3f
+        const val NOISE_MARGIN = 2.5f
         /** Speech must be twice (6 dB) as loud as the loudest echo seen for this much output. */
         const val ECHO_MARGIN = 2f
         const val ECHO_CORRELATION = 0.9f

@@ -1,5 +1,6 @@
 package com.sh1vvy.companion.cards
 
+import com.sh1vvy.companion.Scheme
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -113,10 +114,10 @@ fun SunOverHills(modifier: Modifier = Modifier, height: Float = 0.5f) {
 }
 
 private const val HILLS = 18
-private val SunGlow = Color(0xFFFFB45A)
-private val SunHalo = Color(0xFFFF8622)
-private val SunDisc = Color(0xFFFFCE85)
-private val HillLine = Color(0xFFE19B55)
+private val SunGlow = Scheme.onSurface
+private val SunHalo = Scheme.onSurfaceVariant
+private val SunDisc = Scheme.onSurface
+private val HillLine = Scheme.onSurfaceVariant
 
 /**
  * The upper poster section of a retro cinema ticket stub on true black: fine lamplight linework, subtle
@@ -334,7 +335,7 @@ internal fun RetroDivider(modifier: Modifier = Modifier, dashed: Boolean = false
     }
 }
 
-private val CardEdge = Color(0xFFCD8947).copy(alpha = 0.72f)
-private val CardPerf = Color(0xFFCD8947).copy(alpha = 0.46f)
+private val CardEdge = Scheme.outline.copy(alpha = 0.72f)
+private val CardPerf = Scheme.outline.copy(alpha = 0.46f)
 private val TicketEdge = CardEdge
 private val TicketPerf = CardPerf

@@ -23,6 +23,9 @@ class CallTest {
     @Test fun `nothing is heard until Muse picks up`() {
         assertEquals(Call.Starting, Signs().call())
         assertEquals(Call.Starting, Signs(thinking = true).call())
+        assertEquals("its name was enough", Call.Heard, Signs(heard = true).call())
+        assertEquals(Call.On.Listening, Signs(ready = true, heard = true).call())
+        assertTrue(Call.Heard.active)
         assertEquals(Call.On.Listening, Signs(ready = true).call())
     }
 

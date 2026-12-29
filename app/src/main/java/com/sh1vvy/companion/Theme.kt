@@ -15,55 +15,45 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * Hearth: warm cream and ember on true black. Dark only, Material 3 Expressive roles.
- *
- * Cream is the ink (text, digits, icons); ember is the one warm accent (the clock colon, the chosen thing, the
- * primary action). Every background role is pinned to true black so the AMOLED stays unlit, and containers are
- * barely-lit charcoal: on standby a card reads as a soft outline in the dark, never a bright filled slab.
- *
- * The avatar keeps its own lamplight in [Palette]; everything else takes its colour from here.
+ * Warm white, one grey and one red on true black. Ink carries content and actions; [error] is the red, for the one
+ * word that matters and for ending things. The background stays unlit, and only things to press have a container.
  */
 object Scheme {
-    /** Ember: a coal's glow, bright enough to find, warm enough to sleep beside. */
-    val primary = Color(0xFFF29257)
-    val onPrimary = Color(0xFF2B1206)
-    val primaryContainer = Color(0xFF4A200D)
-    val onPrimaryContainer = Color(0xFFFFDCC9)
-    /** Cream, for quieter emphasis than ember. */
-    val secondary = Color(0xFFE6D6BA)
-    val onSecondary = Color(0xFF2E2518)
-    val secondaryContainer = Color(0xFF2A221A)
-    val onSecondaryContainer = Color(0xFFF1E4CC)
-    /** Candle gold: weather sun, small highlights. */
-    val tertiary = Color(0xFFE8C27C)
-    val onTertiary = Color(0xFF2C2007)
-    val tertiaryContainer = Color(0xFF3A2C12)
-    val onTertiaryContainer = Color(0xFFF7E0B0)
-    val error = Color(0xFFFF8F7E)
-    val onError = Color(0xFF3E0B05)
-    val errorContainer = Color(0xFF55170F)
-    val onErrorContainer = Color(0xFFFFD0C7)
+    val primary = Color(0xFFF4F4F1)
+    val onPrimary = Color(0xFF111110)
+    val primaryContainer = Color(0xFF2A2A28)
+    val onPrimaryContainer = Color(0xFFF4F4F1)
+    val secondary = Color(0xFFC9C9C4)
+    val onSecondary = Color(0xFF1A1A19)
+    val secondaryContainer = Color(0xFF222221)
+    val onSecondaryContainer = Color(0xFFF4F4F1)
+    val tertiary = Color(0xFFC9C9C4)
+    val onTertiary = Color(0xFF1A1A19)
+    val tertiaryContainer = Color(0xFF2A2A28)
+    val onTertiaryContainer = Color(0xFFF4F4F1)
+    val error = Color(0xFFFF2A3F)
+    val onError = Color(0xFF000000)
+    val errorContainer = Color(0xFF3A0A10)
+    val onErrorContainer = Color(0xFFFFC9CE)
 
     /** True black: the standby face, every screen's background. Never tint it. */
     val background = Color.Black
-    val onBackground = Color(0xFFF3E7D3)
+    val onBackground = Color(0xFFF4F4F1)
     val surface = Color.Black
     val surfaceDim = Color.Black
-    val surfaceBright = Color(0xFF342B24)
+    val surfaceBright = Color(0xFF353533)
     val surfaceContainerLowest = Color.Black
-    val surfaceContainerLow = Color(0xFF0E0B09)
-    val surfaceContainer = Color(0xFF14110E)
-    val surfaceContainerHigh = Color(0xFF1D1814)
-    val surfaceContainerHighest = Color(0xFF27201B)
-    /** Cream ink. */
-    val onSurface = Color(0xFFF3E7D3)
-    /** Cream at rest: dates, captions, the line under the clock. */
-    val onSurfaceVariant = Color(0xFFBDAC95)
-    val outline = Color(0xFF8E7D6A)
-    val outlineVariant = Color(0xFF3A3029)
-    val inverseSurface = Color(0xFFF3E7D3)
-    val inverseOnSurface = Color(0xFF3A3129)
-    val inversePrimary = Color(0xFF94451C)
+    val surfaceContainerLow = Color(0xFF0B0B0A)
+    val surfaceContainer = Color(0xFF121211)
+    val surfaceContainerHigh = Color(0xFF1B1B1A)
+    val surfaceContainerHighest = Color(0xFF262625)
+    val onSurface = Color(0xFFF4F4F1)
+    val onSurfaceVariant = Color(0xFFA1A19D)
+    val outline = Color(0xFF77776F)
+    val outlineVariant = Color(0xFF353533)
+    val inverseSurface = Color(0xFFF4F4F1)
+    val inverseOnSurface = Color(0xFF2A2A28)
+    val inversePrimary = Color(0xFF4A4A47)
     val scrim = Color.Black
 
     /** M3 state layers: overlay [onSurface] (or the content colour) at these alphas. */

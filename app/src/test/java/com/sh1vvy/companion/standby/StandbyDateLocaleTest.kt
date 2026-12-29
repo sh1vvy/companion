@@ -31,7 +31,7 @@ import app.cash.paparazzi.SnapshotHandler
 import com.android.resources.Density
 import com.android.resources.ScreenOrientation
 import com.sh1vvy.companion.cards.AlarmCard
-import com.sh1vvy.companion.cards.CardView
+import com.sh1vvy.companion.cards.WordScreen
 import com.sh1vvy.companion.cards.Glyph
 import com.sh1vvy.companion.cards.ReminderCard
 import com.sh1vvy.companion.cards.spokenTime
@@ -141,7 +141,7 @@ class StandbyDateLocaleTest {
                                             viewport.inflate(1f).contains(bounds.topLeft) &&
                                             viewport.inflate(1f).contains(bounds.bottomRight))
                                         if (text.text == expected[index].first) {
-                                            assertTrue(if (wide) bounds.left >= face.right else bounds.top >= face.bottom)
+                                            assertTrue(if (wide) bounds.left < face.left && bounds.right > face.right else bounds.top >= face.bottom)
                                         }
                                         text.text
                                     }
@@ -322,9 +322,9 @@ class StandbyDateLocaleTest {
                     val owner = (LocalView.current as RootForTest).semanticsOwner
                     Box(Modifier.onGloballyPositioned {
                         cardTexts[label] = owner.getAllSemanticsNodes(mergingEnabled = false)
-                            .mapNotNull { it.config.getOrNull(SemanticsProperties.Text)?.joinToString("") { s -> s.text } }
+                            .mapNotNull { it.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString("") }
                     }) {
-                        CardView(card, now, 0L, h24, 3.6.dp, { 1f }, { 1f }, {}, {})
+                        WordScreen(card, now, 0L, h24, "", { 1f }, { 1f })
                     }
                 }
             }
@@ -352,16 +352,16 @@ class StandbyDateLocaleTest {
         collectCard("reminderNy24", ReminderCard("r2", "Call", istTarget), nyNow, h24 = true)
 
         // IST Dec 28 00:30 is Today 7:00 pm in London and Today 14:00 in New York (NOT Tomorrow 12:30 am).
-        assertTrue("expected 7:00 pm in London: ${cardTexts["alarmLondon12"]}", cardTexts["alarmLondon12"]!!.any { it == "7:00 pm" })
-        assertTrue("expected Today in London: ${cardTexts["alarmLondon12"]}", cardTexts["alarmLondon12"]!!.any { it == "Today" })
-        assertTrue("expected 14:00 in NY: ${cardTexts["alarmNy24"]}", cardTexts["alarmNy24"]!!.any { it == "14:00" })
-        assertTrue("expected Today in NY: ${cardTexts["alarmNy24"]}", cardTexts["alarmNy24"]!!.any { it == "Today" })
+        assertTrue("expected 7:00 pm in London: ${cardTexts["alarmLondon12"]}", cardTexts["alarmLondon12"]!!.any { "7:00 pm" in it })
+        assertTrue("expected Today in London: ${cardTexts["alarmLondon12"]}", cardTexts["alarmLondon12"]!!.any { "Today" in it })
+        assertTrue("expected 14:00 in NY: ${cardTexts["alarmNy24"]}", cardTexts["alarmNy24"]!!.any { "14:00" in it })
+        assertTrue("expected Today in NY: ${cardTexts["alarmNy24"]}", cardTexts["alarmNy24"]!!.any { "Today" in it })
         // IST Dec 28 05:30 is Tomorrow 12:00 am in London.
-        assertTrue("expected 12:00 am in London: ${cardTexts["alarmMidnightLondon12"]}", cardTexts["alarmMidnightLondon12"]!!.any { it == "12:00 am" })
-        assertTrue("expected Tomorrow in London: ${cardTexts["alarmMidnightLondon12"]}", cardTexts["alarmMidnightLondon12"]!!.any { it == "Tomorrow" })
+        assertTrue("expected 12:00 am in London: ${cardTexts["alarmMidnightLondon12"]}", cardTexts["alarmMidnightLondon12"]!!.any { "12:00 am" in it })
+        assertTrue("expected Tomorrow in London: ${cardTexts["alarmMidnightLondon12"]}", cardTexts["alarmMidnightLondon12"]!!.any { "Tomorrow" in it })
         // ReminderCard projects both day and time into now.zone.
-        assertTrue("expected Today at 7 pm in London: ${cardTexts["reminderLondon12"]}", cardTexts["reminderLondon12"]!!.any { it == "Today at 7 pm" })
-        assertTrue("expected Today at 14:00 in NY: ${cardTexts["reminderNy24"]}", cardTexts["reminderNy24"]!!.any { it == "Today at 14:00" })
+        assertTrue("expected Today at 7 pm in London: ${cardTexts["reminderLondon12"]}", cardTexts["reminderLondon12"]!!.any { "7 pm" in it && "Tomorrow" !in it })
+        assertTrue("expected Today at 14:00 in NY: ${cardTexts["reminderNy24"]}", cardTexts["reminderNy24"]!!.any { "14:00" in it && "Tomorrow" !in it })
     }
 
     @Test fun largeTextClockAndDateStayWithinViewportInPortraitAndLandscapeAcrossLocales() {

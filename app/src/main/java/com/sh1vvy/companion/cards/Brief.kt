@@ -27,7 +27,7 @@ internal class BriefWords(
 )
 
 internal fun Context.briefWords() = BriefWords(
-    alarmAt = { getString(R.string.alarm_at, it) },
+    alarmAt = { getString(R.string.brief_alarm, it) },
     allDay = getString(R.string.today_all_day),
     highOf = { place, temp -> getString(R.string.brief_high, place, temp) },
     overdue = getString(R.string.brief_overdue),

@@ -1,27 +1,68 @@
-# Hearth
+# Type and characters
 
-Use warm cream for the time and ember for accents on true black. Keep the avatar and the time side by side in landscape and stacked in portrait. Give the face room to move. Listening words appear as dots along the bottom edge, without a box.
+Two materials. **Solid type** is anything settled: the time, a word already said, a card. **Characters** are anything alive: Muse, a voice, a word on its way. Text to be read is never made of characters.
+
+## Shared language
+
+True black. Ink #F4F4F1, grey #A1A19D, and one red #FF2A3F for the single thing on screen worth finding: a time, a temperature, the mark on a progress bar. At most one red per screen, and none when nothing is pressing. No purple, no glow, no panels, no icons on standby, calls or cards. Settings and the page you write the journal on may keep a quiet container so they read as controls.
+
+Inter Tight Medium at -0.045 em for everything big. Geist Mono for small labels, in sentence case. Google Sans Flex is left only for Material body text. Screens are set from one left margin (52 dp sideways) and one bottom line of labels.
+
+## Muse
+
+A body of characters (`face/Body.kt`, `face/Characters.kt`) with two white rectangular eyes. The grid stays with the screen and the body moves across it, so it shimmers as it breathes. At rest it is a cloud. With a card it becomes what the card is about (see Cards), always with the same two eyes. It turns from one form to another by dissolving, cell by cell. It is on every screen, and it's an original shape, not anyone's character art.
 
 ## Standby
 
-Keep the drift margin, digit shift, dimming and night ink intact. Use bundled Google Sans Flex with the narrow clock family and tabular figures. Fit the time on one line inside the available width before applying the compact animation. Check both orientations at double text size and full drift.
+Sideways, Muse is the colon between the hour and the minutes. The digits keep one size all day. The space at both ends of the screen is always equal, measured to the visible edge of the digits, and Muse sits in the middle of the gap between them. One line of labels sits below: date and weather, the Hey Muse switch, then the alarm and what's next; with nothing next, the weather or the switch takes the right end so the line stays balanced. While Hey Muse listens, a few characters beside its name stir with the room. The drift is small sideways (8 dp each way) so the screen always looks centred, and larger up and down. At night the same clock is very dim with Muse asleep; woken at night, the digits come up only part of the way. Upright, Muse sits over the time. Keep the drift, digit shift, dimming and 48 dp targets.
 
-Daytime weather and alarm chips are read-only. Let a long place name give way to the temperature. Keep the date and rotating line on black. The wake switch is a separate control. Keep night free of new surfaces and continuous decorative motion.
+## Calls
+
+The voice is a mound of characters on the bottom edge that rises with loudness. Words fly up out of it and settle as big type, top left. Muse's words come out of Muse at the pace it speaks, for as long as it speaks, and the page never empties while its voice goes on. A word is put right in place when the recognizer thinks better of it. Only words really heard or really said are shown; they live in memory until the next turn. The mound never covers the controls. With Remove animations on, words appear in place.
+
+A ring is the name, Muse, and two big words far apart: Answer and Decline. Each chime sends out rings of characters.
+
+## Cards
+
+Every card is one composition over the whole screen (`WordLayouts.kt`, `WordScreen.kt`), sideways and upright, in and out of a call. They share a frame: a small label top left, level with the clock; one big thing from the left edge; the facts that go with it along the bottom, each under a small label (or, for a list, beside it in one column); touches as plain words. Sideways Muse is on the right. Upright Muse is on top, over the words.
+
+What makes each one its own is the middle, and what Muse turns into:
+
+| Card | What leads | The line of characters | Muse |
+| --- | --- | --- | --- |
+| Weather | The temperature, as big as it goes | From the day's low to its high | Sun, cloud, sun behind cloud, rain, snow, storm, moon |
+| Today | The next thing and its time | The day from 6 am, a stop for each event | Sun by day, moon by night; upright it moves across the day |
+| Alarm | The hour | None | A bell, swinging |
+| Music | The song | How far along; drag or tap it | A record, turning |
+| Reminder | What, then when | None | A dial emptying over the last hour |
+| Delivery | Where it is | The way, a stop for each step | A parcel; upright it rides the line |
+| Movie | The film, then the ticket as figures | None | A film reel |
+| Journal | The last thing written, or the evening question | None | A page that fills as you write |
+| Answer | The answer itself, in a few words | None | What it's about: page, ticket, reel, pin, bowl, ball, two arrows |
+| Message, briefs | Muse's words, or the greeting | None | Muse itself; moon or sun |
+
+### Answers
+
+Anything without a card of its own arrives as parts, never as a layout, and the parts decide how it looks:
+
+- **A list:** the answer, then three or four rows at a time (up to five upright). A row is a small label, what it is, and anything more at the end; a long end goes under its line upright, and sideways too when three rows or fewer have names too long to share it. Times that get a line of their own are the big line, with the place small over them: they're what was asked for. Today, the next showing is red and those that have started step back.
+- **One thing that changed:** what it is, its new time or place in red, and what it was in grey.
+- **One thing at several times:** the answer, the thing, and its times as figures. If it's about today, the next one is red.
+- **Figures:** the answer, then up to four figures, each under its label.
+- **Only words:** the answer, then a note.
+
+A list too long for the screen turns page by page: the title and Muse stay put, only the rows change, and the corner says where you are ("4–6 of 11"). It turns by itself every seven seconds, once through and back to the start; a tap beside Muse turns it at once.
+
+One row may be the one to notice, and it's the red one. A day in which something moved says Swapped or Moved, with the new times lit, what each was, and the rest in grey. A shape Muse makes up itself is read for the same parts, and so is a sentence that is plainly a list. A sentence that isn't stays a sentence.
+
+A line of characters always measures something real: `=` is behind, `-` is ahead, `o` is a stop, `#` is now. When there's nothing to measure there is no line. Zones never overlap each other, the clock, the touches or Muse, and text only shrinks to fit; `WordLayoutsTest` checks that both ways up.
 
 ## Clock gallery
 
-Optional faces for a quiet sideways day standby: Dot, Tall, Word, StandBy, Blob and Night, named in `ClockFace` so each can be asked for by name. Hearth stays the default and keeps night, calls, rings, cards, pairing and portrait. Lavender-white on true black, violet only for the cloud and quiet tones, red only for what's next and the analog pivot. Inter Tight for words and numerals, Space Grotesk for labels, no rounded type. Faces drift and dim like the Hearth clock, and the cloud is on every face. During rotation the chosen clock flows into the top-right corner at the same design and never leaves the screen.
+Optional faces for a quiet sideways day standby: Dot, Tall, Word, StandBy, Blob and Night, named in `ClockFace`. Hearth stays the default and keeps night, calls, rings, cards, pairing and portrait. The gallery shares the ink, the fonts and the character cloud. In Customize, compare faces at one static sample time and show the selection with a check and a border.
 
 ## Controls and overlays
 
-Group related settings and give each action at least a 48 dp touch target. Wrap labels or stack actions as space tightens. Keep call actions widely separated and pair weather symbols with text.
+Every action has at least a 48 dp target, even when it looks like a plain word. Customize and the journal editor open over standby and settle into full-screen pages. Retain back handling and hide outgoing actions from accessibility. Leave permission prompts and package installation to Android. Show indeterminate progress only while something is really happening, and keep the status in text.
 
-Customize and the journal editor open over standby and settle into full-screen pages. Keep their title and action rows in the page. Retain back handling and hide outgoing actions from accessibility. Leave permission prompts, settings and package installation to Android.
-
-Show indeterminate progress only during update checks and downloads. Keep the status in text so it can be announced without relying on motion.
-
-## Words
-
-Sideways and out of a call, weather, music, reminders, today and Muse's messages show as words over the whole screen: no card, panel or box. Inter Tight for the words, Space Grotesk for small capital labels, nothing rounded. One word per screen goes red (`WordAccent`); everything else is cream or its dimmer variant on true black. Icons come from the one solid set in `WordScreen.kt`, drawn at cap height on the baseline.
-
-Each piece has its own zone (`WordLayouts.kt`). Zones never overlap each other, the corner clock seat (top right) or Muse's seat (bottom right), and text only shrinks to fit its zone. Keep it scattered: pieces hang from at least two different edges, sizes vary widely, and no more than two pieces share the left margin. `WordLayoutsTest` checks all of this. Look at the `WordsPictures` snapshots after any change. If a screen starts to look like a grid, move the pieces. Alarm, delivery, movie, journal, briefs and every portrait screen keep their cards.
+After any change, look at the Paparazzi pictures and at the real phone, from arm's length and in the dark.

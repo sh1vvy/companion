@@ -1,10 +1,6 @@
 package com.sh1vvy.companion.standby
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -13,12 +9,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -40,33 +34,27 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.util.lerp
-import com.sh1vvy.companion.GoogleSansFlex
+import com.sh1vvy.companion.clocks.InterTight
 import com.sh1vvy.companion.Scheme
-import com.sh1vvy.companion.Palette
 import com.sh1vvy.companion.R
-import com.sh1vvy.companion.cards.fold
-import com.sh1vvy.companion.cards.shrink
 import com.sh1vvy.companion.muse.CallCamera.State
 
 /**
- * Material 3 Expressive tonal roles for the ring, active-call, and connect surfaces, tuned to warm
- * lamplight on true-black AMOLED so standby burn-in discipline stays intact.
+ * Colour roles for the ring, call and connect screens: ink on true black, and red for ending things.
  */
 internal object RingCallColors {
     val SurfaceContainerLow = Scheme.surfaceContainerLow
@@ -85,16 +73,15 @@ internal object RingCallColors {
     val SecondaryContainer = Scheme.secondaryContainer
     val OnSecondaryContainer = Scheme.onSecondaryContainer
 
-    /** Answer: the ember action, filled, so it reads as "yes" against the dark decline. */
     val TertiaryContainer = Scheme.primary
     val OnTertiaryContainer = Scheme.onPrimary
     val TertiaryOutline = Scheme.primary
 
-    val Error = Color(0xFFC24436)
-    val OnError = Color(0xFFFFF3EF)
+    val Error = Scheme.error
+    val OnError = Scheme.onError
     val ErrorContainer = Scheme.errorContainer
     val OnErrorContainer = Scheme.onErrorContainer
-    val ErrorOutline = Color(0xFF9C4335)
+    val ErrorOutline = Scheme.error
 }
 
 /** M3 Expressive spring physics: quick tactile response with gentle overshoot and clean settle. */
@@ -112,31 +99,17 @@ internal object RingCallShapes {
     val Pill = RoundedCornerShape(50)
 }
 
-/**
- * Emphasized Material 3 Expressive typography scale for ring, call, and connect surfaces.
- * Wired through a single [Family] reference so the theme slice can swap in Google Sans Flex cleanly.
- */
+/** Type for the pairing and call controls. */
 internal object RingCallType {
-    val Family: FontFamily = GoogleSansFlex
-
-    fun displayCaller(size: TextUnit) = TextStyle(
-        color = RingCallColors.OnSurface,
-        fontFamily = Family,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = size,
-        lineHeight = size * 1.06f,
-        letterSpacing = (-0.035).em,
-        textAlign = TextAlign.Center,
-    )
+    val Family: FontFamily = InterTight
 
     val HeadlineMedium = TextStyle(
         color = RingCallColors.OnSurface,
         fontFamily = Family,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Medium,
         fontSize = 28.sp,
         lineHeight = 34.sp,
-        letterSpacing = (-0.025).em,
-        textAlign = TextAlign.Center,
+        letterSpacing = (-0.045).em,
     )
 
     val BodyLarge = TextStyle(
@@ -145,16 +118,6 @@ internal object RingCallType {
         fontWeight = FontWeight.Normal,
         fontSize = 16.sp,
         lineHeight = 24.sp,
-        textAlign = TextAlign.Center,
-    )
-
-    val LabelLarge = TextStyle(
-        color = RingCallColors.OnSurface,
-        fontFamily = Family,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 17.sp,
-        lineHeight = 22.sp,
-        letterSpacing = 0.005.em,
     )
 
     val LabelMedium = TextStyle(
@@ -165,23 +128,6 @@ internal object RingCallType {
         lineHeight = 20.sp,
     )
 
-    val StatusLabel = TextStyle(
-        color = RingCallColors.OnSecondaryContainer,
-        fontFamily = Family,
-        fontWeight = FontWeight.Medium,
-        fontSize = 16.sp,
-        lineHeight = 22.sp,
-        textAlign = TextAlign.Center,
-    )
-
-    val Timer = TextStyle(
-        color = RingCallColors.OnSecondaryContainer,
-        fontFamily = Family,
-        fontWeight = FontWeight.Medium,
-        fontSize = 17.sp,
-        lineHeight = 22.sp,
-        fontFeatureSettings = "tnum",
-    )
 }
 
 /** Filled Material Symbols–style icons on a 24×24 grid for ring, call, and connect surfaces. */
@@ -221,149 +167,49 @@ internal fun morphedRadius(pressed: Boolean, restingDp: Dp, pressedDp: Dp): Dp =
     if (pressed) pressedDp else restingDp
 
 /**
- * M3 Expressive in-call words, timer, and controls: clock digits, a tonal live-status pill,
- * tabular elapsed-time chip, optional camera toggle chip, and a large unmissable tonal-error End
- * button. Everything dims cleanly with [ink] / [lineInk] and drifts with the standby stack.
+ * The small line of a call: what's happening once words have taken the big type, how long it's been, and End. No
+ * boxes. It dims and drifts with everything else, because a call can last hours.
  */
 @Composable
-internal fun CallWords(
-    time: String,
-    line: String,
-    call: CallStrip,
-    clockSize: Dp,
-    lineWidth: Dp,
-    ink: () -> Float,
-    lineInk: () -> Float,
-    compact: () -> Float,
-    keepLine: Boolean,
-    digitOffset: Offset,
-    wide: Boolean,
-) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        BasicText(
-            time,
-            Modifier.widthIn(max = lineWidth).shrink { lerp(1f, CALL_CLOCK_COMPACT, compact()) }.graphicsLayer {
-                alpha = ink()
-                translationX = digitOffset.x
-                translationY = digitOffset.y
-            },
-            style = dialStyle.copy(color = RingCallColors.OnSurface, fontWeight = FontWeight.Medium),
-            autoSize = fitClock(clockSize),
-            maxLines = 1,
-        )
-        Column(
-            Modifier.fold { if (keepLine) 1f else 1f - compact() },
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Spacer(Modifier.height(10.dp))
-            CallStatusPill(line, call.elapsed != null, lineWidth, lineInk, keepLine, wide)
-        }
-        CallRow(call, lineInk, lineWidth, wide)
-    }
-}
-
-@Composable
-private fun CallStatusPill(
-    line: String,
-    connected: Boolean,
-    lineWidth: Dp,
-    lineInk: () -> Float,
-    keepLine: Boolean,
-    wide: Boolean,
-) {
-    val dotColor = if (connected) Scheme.primary else RingCallColors.OnSurfaceVariant
-    Row(
-        Modifier
-            .widthIn(max = lineWidth)
-            .graphicsLayer { alpha = lineInk() }
-            .clip(RingCallShapes.Pill)
-            .background(RingCallColors.SurfaceContainer)
-            .border(1.dp, RingCallColors.OutlineVariant.copy(alpha = 0.55f), RingCallShapes.Pill)
-            .padding(horizontal = if (wide) 18.dp else 16.dp, vertical = if (wide) 8.dp else 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Canvas(Modifier.size(8.dp)) { drawCircle(dotColor) }
-        Spacer(Modifier.width(9.dp))
-        BasicText(
-            line,
-            Modifier.weight(1f, fill = false).semantics {
-                if (keepLine) liveRegion = LiveRegionMode.Polite
-            },
-            style = RingCallType.StatusLabel,
-            autoSize = fitLine(12, 16),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-private fun CallRow(call: CallStrip, lineInk: () -> Float, lineWidth: Dp, wide: Boolean) {
-    val camera = call.camera
-    Column(
-        Modifier
-            .widthIn(max = lineWidth)
-            .padding(top = if (wide) 14.dp else 20.dp)
-            .graphicsLayer { alpha = lineInk() * CALL_ROW_INK },
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+internal fun CallRow(scene: Scene, modifier: Modifier) {
+    val call = scene.call ?: return
+    Column(modifier.onGloballyPositioned { scene.spot.controls = it }, horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(Modifier.graphicsLayer { alpha = scene.textInk() }, verticalAlignment = Alignment.CenterVertically) {
+            BasicText(
+                scene.line,
+                // The big status speaks for this one.
+                Modifier.weight(1f, fill = false).graphicsLayer { alpha = maxOf(scene.said(), scene.compact()) }.clearAndSetSemantics {},
+                style = labelStyle, autoSize = fitLine(11, 15), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
             if (call.elapsed != null) {
-                Box(
-                    Modifier
-                        .weight(1f, fill = false)
-                        .heightIn(min = 52.dp)
-                        .clip(RingCallShapes.Pill)
-                        .background(RingCallColors.SurfaceContainerLow)
-                        .border(1.dp, RingCallColors.OutlineVariant.copy(alpha = 0.5f), RingCallShapes.Pill)
-                        .padding(horizontal = 18.dp, vertical = 12.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    BasicText(
-                        call.elapsed,
-                        style = RingCallType.Timer,
-                        autoSize = fitLine(13, 17),
-                        maxLines = 1,
-                    )
-                }
+                Spacer(Modifier.width(18.dp))
+                BasicText(call.elapsed, style = labelStyle, autoSize = fitLine(11, 15), maxLines = 1)
             }
-            ExpressiveEndButton(call.onEnd)
+            EndButton(call.onEnd)
         }
-        if (camera != null && call.elapsed != null) {
-            Spacer(Modifier.height(if (wide) 12.dp else 10.dp))
-            ExpressiveCameraChip(camera)
-        }
+        if (call.camera != null && call.elapsed != null) ExpressiveCameraChip(call.camera)
     }
 }
 
-/** The real Material 3 Expressive button, in the error-container tones: round at rest, squarer while pressed. */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+/** A word to press, with a full finger's room around it. */
 @Composable
-private fun ExpressiveEndButton(onEnd: () -> Unit) {
-    val endDescription = stringResource(R.string.hang_up)
-    Button(
-        onEnd,
-        modifier = Modifier.heightIn(min = 56.dp).widthIn(min = 124.dp).semantics { contentDescription = endDescription },
-        shapes = ButtonDefaults.shapes(),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = RingCallColors.ErrorContainer, contentColor = RingCallColors.OnErrorContainer,
-        ),
-        border = BorderStroke(1.dp, RingCallColors.ErrorOutline.copy(alpha = 0.65f)),
-        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
+private fun EndButton(onEnd: () -> Unit) {
+    val label = stringResource(R.string.hang_up)
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    Box(
+        Modifier.semantics { contentDescription = label }.clickable(source, null, role = Role.Button, onClick = onEnd)
+            .heightIn(min = 48.dp).widthIn(min = 64.dp).padding(horizontal = END_PAD),
+        Alignment.Center,
     ) {
-        CallSymbolIcon(CallSymbol.CallEnd, 22.dp, RingCallColors.OnErrorContainer)
-        Spacer(Modifier.width(10.dp))
         BasicText(
-            stringResource(R.string.call_end),
-            style = RingCallType.LabelLarge.copy(color = RingCallColors.OnErrorContainer),
-            autoSize = fitLine(14, 17),
-            maxLines = 1,
+            stringResource(R.string.call_end), Modifier.graphicsLayer { alpha = if (pressed) .5f else 1f }.clearAndSetSemantics {},
+            style = labelStyle.copy(color = HearthInk), autoSize = fitLine(14, 17), maxLines = 1,
         )
     }
 }
+
+internal val END_PAD = 18.dp
 
 @Composable
 private fun ExpressiveCameraChip(camera: CameraSwitch) {
@@ -404,5 +250,3 @@ private fun ExpressiveCameraChip(camera: CameraSwitch) {
     }
 }
 
-private const val CALL_CLOCK_COMPACT = 0.5f
-private const val CALL_ROW_INK = 0.88f

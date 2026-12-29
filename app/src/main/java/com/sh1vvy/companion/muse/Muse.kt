@@ -192,15 +192,18 @@ class Muse private constructor(private val context: Context) {
     private val preferences = context.getSharedPreferences("standby", Context.MODE_PRIVATE)
     private val _wakeWord = MutableStateFlow(Wake.Off)
     val wakeWord: StateFlow<Wake> = _wakeWord
+    private val _room = MutableStateFlow(0)
+    /** While listening for its name, how loud the room is, 0 to 4: proof on the screen that it hears. Never kept. */
+    val room: StateFlow<Int> = _room
     private val wake: WakeController<WakeInput> = WakeController(
         enabled = wakeEnabled(preferences.all),
         initialLink = _link.value,
         persistEnabled = { on -> preferences.edit { putBoolean("hey_muse", on) } },
         hasPermission = { context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED },
-        onState = { _wakeWord.value = it },
+        onState = { _wakeWord.value = it; if (it != Wake.Listening) _room.value = 0 },
         create = { recovery ->
             lateinit var source: WakeInput
-            source = WakeInput(recovery) {
+            source = WakeInput(recovery, { if (!source.cancelled) _room.value = it }) {
                 synchronized(callGuard) { wake.onFirstFrame(source) }
             }
             source
@@ -233,7 +236,7 @@ class Muse private constructor(private val context: Context) {
             }
             val talk = synchronized(callGuard) {
                 if (!wake.onFinished(source, detected, source.attemptedCapture, paired, wanted, talking == null)) return
-                beginCall()
+                beginCall(heard = true)
             }
             runCall(talk, source.take())
         } finally {
@@ -314,7 +317,7 @@ class Muse private constructor(private val context: Context) {
         callWorker.execute { runCall(talk) }
     }
 
-    private fun beginCall() = Talk().also { talking = it; setCall(Call.Starting) }
+    private fun beginCall(heard: Boolean = false) = Talk(heard).also { talking = it; setCall(Signs(heard = heard).call()) }
 
     private fun runCall(talk: Talk, listening: AudioRecord? = null) {
         if (synchronized(callGuard) { talking !== talk }) {
@@ -387,13 +390,26 @@ class Muse private constructor(private val context: Context) {
     fun forgetCall() = synchronized(callGuard) { if (_call.value is Call.Failed || _call.value == Call.Missed) _call.value = Call.None }
 
     /**
-     * Gets each word shivvy says in a call, as it settles, on the main thread. Only the screen that draws
-     * them sets it; a word is drawn while it flies and then gone. Never log, keep or send them.
+     * Gets what shivvy is saying in a call, all of it again each time the recognizer thinks better of it, and whether
+     * that's final, on the main thread. Only the screen that draws the words sets it, and it forgets them when the next
+     * turn starts. Never log, keep or send them.
      */
-    var onHeard: ((String, Boolean) -> Unit)? = null
+    var onHeard: ((List<String>, Boolean) -> Unit)? = null
 
-    private fun heard(talk: Talk, word: String, revision: Boolean) {
-        if (synchronized(callGuard) { talking === talk }) onHeard?.invoke(word, revision)
+    /** The same for what Muse says, in pieces; null when it was interrupted. Never log, keep or send them. */
+    var onSpoken: ((String?) -> Unit)? = null
+    /** How many more seconds of Muse's voice have come, so its words can keep pace. */
+    var onVoice: ((Float) -> Unit)? = null
+
+    /** shivvy talked over Muse and it stopped, on the main thread. */
+    var onCut: (() -> Unit)? = null
+
+    private fun spoken(talk: Talk, text: String?) {
+        main.post { if (synchronized(callGuard) { talking === talk }) onSpoken?.invoke(text) }
+    }
+
+    private fun heard(talk: Talk, words: List<String>, done: Boolean) {
+        if (synchronized(callGuard) { talking === talk }) onHeard?.invoke(words, done)
     }
 
     /** How loud whoever is talking is right now, 0 to 1. */
@@ -403,15 +419,15 @@ class Muse private constructor(private val context: Context) {
         talking?.camera?.takeIf { _call.value is Call.On }
     }
 
-    /** One call. Python calls onReady and onThinking by name. */
-    @Keep inner class Talk internal constructor(video: (() -> CallVideoInput)? = null) {
+    /** One call. Python calls onReady, onThinking, onSpoken, onVoice and onHush by name. */
+    @Keep inner class Talk internal constructor(heard: Boolean = false, video: (() -> CallVideoInput)? = null) {
         internal val number = calls.incrementAndGet()
         // voice_video only plays Muse's video. No outbound call track, no switch or permission prompt.
         internal val camera = video?.let { open -> CallCamera { FrontCamera(context, open()) } }
-        internal val audio = CallAudio(context) { now -> change { copy(speaking = now) } }
-        internal val hearing = Hearing(context) { word, revision -> heard(this@Talk, word, revision) }
+        internal val audio = CallAudio(context, onCut = ::cut) { now -> change { copy(speaking = now) } }
+        internal val hearing = Hearing(context) { words, done -> heard(this@Talk, words, done) }
         internal val ready get() = signs.ready
-        @Volatile private var signs = Signs()
+        @Volatile private var signs = Signs(heard = heard)
 
         fun showCard(json: String) = synchronized(callGuard) {
             check(talking === this)
@@ -433,8 +449,18 @@ class Muse private constructor(private val context: Context) {
             return context.museJournal(json, journalAllowed())
         }
 
+        /** Straight to listening: Python hears of it a moment later, and only then stops the reply at Muse's end. */
+        private fun cut() {
+            change { copy(speaking = false, thinking = false) }
+            main.post { if (synchronized(callGuard) { talking === this }) onCut?.invoke() }
+        }
+
         fun onReady() = change { copy(ready = true) }
         fun onThinking(now: Boolean) = change { copy(thinking = now) }
+        /** Straight to the screen that's drawing the call, and nowhere else. */
+        fun onSpoken(text: String) = spoken(this, text)
+        fun onHush() = spoken(this, null)
+        fun onVoice(seconds: Double) { main.post { if (synchronized(callGuard) { talking === this }) this@Muse.onVoice?.invoke(seconds.toFloat()) } }
 
         private fun change(to: Signs.() -> Signs) = synchronized(callGuard) {
             signs = signs.to()

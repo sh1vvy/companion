@@ -78,9 +78,8 @@ import com.sh1vvy.companion.cards.todayCard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.sh1vvy.companion.cards.ALARM_CARD_WITHIN
-import com.sh1vvy.companion.cards.CardDeckView
 import com.sh1vvy.companion.cards.WordScreen
-import com.sh1vvy.companion.cards.speaksInWords
+import com.sh1vvy.companion.cards.museFor
 import com.sh1vvy.companion.cards.Cards
 import com.sh1vvy.companion.cards.cardsChanged
 import com.sh1vvy.companion.cards.withPush
@@ -155,6 +154,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
         }
     }
     val wakeWord by muse.wakeWord.collectAsStateWithLifecycle()
+    val room = muse.room.collectAsStateWithLifecycle()   // read only by the label that shows it
     LifecycleResumeEffect(muse) {
         muse.standbyResumed(true)
         onPauseOrDispose { muse.standbyResumed(false) }
@@ -297,7 +297,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
     val voice = rememberVoice(inCall && moving, muse::voice)
     // Lit only while it's shivvy's turn to talk; it sinks away when they're done or the call ends.
     val hearing = rememberListening(
-        muse, call, moving,
+        muse, call, moving, deck::giveWay,
         dim = { lerp(1f, NIGHT_GLOW, sleep.value) * lerp(0.8f, 1f, ((dayInk.value - 0.6f) / 0.22f).coerceIn(0f, 1f)) },
         night = { sleep.value },
     )
@@ -399,6 +399,11 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
     }
     val tapped by rememberUpdatedState { onFace: Boolean, wasAwake: Boolean ->
         if (deck.customizing || deck.writing) return@rememberUpdatedState
+        // Beside the face, a tap turns the page of a long list.
+        if (!onFace && ring == null && deck.turn()) {
+            haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+            return@rememberUpdatedState
+        }
         val now = SystemClock.uptimeMillis()
         val again = cooldown.cooling(now)
         val tap = tapMeans(inCall, link != Link.Unpaired, onFace, night, wasAwake, again, ringing = ring != null)
@@ -539,6 +544,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
         onFace = { bounds.face = it },
         listening = hearing,
         wakeWord = if (link != Link.Unpaired && !engaged) wakeWord else null,
+        room = { room.value },
         onWakeWord = { on ->
             if (!on || context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
                 muse.enableWakeWord(on)
@@ -557,41 +563,24 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
             cooldown.mark(SystemClock.uptimeMillis())
             muse.hangUp()
         } else null,
-        cards = if (places.isEmpty() && !deck.open) null else CardStage(
-            compact = { deck.compact.value },
-            nudge = { deck.slide.value },
-            // Sideways and out of a call, the cards that have words take the whole screen as words.
-            fullScreen = sideways && !inCall && deck.last?.let(::speaksInWords) == true,
-        ) { unit ->
-            val card = deck.last ?: return@CardStage
-            if (sideways && !inCall && speaksInWords(card)) return@CardStage WordScreen(
-                card, moment.now, nowMs, h24, clockText(moment.now, h24),
-                reveal = { deck.compact.value }, ink = cardInk, active = deck.showing == card.id,
-                slide = { if (deck.showing != null) deck.slide.value else 0f }, drop = { deck.drop.value },
-                onAction = { action ->
-                    if (deck.showing != card.id || deck.customizing || deck.writing) return@WordScreen
-                    deck.touched()
-                    haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-                    if (card is PlaybackCard && card.id == LOCAL_PLAYBACK) playback.act(card, action)
-                    else shelf.act(card, action)
-                },
-                onClose = { if (deck.showing == card.id && !deck.customizing && !deck.writing) deck.close() },
-            )
-            CardDeckView(
-                places, card, moment.now, nowMs, h24, unit,
-                reveal = { deck.compact.value }, ink = cardInk, active = deck.showing == card.id,
-                slide = { if (deck.showing != null) deck.slide.value else 0f }, drop = { deck.drop.value },
-                onAction = { action ->
-                    if (deck.showing != card.id || deck.customizing || deck.writing) return@CardDeckView
-                    deck.touched()
-                    haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-                    if (card is JournalCard && action == CardAction.Write) deck.write(card.evening)
-                    else if (card is PlaybackCard && card.id == LOCAL_PLAYBACK) playback.act(card, action)
-                    else shelf.act(card, action)
-                },
-                onClose = { if (deck.showing == card.id && !deck.customizing && !deck.writing) deck.close() },
-                onGo = deck::go,
-            )
+        cards = deck.last?.let { card ->
+            CardStage(compact = { deck.compact.value }, nudge = { deck.slide.value }, muse = museFor(card, moment.now, !sideways)) {
+                WordScreen(
+                    card, moment.now, nowMs, h24, clockText(moment.now, h24),
+                    reveal = { deck.compact.value }, ink = cardInk, active = deck.showing == card.id,
+                    slide = { if (deck.showing != null) deck.slide.value else 0f }, drop = { deck.drop.value },
+                    onAction = { action ->
+                        if (deck.showing != card.id || deck.customizing || deck.writing) return@WordScreen
+                        deck.touched()
+                        haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                        if (card is JournalCard && action == CardAction.Write) deck.write(card.evening)
+                        else if (card is PlaybackCard && card.id == LOCAL_PLAYBACK) playback.act(card, action)
+                        else shelf.act(card, action)
+                    },
+                    onClose = { if (deck.showing == card.id && !deck.customizing && !deck.writing) deck.close() },
+                    page = if (deck.showing == card.id) deck.page else 0, onPages = { if (deck.showing == card.id) deck.pages = it },
+                )
+            }
         },
         modifier = Modifier
             .graphicsLayer { alpha = (1f - ringShown.value) * (1f - clockShown.value) }
@@ -654,7 +643,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
                         Glyph.Music -> R.string.clock_playing
                         else -> R.string.clock_heads_up
                     }),
-                    line.text,
+                    line.headline, line.detail,
                 )
             },
             mood = if (awake || looking) CloudMood.Up else null,
@@ -763,7 +752,9 @@ internal fun Call.canRespondTo(ring: Call.Ringing, now: Long, turnedAt: Long): B
     this === ring && now < ring.until && now - turnedAt >= DOUBLE_TAP_MS
 
 internal fun callFeedback(previous: Call, next: Call): HapticFeedbackType? = when {
-    next is Call.On && previous !is Call.On -> HapticFeedbackType.Confirm
+    // At once when it hears its name, so it never has to be said twice, and not again as the call connects.
+    next == Call.Heard && previous != Call.Heard -> HapticFeedbackType.Confirm
+    next is Call.On && previous !is Call.On && previous != Call.Heard -> HapticFeedbackType.Confirm
     next is Call.Failed && previous != next -> HapticFeedbackType.Reject
     next == Call.None && previous.active -> HapticFeedbackType.GestureEnd
     else -> null
@@ -791,41 +782,59 @@ private fun rememberVoice(on: Boolean, voice: () -> Float): State<Float> {
 }
 
 /**
- * The listening field's frames: every vsync while it's shown, and a few a second with Remove animations
- * on. Returns null once it has sunk away and nothing is left in flight, so the field costs nothing then.
+ * The conversation's frames: every vsync while something moves, and a few a second with Remove animations on.
+ * Returns null once the mound has sunk away and nothing said is left, so it costs nothing then.
  */
 @Composable
-private fun rememberListening(muse: Muse, call: Call, moving: Boolean, dim: () -> Float, night: () -> Float): Listening? {
+private fun rememberListening(muse: Muse, call: Call, moving: Boolean, giveWay: () -> Unit, dim: () -> Float, night: () -> Float): Listening? {
     if (!call.active) return null
-    val on = call == Call.On.Listening || call == Call.Starting
+    val on = call == Call.On.Listening || call == Call.Starting || call == Call.Heard
     val field = remember { Listening() }
-    androidx.compose.runtime.SideEffect { field.replying = call == Call.On.Speaking }
+    val replying = call == Call.On.Speaking
     val voice = muse::voice
-    // The words said, straight into the field: nothing else sees or keeps them.
+    // What both of them say, straight into the field: nothing else sees or keeps it.
+    val clear by rememberUpdatedState(giveWay)
     DisposableEffect(muse, field) {
-        val hear: (String, Boolean) -> Unit = { word, revision ->
-            if (revision) field.revise(word) else field.hear(word)
-        }
+        // Their words take the place of whatever card is up, whether they cut in or Muse had finished.
+        field.onBegin = { clear() }
+        val cut: () -> Unit = { field.hush(); clear() }
+        val hear: (List<String>, Boolean) -> Unit = field::hear
+        val sounding: (Float) -> Unit = field::sounding
+        val say: (String?) -> Unit = { text -> if (text == null) field.hush() else field.say(text) }
+        muse.onCut = cut
         muse.onHeard = hear
-        onDispose { if (muse.onHeard === hear) muse.onHeard = null }
+        muse.onSpoken = say
+        muse.onVoice = sounding
+        onDispose {
+            if (muse.onCut === cut) muse.onCut = null
+            if (muse.onHeard === hear) muse.onHeard = null
+            if (muse.onSpoken === say) muse.onSpoken = null
+            if (muse.onVoice === sounding) muse.onVoice = null
+        }
     }
     var shown by remember { mutableStateOf(false) }
     val owner = LocalLifecycleOwner.current
     val level by rememberUpdatedState(voice)
     val dimNow by rememberUpdatedState(dim)
     val nightNow by rememberUpdatedState(night)
-    LaunchedEffect(field, on, moving, owner) {
+    LaunchedEffect(field, on, replying, moving, owner) {
         field.on = on
+        field.replying = replying
         field.moving = moving
         if (!on && !field.busy) { shown = false; return@LaunchedEffect }
         owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            var last = withFrameNanos { it }
             while (field.on || field.busy) {
                 shown = true
-                if (!moving) delay(STILL_FRAME_MS)
+                if (!moving) delay(STILL_FRAME_MS) else if (field.settled) delay(SLOW_FRAME_MS)
                 val frame = withFrameNanos { it }
+                // Slow frames still count in full, so nothing said lingers longer than it should.
+                var step = (frame - last) / 1e9f
+                last = frame
                 field.voice = if (on) level() else 0f
                 field.dim = dimNow()
                 field.night = nightNow()
+                while (step > 0f) { field.advance(step); step -= 0.1f }
                 field.clock.longValue = frame
             }
             shown = false
@@ -841,6 +850,7 @@ private fun callText(call: Call, justMet: Boolean, missed: Boolean): String? = w
     is Call.Ringing -> R.string.call_ringing
     Call.Missed -> R.string.call_missed
     Call.Starting -> if (missed) R.string.call_how_to_end else R.string.call_starting
+    Call.Heard -> if (missed) R.string.call_how_to_end else R.string.call_listening
     is Call.On if missed -> R.string.call_how_to_end
     Call.On.Listening -> if (justMet) R.string.call_listening_first else R.string.call_listening
     Call.On.Thinking -> R.string.call_thinking

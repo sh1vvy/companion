@@ -4,7 +4,10 @@ import asyncio
 import base64
 import contextlib
 import io
+import datetime
 import json
+import logging
+import re
 import os
 import pathlib
 import struct
@@ -195,18 +198,18 @@ class LinkTest(unittest.TestCase):
         self.assertEqual([name for name, _, _ in events.mock_calls],
                          ["showCard", "showCard", "showCard", "clearCard", "clearCard", "showCard"])
         self.assertEqual([json.loads(call.args[0]) for call in events.showCard.call_args_list],
-                         [clipped, clipped, {"component": "today", "events": [row] * 3},
+                         [clipped, clipped, {"component": "today", "events": [row] * 16},
                           {"component": "generic", "text": "Next"}])
 
     def test_cards(self):
         events = mock.Mock(spec=["showCard", "clearCard"])
         phone = companion_link.PhoneStatus(events)
-        for bad in (None, [], {}, {"text": 3}, {"text": " "}, {"text": "a\nb"}, {"text": "a" * 1001}):
+        for bad in (None, [], {}, {"text": 3}, {"text": " "}, {"text": "a\x00b"}, {"text": "a" * 1001}):
             self.assertFalse(phone.run("cards.show", bad)["ok"])
         self.assertFalse(phone.run("cards.clear", {"text": "a"})["ok"])
         self.assertFalse(events.mock_calls)
         result = phone.run("cards.show", {"text": "stretch"})
-        self.assertEqual(result, {"ok": True, "payload": {"accepted": True}})
+        self.assertEqual(result, {"ok": True, "payload": {"accepted": True, "tip": card_components.TIP}})
         self.assertEqual(json.loads(events.showCard.call_args.args[0]), {"component": "generic", "text": "stretch"})
         self.assertTrue(phone.run("cards.show", {"title": "Today", "text": "stretch"})["ok"])
         self.assertEqual(json.loads(events.showCard.call_args.args[0])["title"], "Today")
@@ -237,12 +240,12 @@ class LinkTest(unittest.TestCase):
         for name, (required, optional, example) in card_components.COMPONENTS.items():
             self.assertTrue(set(required) | set(optional) <= set(card_components.SPECS["cards.show"]["optional"]))
             params = dict(component=name, **example)
-            self.assertIn(json.dumps(params), companion_link.GUIDE)
+            self.assertIn(json.dumps(params, separators=(",", ":")), companion_link.GUIDE)
             self.assertIn(card_components.CUES[name], companion_link.GUIDE)
             self.assertTrue(phone.run("cards.show", params)["ok"])
             self.assertEqual(json.loads(events.showCard.call_args.args[0]), params)
         for movie in (
-            {"component": "movie", "title": "In the Mood for Love"},
+            {"component": "movie", "title": "In the Mood for Love", "cinema": "INOX Junction"},
             {"component": "movie", "title": "Past Lives", "cinema": "INOX Junction", "date": "2026-12-28",
              "timings": ["14:15", "18:30", "21:45", "23:10"], "format": "2D · English", "screen": "Audi 2"},
         ):
@@ -262,19 +265,20 @@ class LinkTest(unittest.TestCase):
                     {"component": "flight", "title": "IndiGo", "text": "OTP 9876"},
                     {"text": "a" * 170 + " otp 9999"},
                     {"text": "Code 123456"}, {"text": "password=example"}, {"text": "a\u202eb"}):
-            self.assertEqual(phone.run("cards.show", bad), {"ok": False, "error": "invalid card parameters"})
+            self.assertTrue(phone.run("cards.show", bad)["error"].startswith("invalid card parameters"))
         self.assertFalse(events.mock_calls)
 
     def test_graceful_fallback_for_unknown_and_oversized_cards(self):
         events = mock.Mock(spec=["showCard", "clearCard"])
         phone = companion_link.PhoneStatus(events)
 
-        # Unknown components with readable text fall back to generic.
+        # Unknown components are laid out from their parts, and plain words fall back to generic.
         self.assertTrue(phone.run("cards.show", {
             "component": "flight", "title": "IndiGo 6E", "text": "Boarding at Gate 4", "gate": 4,
         })["ok"])
         self.assertEqual(json.loads(events.showCard.call_args.args[0]),
-                         {"component": "generic", "title": "IndiGo 6E", "text": "Boarding at Gate 4"})
+                         {"component": "answer", "title": "IndiGo 6E", "note": "Boarding at Gate 4",
+                          "facts": [{"label": "Gate", "value": "4"}]})
 
         self.assertTrue(phone.run("cards.show", {
             "component": "recipe_tip", "detail": "Simmer ginger and cardamom for five minutes",
@@ -289,18 +293,18 @@ class LinkTest(unittest.TestCase):
 
         # Oversized arrays are trimmed to component limits; unknown extra keys and None optionals are dropped.
         self.assertTrue(phone.run("cards.show", {
-            "component": "today", "events": [{"title": f"Event {i}", "extra": "x"} for i in range(5)],
+            "component": "today", "events": [{"title": f"Event {i}", "extra": "x"} for i in range(17)],
         })["ok"])
         self.assertEqual(json.loads(events.showCard.call_args.args[0]),
-                         {"component": "today", "events": [{"title": f"Event {i}"} for i in range(3)]})
+                         {"component": "today", "events": [{"title": f"Event {i}"} for i in range(16)]})
 
         self.assertTrue(phone.run("cards.show", {
             "component": "Movie", "title": "Past Lives", "cinema": None, "poster_url": "https://example.com",
-            "timings": ["10:00", "13:00", "16:00", "19:00", "22:00"],
+            "timings": [f"{h}:00" for h in range(10, 24)],
         })["ok"])
         self.assertEqual(json.loads(events.showCard.call_args.args[0]),
                          {"component": "movie", "title": "Past Lives",
-                          "timings": ["10:00", "13:00", "16:00", "19:00"]})
+                          "timings": [f"{h}:00" for h in range(10, 22)]})
 
         self.assertTrue(phone.run("cards.show", {
             "component": "weather", "city": "Contai", "now_c": 23, "summary": "Clear", "humidity": 65,
@@ -322,6 +326,132 @@ class LinkTest(unittest.TestCase):
         })["ok"])
         self.assertEqual(json.loads(events.showCard.call_args.args[0]),
                          {"component": "reminder", "title": "Stretch", "at": "09:00"})
+
+    def test_any_shape_of_answer_becomes_rows_and_facts(self):
+        def shape(**params):
+            card = card_components.normalize(params)
+            if card is not None:
+                self.assertEqual(card_components.normalize(card), card)
+            return card
+        self.assertEqual(
+            shape(component="movies", films=[{"title": "Past Lives", "timings": ["19:30", "22:15"], "cinema": "INOX"},
+                                             {"title": "Dune", "timings": ["7:30 PM"]}]),
+            {"component": "answer", "title": "Movies", "look": "reel", "rows": [
+                {"text": "Past Lives", "times": ["19:30", "22:15"], "note": "INOX"}, {"text": "Dune", "times": ["19:30"]}]})
+        self.assertEqual(
+            shape(component="schedule_change", changes=[{"event": "Gym", "from": "18:00", "time": "19:30"}]),
+            {"component": "answer", "title": "Schedule Change", "rows": [{"text": "Gym", "at": "19:30", "was": "18:00"}]})
+        self.assertEqual(shape(title="Tea", rows=["Boil", "Steep"])["rows"], [{"text": "Boil"}, {"text": "Steep"}])
+        self.assertEqual(shape(title="Won", text="By 6", facts=[{"label": "India", "value": "212/4"}]),
+                         {"component": "answer", "title": "Won", "note": "By 6", "facts": [{"label": "India", "value": "212/4"}]})
+        self.assertEqual(shape(component="answer", title="Yes", note="It is", look="dragon")["look"], "cloud")
+        # Figures under names of their own pass the same backstop as words: no codes, links or odd numbers.
+        for extra in ({"n": 987654}, {"n": 9876.0}, {"url": "example.com"}, {"image_id": 7}, {"n": float("nan")}, {"n": True}, {"n": 2 ** 200}):
+            self.assertEqual(shape(component="code", title="Hi", **extra), {"component": "generic", "text": "Hi", "title": "Code"}, extra)
+        for refused in ({"rows": [{"text": "OTP 9876"}]}, {"rows": [{"text": "a\x00b"}]}, {"pin_code": "123456"}):
+            self.assertIsNone(shape(component="note", title="Hi", **refused), refused)
+        self.assertIsNone(shape(component="bad/name!", title="Hi", rows=["a"]))
+        self.assertIsNone(shape(component="answer", rows=[{"text": "a"}]))
+        for empty in ("answer", "movie"):   # a title alone is sent back, with how to send the rest
+            result = card_components.dispatch(mock.Mock(spec=[]), "cards.show", {"component": empty, "title": "Dune"})
+            self.assertIn('"component":"%s"' % empty, result["error"])
+
+    def test_times_survive_whatever_form_they_come_in(self):
+        names, towns = ("Regal City Centre", "Odeon Garden Mall", "Plaza Junction"), ("Town A", "Town B", "Town B")
+        want = [["11:00", "17:20"], ["10:45", "20:45"], ["09:45", "10:20", "12:30", "23:10"]]
+        spoken = [[datetime.datetime.strptime(t, "%H:%M").strftime("%I:%M %p").lstrip("0") for t in w] for w in want]
+        rows = [dict(text=n, times=w) for n, w in zip(names, want)]
+        said = [", ".join(w) for w in spoken]
+        forms = {
+            "as asked": dict(rows=rows),
+            "am and pm": dict(rows=[dict(text=n, times=w) for n, w in zip(names, spoken)]),
+            "one string of times": dict(rows=[dict(text=n, times=w) for n, w in zip(names, said)]),
+            "other names": dict(rows=[dict(cinema=n, city=c, showtimes=w, format="3D") for n, c, w in zip(names, towns, spoken)]),
+            "another list": dict(cinemas=[dict(name=n, city=c, timings=w) for n, c, w in zip(names, towns, want)]),
+            "label and value": dict(rows=[dict(label=n, value=w) for n, w in zip(names, said)]),
+            "in the note": dict(rows=[dict(text=n, note=w) for n, w in zip(names, said)]),
+            "facts": dict(facts=[dict(label=n, value=w) for n, w in zip(names, said)]),
+            "lines": dict(rows=[f"{n}, {c}: {w}" for n, c, w in zip(names, towns, said)]),
+            "all in the text": dict(rows=[dict(text=f"{n} {w}") for n, w in zip(names, said)]),
+            "json": dict(rows=json.dumps(rows)),
+            "json rows": dict(rows=[json.dumps(r) for r in rows]),
+            "a table": dict(rows=dict(zip(names, want))),
+            "its own keys": dict(zip(names, want)),
+            "by town": dict(cities=[dict(city="Town A", cinemas=[dict(name=names[0], times=want[0])]),
+                                    dict(city="Town B", cinemas=[dict(name=n, times=w) for n, w in zip(names[1:], want[1:])])]),
+            "a sentence": dict(text="; ".join(f"{n}: {w}" for n, w in zip(names, said))),
+            "separate lines": dict(text="\n".join(f"{n} – {w}" for n, w in zip(names, said))),
+            "a long note": dict(note=". ".join(f"{n} {w}" for n, w in zip(names, said))),
+            "full moments": dict(rows=[dict(text=n, times=[f"2026-12-30T{t}:00+05:30" for t in w]) for n, w in zip(names, want)]),
+            "a year": dict(note="Wednesday, December 30, 2026", rows=rows),
+        }
+        for component in ("answer", "movie"):
+            for form, parts in forms.items():
+                with self.subTest(component=component, form=form):
+                    card = card_components.normalize(dict(component=component, title="Dune", **parts))
+                    self.assertEqual([r["times"] for r in card["rows"]], want)
+                    self.assertTrue(all(r["text"].startswith(n) for r, n in zip(card["rows"], names)))
+                    self.assertEqual(card_components.normalize(card), card)
+        self.assertEqual(card_components.normalize(dict(component="answer", title="Dune", **forms["other names"]))["topic"], "3D")
+        one = card_components.normalize({"component": "movie", "title": "Dune", "cinema": "Regal", "timings": ["11am", "5:20pm"]})
+        self.assertEqual(one, {"component": "movie", "title": "Dune", "cinema": "Regal", "timings": ["11:00", "17:20"]})
+        # Still a code when it isn't a date, whatever wraps it.
+        for code in ('[{"text": "Pin 2026"}]', "Pin\n2026", "2026-12-30T11:00 4821"):
+            self.assertIsNone(card_components.normalize({"component": "answer", "title": "Dune", "rows": code}), code)
+
+    def test_a_sentence_that_is_a_list_is_taken_apart(self):
+        def read(text, title="A title"):
+            return card_components.normalize({"text": text, **({"title": title} if title else {})})
+        # The kind of line Muse sends when asked for showtimes.
+        self.assertEqual(read("Regal Hindi 3D 11am, 5:20pm. No English today.", "Avengers Doomsday today"),
+                         {"component": "answer", "title": "Avengers Doomsday today", "note": "No English today", "look": "reel",
+                          "rows": [{"text": "Regal Hindi 3D", "times": ["11:00", "17:20"]}]})
+        three = read("Regal, Town A 11am, 5:20pm; Odeon 10:45am, 8:45pm; Plaza 9:45, 10:20, 12:30 and 11:10pm. Hindi 3D only.")
+        self.assertEqual([(r["text"], r["times"]) for r in three["rows"]], [
+            ("Regal, Town A", ["11:00", "17:20"]), ("Odeon", ["10:45", "20:45"]), ("Plaza", ["09:45", "10:20", "12:30", "23:10"])])
+        self.assertEqual(read("10am gym, 2pm Review and 7:30 pm Dinner")["rows"],
+                         [{"text": "Gym", "at": "10:00"}, {"text": "Review", "at": "14:00"}, {"text": "Dinner", "at": "19:30"}])
+        self.assertEqual(read("Gym 6pm with Riya, dinner 8pm")["rows"],
+                         [{"text": "Gym", "at": "18:00", "note": "with Riya"}, {"text": "Dinner", "at": "20:00"}])
+        self.assertEqual(read("Gym moved from 6 pm to 7:30 pm, dinner 7:30 pm → 6 pm")["rows"],
+                         [{"text": "Gym", "at": "19:30", "was": "18:00"}, {"text": "Dinner", "at": "18:00", "was": "19:30"}])
+        self.assertEqual([r["text"] for r in read("1. Boil water 2. Add tea 3. Steep")["rows"]], ["Boil water", "Add tea", "Steep"])
+        self.assertEqual(read("Two films tonight. Past Lives 19:30, 22:15. Dune 18:00", "")["title"], "Two films tonight")
+        # Anything unsure stays words: a time beside the wrong thing is worse than a sentence.
+        for words in ("The rain should ease by 4 pm, so the walk at 6 pm is clear.", "Open 6 am to 10 pm, closed Sunday",
+                      "7, 9 and 11 pm", "Screen 2, 7:30 pm and 10 pm", "Regal 7:30, 10:15", "Next at 25:00, 26:00 pm",
+                      "Dinner moved to 8:30 pm", "Tickets for 2 at 7pm and 9pm", "On time · Boarding at Gate 4 from 6:15 pm",
+                      "Time for a stretch"):
+            self.assertEqual(read(words), {"component": "generic", "title": "A title", "text": words}, words)
+
+    def test_reading_a_sentence_is_quick_whatever_it_is(self):
+        for piece in ("1 ", "11am, ", "a, ", "moved from ", ". ", "1. ", ";", "11am and ", "9:45 ", "x moved from 6 pm to "):
+            start = time.monotonic()
+            card_components.normalize({"title": "A", "text": (piece * 1000)[:1000]})
+            self.assertLess(time.monotonic() - start, .5, piece)
+
+    def test_a_sentence_gets_a_tip_and_parts_do_not(self):
+        def sent(**params):
+            return card_components.dispatch(mock.Mock(), "cards.show", params)["payload"]
+        tipped = {"accepted": True, "tip": card_components.TIP}
+        self.assertEqual(sent(title="A", text="Regal 11am, 5:20pm"), tipped)
+        self.assertEqual(sent(text="Dinner's ready"), tipped)
+        self.assertEqual(sent(component="answer", title="A", rows=[{"text": "B"}]), {"accepted": True})
+        self.assertEqual(sent(component="answer", title="Canberra", note="Halfway"), {"accepted": True})
+        self.assertEqual(sent(component="weather", city="Contai", now_c=23, summary="Clear"), {"accepted": True})
+
+    def test_the_command_itself_says_how_to_answer(self):
+        # Muse always has the command's description; it has to ask for the guide.
+        example = json.loads(re.search(r"\{.*\]\}", card_components.HOW)[0])
+        self.assertEqual(card_components.normalize(example), example)
+        self.assertEqual(card_components.SPECS["cards.show"]["description"], card_components.HOW)
+        self.assertLessEqual(set(card_components.ABOUT), set(card_components.SPECS["cards.show"]["optional"]))
+
+    def test_the_guide_fits_with_everything_on(self):
+        from musegadget import device_guide
+        events = mock.Mock(spec=["journalAllowed"])
+        events.journalAllowed.return_value = True
+        device_guide.check(companion_link.guide(events))
 
     def test_reminders_are_write_only_and_checked(self):
         events = mock.Mock(spec=["addReminder"])
@@ -497,11 +627,11 @@ class LinkTest(unittest.TestCase):
             [{"text": "Stretch"}],
             {"component": ["generic"], "text": "Stretch"},
             {"component": "weather", "city": "Contai", "now_c": "23", "summary": "Clear"},
-            {"component": "note", "text": "Stretch", "extra": [{"label": "bad\nline"}]},
+            {"component": "note", "text": "Stretch", "extra": [{"label": "bad\x00line"}]},
         ):
             with self.subTest(params=params):
-                self.assertEqual(card_components.dispatch(events, "cards.show", params),
-                                 {"ok": False, "error": "invalid card parameters"})
+                result = card_components.dispatch(events, "cards.show", params)
+                self.assertTrue(not result["ok"] and result["error"].startswith("invalid card parameters: "))
         events.showCard.assert_not_called()
         events.clearCard.assert_not_called()
 
@@ -534,7 +664,7 @@ class LinkTest(unittest.TestCase):
         trimmed = card_components.normalize({
             "component": "today", "events": [{"title": f"E{i}"} for i in range(24)],
         })
-        self.assertEqual(len(trimmed["events"]), 3)
+        self.assertEqual(len(trimmed["events"]), 16)
         self.assertIsNone(card_components.normalize({
             "component": "today",
             "events": [{"title": f"E{i}"} for i in range(3)] + [{"title": ""}],
@@ -775,7 +905,8 @@ class LinkTest(unittest.TestCase):
         for name, (required, optional, example) in card_components.COMPONENTS.items():
             for key in (*required, *optional):
                 for value in weird:
-                    params = dict(example, component=name, **{key: value})
+                    params = dict(dict(example, note="A note") if name == "answer" else example, component=name)
+                    params[key] = value
                     with self.subTest(component=name, key=key, value=repr(value)[:20]):
                         card = card_components.normalize(params)
                         if value is None and key in optional:
@@ -861,6 +992,9 @@ class CallEvents:
     def clearCard(self): self.seen.append("clear")
     def onReady(self): self.seen.append("ready"); self.ready.set()
     def onThinking(self, now): self.seen.append("thinking" if now else "done")
+    def onSpoken(self, text): self.seen.append("said:" + text)
+    def onHush(self): self.seen.append("hush")
+    def onVoice(self, seconds): self.voiced = getattr(self, "voiced", 0) + seconds
 
 
 class FakeStream:
@@ -871,6 +1005,8 @@ class FakeStream:
     async def wait_response(self):
         if self.muse.status != 200:
             raise HTTPStatusError(self.muse.status, b"")
+        if self.muse.refuses == "status" and self.muse.starts[-1].get("thread_id"):
+            raise HTTPStatusError(404, b"")
 
     async def send_body(self, data, check=None):
         if check:
@@ -882,9 +1018,12 @@ class FakeStream:
             self.muse.on_input(base64.b64decode(event["audio"]))
         if event["type"] == "hatch.voice.call.start":
             self.muse.call_id = event["call_id"]
+            self.muse.starts.append(event)
 
     async def __aiter__(self):
-        yield self.line({"type": "hatch.voice.session", "call_id": self.muse.call_id, "session_id": "s"})
+        chat = self.muse.starts[-1].get("thread_id")
+        yield self.line({"type": "hatch.voice.session", "call_id": self.muse.call_id, "session_id": "s",
+                         **({"thread_id": chat} if chat and not self.muse.refuses else {})})
         for event in self.muse.script:
             await asyncio.sleep(0.05)
             yield self.line(event)
@@ -902,6 +1041,7 @@ class FakeMuse:
         self.cancelled = []
         self.on_input = lambda pcm: None
         self.script, self.status, self.stays, self.ended = script, status, stays, 0
+        self.starts, self.refuses = [], None   # what each call asked for; how a side chat is turned down
 
     def __call__(self, **options):
         self.options = options
@@ -952,7 +1092,7 @@ class WakeTest(unittest.TestCase):
         microphone = mock.Mock()
         microphone.read.side_effect = [bytearray(1920), bytearray(1920)]
         self.assertTrue(companion_link.listen_for_wake("/native", microphone))
-        factory.assert_called_once_with(sensitivity="default")
+        factory.assert_called_once_with(sensitivity="high")
         self.assertEqual(resampler.feed.call_count, 2)
         detector.feed.assert_called_with(resampler.feed.return_value)
         resampler.close.assert_called_once()
@@ -1004,7 +1144,7 @@ class WakeTest(unittest.TestCase):
 
 
 class TalkTest(unittest.TestCase):
-    def talk(self, muse, audio=None, during=None, state=config.VALID, wake=False, events=None):
+    def talk(self, muse, audio=None, during=None, state=config.VALID, wake=False, events=None, chat=None):
         audio, events, result = audio or FakeAudio(), events or CallEvents(), []
         pairing = {"access_token": "t", "node_id": "node"}
         who = mock.Mock(paired_node_id=lambda _: "node")
@@ -1017,6 +1157,8 @@ class TalkTest(unittest.TestCase):
                 mock.patch.object(muse_api, "vm_session_id", lambda _: "vm"), \
                 mock.patch.object(server_hosts, "noise_host", lambda _: "host"), \
                 mock.patch.object(link_client, "LinkSession", muse):
+            if chat is not None:
+                (pathlib.Path(home) / "side_chat").write_text(chat, encoding="utf-8")
             thread = threading.Thread(target=lambda: result.append(companion_link.talk(home, 7, audio, events, wake)), daemon=True)
             thread.start()
             if during:
@@ -1025,6 +1167,34 @@ class TalkTest(unittest.TestCase):
             thread.join(10)
             self.assertFalse(thread.is_alive())
         return result[0], events.seen, audio
+
+    CHAT = "00000000-1111-2222-3333-444444444444"
+
+    def test_a_call_goes_to_the_side_chat_it_was_given(self):
+        for chat, asked in ((self.CHAT, self.CHAT), (f" {self.CHAT}\n", self.CHAT), (None, None), ("", None), ("not an id!", None), ("a" * 65, None), ("é", None)):
+            with self.subTest(chat=chat), self.assertLogs(level="DEBUG") as logs:
+                logging.getLogger("companion").debug("-")
+                muse = FakeMuse()
+                end, seen, _ = self.talk(muse, chat=chat)
+                self.assertEqual((end, seen), ("ended", ["ready"]))
+                self.assertEqual([start.get("thread_id") for start in muse.starts], [asked])
+                self.assertEqual("the call is in its side chat" in " ".join(logs.output), asked is not None)
+                self.assertNotIn(self.CHAT, " ".join(logs.output))
+
+    def test_a_side_chat_muse_turns_down_never_costs_the_call(self):
+        for refuses in ("status", "ignored"):
+            with self.subTest(refuses=refuses), self.assertLogs("companion", level="WARNING") as logs:
+                muse = FakeMuse()
+                muse.refuses = refuses
+                end, seen, _ = self.talk(muse, chat=self.CHAT)
+                self.assertEqual((end, seen), ("ended", ["ready"]))
+                self.assertEqual([start.get("thread_id") for start in muse.starts], [self.CHAT, None])
+                self.assertIn("using the main one", " ".join(logs.output))
+                self.assertNotIn(self.CHAT, " ".join(logs.output))
+        # A refusal of the main chat too is a refusal, once.
+        muse = FakeMuse(status=403)
+        self.assertEqual(self.talk(muse, chat=self.CHAT)[0], "refused")
+        self.assertEqual(len(muse.starts), 2)
 
     def test_silent_wake_ends_and_keeps_the_connection_backlog(self):
         audio = FakeAudio()
@@ -1039,6 +1209,21 @@ class TalkTest(unittest.TestCase):
         audio.clearCapture = mock.Mock()
         asyncio.run(anext(companion_link.PhoneAudio(audio).__aiter__()))
         audio.clearCapture.assert_called_once()
+
+    def test_muses_words_reach_the_screen_and_only_the_screen(self):
+        muse = FakeMuse([
+            {"type": "hatch.voice.turn_started", "submission_message_id": "m1", "item_id": "i1"},
+            {"type": "response.created", "response": {"id": "r1"}},
+            {"type": "response.output_audio_transcript.delta", "response_id": "r1", "delta": "Lunch is "},
+            {"type": "response.output_audio_transcript.delta", "response_id": "r1", "delta": "at one."},
+            {"type": "response.output_audio_transcript.done", "response_id": "r1", "transcript": "Lunch is at one."},
+            {"type": "response.done", "response": {"id": "r1", "status": "completed"}},
+            {"type": "hatch.voice.turn_settled", "response_message_id": "m1"},
+        ])
+        with self.assertLogs(level="DEBUG") as logs:
+            end, seen, _ = self.talk(muse)
+        self.assertNotIn("unch", " ".join(logs.output))
+        self.assertEqual((end, seen), ("ended", ["ready", "thinking", "said:Lunch is ", "said:at one.", "said:\n", "done"]))
 
     def test_a_turn_is_thought_about_and_heard(self):
         voice = struct.pack("<960h", *([4000, -4000] * 480))
@@ -1650,7 +1835,7 @@ class ResilienceTest(unittest.TestCase):
                 result = phone.run(command, params)
                 self.assertFalse(result["ok"])
                 self.assertLess(time.monotonic() - start, 1)
-                self.assertLess(len(json.dumps(result)), 100)   # an error never echoes the payload
+                self.assertTrue(len(json.dumps(result)) < 100 or fixed(result["error"]))   # an error never echoes the payload
         for method in ("showCard", "clearCard", "addReminder", "ring", "addJournal"):
             getattr(events, method).assert_not_called()
 
@@ -1746,7 +1931,7 @@ class ProtocolFuzzTest(unittest.TestCase):
         link_client.encode_message({"method": "link.result", "id": "i", **result})
         if not result["ok"]:
             self.assertEqual(set(result), {"ok", "error"})
-            self.assertLess(len(result["error"]), 60)   # never an echo of the payload
+            self.assertTrue(len(result["error"]) < 60 or fixed(result["error"]))   # never an echo of the payload
 
     def test_random_payloads_never_crash_and_only_clean_data_reaches_kotlin(self):
         import random
@@ -1890,7 +2075,7 @@ class ProtocolFuzzTest(unittest.TestCase):
         for message in sent:
             self.assertEqual(message["method"], "link.result")
             if not message["ok"]:
-                self.assertLess(len(message["error"]), 60)
+                self.assertTrue(len(message["error"]) < 60 or fixed(message["error"]))
         events.showCard.assert_called_once()
         events.ring.assert_not_called()
         events.addReminder.assert_not_called()
@@ -2960,8 +3145,8 @@ class GuideBudgetTest(unittest.TestCase):
                 events.showCard.reset_mock()
                 with self.subTest(component=card["component"], size=len(card.get("text", card.get("message", ""))),
                                   path="call" if run is in_call else "standby"):
-                    self.assertEqual(run("cards.show", json.loads(json.dumps(card))),
-                                     {"ok": True, "payload": {"accepted": True}})
+                    self.assertIn(run("cards.show", json.loads(json.dumps(card))),
+                                  (CardFuzzTest.OK, CardFuzzTest.TIPPED))
                     shown = json.loads(events.showCard.call_args.args[0])
                     for key, value in shown.items():
                         if key in limits:
@@ -3698,10 +3883,17 @@ class CallPathFuzzTest(unittest.TestCase):
                 self.finish(thread, result)
 
 
+def fixed(error):
+    """Whether a refused card's answer is one of the few it can be, word for word: none can carry what was sent."""
+    advice = {card_components._why({"component": name}) for name in card_components.COMPONENTS} | {card_components._why(None)}
+    return error in {f"invalid card parameters: {a}" for a in advice}
+
+
 class CardFuzzTest(unittest.TestCase):
     """cards.show / cards.clear fuzz (pycardval): mutated components, wrong shapes, oversized strings, rapid bursts."""
 
     OK = {"ok": True, "payload": {"accepted": True}}
+    TIPPED = {"ok": True, "payload": {"accepted": True, "tip": card_components.TIP}}
     INVALID = {"ok": False, "error": "invalid card parameters"}
     UNAVAILABLE = {"ok": False, "error": "card unavailable"}
     WEIRD = [None, True, False, 0, -1, 1, 70, 71, -101, 86400, 86401, 2 ** 63, 2 ** 200, 0.0, 23.0, 1.5, -0.0,
@@ -3711,8 +3903,8 @@ class CardFuzzTest(unittest.TestCase):
              [{"title": "Walk"}] * 8, [{"at": "09:00", "c": 24}] * 8, ["19:30"] * 8, [{"when": "Now", "what": "Out"}] * 24,
              {}, {"title": "Walk"}, [[[[[[[["deep"]]]]]]]]]
     # Free text clips to these lengths; every other plain-text field clips to 40.
-    LIMITS = {("delivery", "detail"): 80, ("generic", "text"): 160}
-    ROWS = {"events": 3, "hours": 5, "steps": 3, "timings": 4}
+    LIMITS = {("delivery", "detail"): 80, ("generic", "text"): 160, ("answer", "note"): 80}
+    ROWS = {"events": 16, "hours": 5, "steps": 3, "timings": 12, "rows": 24, "facts": 4}
 
     @staticmethod
     def strict(text):
@@ -3748,8 +3940,15 @@ class CardFuzzTest(unittest.TestCase):
         result = card_components.dispatch(events, "cards.show", params)
         self.assertLess(time.monotonic() - start, 1)
         self.assertEqual(json.dumps(params), before)
-        self.assertIn(result, (self.OK, self.INVALID))
-        return result
+        return self.plain(result)
+
+    def plain(self, result):
+        """The answer without its advice, which is fixed words about the form and never anything that was sent."""
+        if not result["ok"] and result["error"].startswith("invalid card parameters: "):
+            self.assertTrue(fixed(result["error"]), result["error"])
+            return self.INVALID
+        self.assertIn(result, (self.OK, self.TIPPED, self.INVALID, self.UNAVAILABLE))
+        return self.OK if result == self.TIPPED else result
 
     def test_mutated_components_never_crash_and_only_clean_cards_are_shown(self):
         import random
@@ -3816,7 +4015,6 @@ class CardFuzzTest(unittest.TestCase):
                        dict(weather, City="Contai", city=None), dict(weather, hours={"at": "09:00", "c": 24}),
                        dict(weather, hours=[["09:00", 24]]), dict(weather, hours=[{"at": "09:00"}]),
                        dict(weather, hours=[{"at": "09:00", "c": 24, "rain": [1]}]) | {"hours": [{"c": 24}]},
-                       {"component": "movie", "title": "Past Lives", "timings": "19:30"},
                        {"component": "movie", "title": "Past Lives", "timings": [1930]},
                        {"component": "movie", "title": "Past Lives", "timings": [["19:30"]]},
                        {"component": "delivery", "title": "On the way", "steps": [None]},
@@ -3830,7 +4028,7 @@ class CardFuzzTest(unittest.TestCase):
                        {"component": "alarm", "at": " 05:00"}, {"component": "alarm", "at": "05:00", "date": 20261227},
                        {"component": "reminder", "title": "Walk", "at": ["16:00"]}):
             with self.subTest(params=repr(params)[:60]):
-                self.assertEqual(card_components.dispatch(events, "cards.show", params), self.INVALID)
+                self.assertEqual(self.plain(card_components.dispatch(events, "cards.show", params)), self.INVALID)
         self.assertFalse(events.mock_calls)
 
     def test_oversized_strings_in_every_text_field_clip_to_the_limit_or_are_refused(self):
@@ -3889,6 +4087,13 @@ class CardFuzzTest(unittest.TestCase):
                         card = self.strict(events.showCard.call_args.args[0])
                         self.assertEqual(card[field], [row] * min(count, self.ROWS[field]))
                         self.assert_clean(card)
+        # A very long answer keeps its first rows; one far past any real answer is still refused.
+        for count, shown in ((40, 24), (241, None)):
+            events.reset_mock()
+            result = self.run_card(events, {"component": "answer", "title": "Films", "rows": [{"text": "Dune"}] * count})
+            self.assertEqual(result, self.OK if shown else self.INVALID)
+            if shown:
+                self.assertEqual(len(self.strict(events.showCard.call_args.args[0])["rows"]), shown)
         # Clock, date and number fields never clip: anything but the exact form is refused.
         for params in ({"component": "alarm", "at": "05:00" + " " * 995}, {"component": "alarm", "at": "0" * 1000},
                        {"component": "alarm", "at": "05:00", "date": "2026-12-27" * 100},
@@ -3937,7 +4142,7 @@ class CardFuzzTest(unittest.TestCase):
                 params, command = {}, "cards.clear"
             else:
                 params, command = rng.choice([{"x": 1}, {"component": "generic"}, {"": None}]), "cards.clear"
-            result = phone.run(command, json.loads(json.dumps(params)))
+            result = self.plain(phone.run(command, json.loads(json.dumps(params))))
             if command == "cards.show" and params in good:
                 expected.append(("show", card_components.normalize(params)))
             elif command == "cards.clear" and params == {}:
@@ -3946,7 +4151,7 @@ class CardFuzzTest(unittest.TestCase):
                 self.assertEqual(result, self.INVALID, (step, params))
                 continue
             # A Kotlin failure answers "card unavailable", never its text, and the next card still goes through.
-            self.assertEqual(result, self.UNAVAILABLE if failing["on"] else self.OK, step)
+            self.assertIn(result, [self.UNAVAILABLE] if failing["on"] else [self.OK, self.TIPPED], step)
         self.assertLess(time.monotonic() - start, 10)
         self.assertEqual([(k, *(self.strict(a) for a in rest)) for k, *rest in seen], expected)
 
@@ -3972,7 +4177,7 @@ class CardFuzzTest(unittest.TestCase):
                 answers.append(phone.run("cards.show", {"title": word, "text": f"{word} {i}"}))
                 if i % 10 == 0:
                     answers.append(phone.run("cards.clear", {}))
-                    answers.append(phone.run("cards.show", {"title": word, "text": "x" * 1001}))
+                    answers.append(self.plain(phone.run("cards.show", {"title": word, "text": "x" * 1001})))
         threads = [threading.Thread(target=sender, args=(w,)) for w in words]
         for thread in threads:
             thread.start()
@@ -3980,7 +4185,7 @@ class CardFuzzTest(unittest.TestCase):
             thread.join(20)
             self.assertFalse(thread.is_alive())
         for word in words:
-            self.assertEqual(results[word].count(self.OK), 150 + 15)
+            self.assertEqual(results[word].count(self.OK) + results[word].count(self.TIPPED), 150 + 15)
             self.assertEqual(results[word].count(self.INVALID), 15)
             mine = [card["text"] for card in seen if card is not None and card["title"] == word]
             self.assertEqual(mine, [f"{word} {i}" for i in range(150)])

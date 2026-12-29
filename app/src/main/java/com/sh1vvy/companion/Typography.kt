@@ -98,9 +98,3 @@ internal val InterTight = FontFamily(
     Font(R.font.inter_tight_medium, FontWeight.Medium),
     Font(R.font.inter_tight_semibold, FontWeight.SemiBold),
 )
-
-/** Space Grotesk, for the small labels beside the words (SIL OFL 1.1, no reserved font names). */
-internal val SpaceGrotesk = FontFamily(
-    Font(R.font.space_grotesk_regular, FontWeight.Normal),
-    Font(R.font.space_grotesk_medium, FontWeight.Medium),
-)

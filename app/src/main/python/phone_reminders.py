@@ -16,7 +16,7 @@ _VALID = cc.fields({"title": cc.line(80)},
                    {"at": cc.clock, "date": cc.day, "in_min": cc.integer(1, MAX_IN_MIN)})
 
 SPECS = {"reminders.add": {
-    "description": "Set a reminder on Companion, only when the owner asks. See device.guide.",
+    "description": "Set a reminder on Dormouse, only when the owner asks. See device.guide.",
     "required": {"title": {"type": "string", "description": "What to remember, up to 80 characters."}},
     "optional": {
         "at": {"type": "string", "description": "Local HH:MM. Next occurrence unless date is given."},

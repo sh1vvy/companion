@@ -1,6 +1,7 @@
 package com.sh1vvy.companion.cards
 
 import com.sh1vvy.companion.clocks.ClockFace
+import com.sh1vvy.companion.face.Form
 
 import java.time.Duration
 import java.time.LocalDate
@@ -37,11 +38,12 @@ data class WeatherCard(
 data class TodayCard(
     override val id: String,
     val day: LocalDate,
-    /** Up to three are shown. */
+    /** The next few are shown, with how many more there are. */
     val events: List<Event>,
 ) : Card {
     override val kind get() = CardKind.Today
-    data class Event(val at: LocalTime?, val title: String)
+    /** @param was when it used to be, if it has just been moved */
+    data class Event(val at: LocalTime?, val title: String, val was: LocalTime? = null)
 }
 
 data class AlarmCard(
@@ -108,13 +110,48 @@ data class MovieCard(
     val title: String,
     val cinema: String? = null,
     val date: LocalDate? = null,
-    /** Up to four showtimes: one for a booked ticket stub, or several when browsing. */
+    /** Showtimes: one for a booked ticket stub, or several when browsing. */
     val timings: List<LocalTime> = emptyList(),
     val format: String? = null,
     val seats: String? = null,
     val screen: String? = null,
 ) : Card {
     override val kind get() = CardKind.Movie
+}
+
+/**
+ * Anything Muse is asked that has no card of its own, given as its parts and never as a layout: a [title] that is the
+ * answer, and whichever of a list, figures and a note go with it. `answer` in WordLayouts chooses how it's laid out
+ * from the parts there are.
+ */
+data class AnswerCard(
+    override val id: String,
+    val title: String,
+    /** What it's about, small, in the corner. */
+    val topic: String? = null,
+    val note: String? = null,
+    val rows: List<Row> = emptyList(),
+    val facts: List<Fact> = emptyList(),
+    /** What Muse turns into, if it chose. */
+    val look: Form? = null,
+) : Card {
+    override val kind get() = CardKind.Generic
+    /**
+     * @param label a time or a word in front of it: "7:30 pm", "2 cups"
+     * @param times several times for the one thing, as with showtimes
+     * @param was what [label] used to be, when it has changed
+     * @param pick the one to notice
+     */
+    data class Row(
+        val text: String, val label: When? = null, val times: List<LocalTime> = emptyList(), val note: String? = null,
+        val was: When? = null, val pick: Boolean = false,
+    )
+    data class Fact(val label: String, val value: String)
+    /** A time, said the way the phone says times, or words as given. */
+    sealed interface When {
+        data class At(val time: LocalTime) : When
+        data class Words(val text: String) : When
+    }
 }
 
 /** What a touch on a card asks for. The shelf applies it at once, then tells whoever owns the data. */

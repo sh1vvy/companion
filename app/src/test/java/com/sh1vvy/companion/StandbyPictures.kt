@@ -5,8 +5,6 @@ import android.os.LocaleList
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalConfiguration
 import com.sh1vvy.companion.cards.WeatherCard
-import com.sh1vvy.companion.cards.CardStage
-import com.sh1vvy.companion.cards.CardDeckView
 import com.sh1vvy.companion.standby.CallStrip
 import com.sh1vvy.companion.standby.Glance
 import com.sh1vvy.companion.standby.clockText
@@ -75,11 +73,15 @@ class StandbyPictures {
             this.night = night
             dim = 1f - 0.65f * night
             val words = ArrayDeque(said)
+            val so = mutableListOf<String>()
             var t = 0f
             while (t < seconds) {
-                while (words.isNotEmpty() && words.first().first <= t) hear(words.removeFirst().second)
-                this.voice = voice(time)
-                advance(1f / 60, width, height, 2.625f)
+                while (words.isNotEmpty() && words.first().first <= t) {
+                so += words.removeFirst().second
+                hear(so, done = false)
+            }
+                this.voice = voice(t.toDouble())
+                advance(1f / 60)
                 t += 1f / 60
             }
         }
@@ -90,12 +92,12 @@ class StandbyPictures {
             home = HomeDial("Contai  24°", line))
     }
 
-    @Test fun homePortrait() = dial("music", HomeLine(Glyph.Music, "Late afternoon · Small Hours"), Offset(-1f, -1f))
+    @Test fun homePortrait() = dial("music", HomeLine(Glyph.Music, "Late afternoon · Small Hours", "Late afternoon", "Small Hours"), Offset(-1f, -1f))
 
     @Test fun homeLandscape() {
         paparazzi.unsafeUpdateConfig(onePlus7.copy(screenWidth = 2340, screenHeight = 1080, orientation = ScreenOrientation.LANDSCAPE))
-        dial("today", HomeLine(Glyph.Calendar, "17:30   Walk by the sea"), Offset.Zero)
-        dial("delivery", HomeLine(Glyph.Parcel, "Books · Arriving by 6 pm"), Offset(1f, 1f))
+        dial("today", HomeLine(Glyph.Calendar, "17:30   Walk by the sea", "Walk by the sea", "17:30"), Offset.Zero)
+        dial("delivery", HomeLine(Glyph.Parcel, "Books · Arriving by 6 pm", "Books", "Arriving by 6 pm"), Offset(1f, 1f))
     }
 
     // Only the awake, unpaired face shows the setup prompt, including after a night tap.
@@ -207,12 +209,7 @@ class StandbyPictures {
                 { Offset(1f, 1f) }, { 0.6f }, listening = field, keepLine = true,
                 modifier = Modifier.captureSemantics(probe),
                 call = CallStrip("1:07:23") {},
-                cards = CardStage({ 1f }) { unit ->
-                    CardDeckView(
-                        listOf(card), card, ZonedDateTime.parse("2026-12-27T20:08:00+05:30"),
-                        0L, true, unit, { 1f }, { 0.92f },
-                    )
-                },
+                cards = cardStage(card, ZonedDateTime.parse("2026-12-27T20:08:00+05:30"), h24 = true),
             )
         }
         val nodes = probe.nodes.map { it.config }
@@ -221,11 +218,6 @@ class StandbyPictures {
         val pane = nodes.single { it.getOrNull(Props.PaneTitle) == "Weather" }
         assertEquals(true, pane[Props.IsTraversalGroup])
         assertEquals(1f, pane[Props.TraversalIndex])
-        val rail = probe.nodes.filter { Props.Selected in it.config }
-        assertEquals(listOf("Standby", "Weather"), rail.map { it.config[Props.ContentDescription].single() })
-        assertEquals(listOf(false, true), rail.map { it.config[Props.Selected] })
-        val railId = rail.map { it.parentId }.distinct().single()
-        assertEquals(true, probe.nodes.single { it.id == railId }.config[Props.IsTraversalGroup])
         val status = nodes.single { Props.LiveRegion in it }
         assertEquals(LiveRegionMode.Polite, status[Props.LiveRegion])
         assertEquals("I’m listening", status[Props.Text].single().text)
@@ -255,9 +247,24 @@ class StandbyPictures {
 
     @Test fun largeText() {
         paparazzi.unsafeUpdateConfig(onePlus7.copy(fontScale = 2f))
-        dial("day", HomeLine(Glyph.Calendar, "17:30   Walk by the sea"), Offset(1f, 1f))
+        dial("day", HomeLine(Glyph.Calendar, "17:30   Walk by the sea", "Walk by the sea", "17:30"), Offset(1f, 1f))
         draw("night", "23:48", "Alarm at 5:00 AM", LocalTime.of(23, 48),
             FacePose(eyeOpen = 0f, sleep = 1f), 0.6f, Offset(-1f, -1f), wakeWord = Wake.Listening)
+    }
+
+    @Test fun heyMuseHearing() {
+        val home = HomeDial("Contai  24°", HomeLine(Glyph.Calendar, "17:30   Walk by the sea", "Walk by the sea", "17:30"))
+        for (docked in listOf(true, false)) {
+            paparazzi.unsafeUpdateConfig(if (docked) onePlus7.copy(screenWidth = 2340, screenHeight = 1080, orientation = ScreenOrientation.LANDSCAPE) else onePlus7)
+            for ((name, state, room) in listOf(Triple("quiet", Wake.Listening, 0), Triple("loud", Wake.Listening, 4), Triple("nomic", Wake.Waiting, 0))) {
+                paparazzi.hearth("${if (docked) "docked" else "upright"}$name") {
+                    StandbyLayout(
+                        "16:40", "Sunday, 27 December", "", lightAngleAt(LocalTime.of(16, 40)),
+                        { FacePose() }, { Offset.Zero }, { 0.82f }, wakeWord = state, room = { room }, alarm = "05:00", home = home,
+                    )
+                }
+            }
+        }
     }
 
     @Test fun largeTextDocked() {
@@ -267,7 +274,7 @@ class StandbyPictures {
             StandbyLayout(
                 "12:59", "Wednesday, 30 September", "", lightAngleAt(LocalTime.of(12, 59)),
                 { FacePose() }, { Offset(1f, 1f) }, { 0.82f }, wakeWord = Wake.Listening, alarm = "11:59 pm",
-                home = HomeDial("Contai  24°", HomeLine(Glyph.Calendar, "11:59 pm   Walk by the sea")),
+                home = HomeDial("Contai  24°", HomeLine(Glyph.Calendar, "11:59 pm   Walk by the sea", "Walk by the sea", "11:59 pm")),
             )
         }
         draw("night24h", "23:59", "Wednesday, 30 September", LocalTime.of(23, 59),

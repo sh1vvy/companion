@@ -210,6 +210,21 @@ class BargeInTest {
         }
     }
 
+    @Test fun anOrdinaryVoiceIsEnoughOnceTheEchoIsMostlyGone() {
+        val total = museSays.size
+        // Not raised, from the sofa, with the phone's echo canceller leaving a few hundredths of Muse behind.
+        for (level in listOf(600.0, 900.0, 1500.0)) for (gain in listOf(0.02, 0.05)) {
+            val words = voice(1.8, 125.0, 4.0, level, 31)
+            val result = run(museSays, mix(bleed(museSays, gain), at(words, 2.5, total), noise(6.0, 20.0, 5)))
+            assertTrue("level $level, gain $gain", result.cutAt != null && seconds(result.cutAt) - 2.5 in 0.25..1.2)
+        }
+    }
+
+    @Test fun aQuietTelevisionDoesNotInterruptWithoutAnyEcho() {
+        val tv = voice(6.0, 150.0, 4.0, 220.0, 11)
+        assertEquals(null, run(museSays, mix(bleed(museSays, 0.02), tv)).cutAt)
+    }
+
     @Test fun answeringJustAfterMuseFinishesGoesThroughWithoutACut() {
         val reply = voice(2.0, 190.0, 4.5, 3000.0, 4)
         val total = RATE * 4

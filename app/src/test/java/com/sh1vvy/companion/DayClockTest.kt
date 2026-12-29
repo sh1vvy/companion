@@ -16,6 +16,9 @@ class DayClockTest {
     ))
 
     @Test fun nextEventThenAllDay() {
+        val rotation = homeLine(listOf(today), now, false, false, "")
+        assertEquals("Walk", rotation?.headline)
+        assertEquals("5:30 pm", rotation?.detail)
         assertEquals("5:30 pm   Walk", homeLine(listOf(today), now, false, false, "")?.text)
         assertEquals("Holiday", homeLine(listOf(today), now.plusHours(1), true, false, "")?.text)
         assertNull(homeLine(listOf(today), now.plusDays(1), true, false, ""))
@@ -26,7 +29,7 @@ class DayClockTest {
         assertEquals(Glyph.Music, homeLine(listOf(today, track), now, true, true, "")?.icon)
         assertNull(homeLine(listOf(track), now.plusMinutes(2), true, false, ""))
         val parcel = DeliveryCard(MUSE_SLOT, "Books", "By noon")
-        assertEquals(HomeLine(Glyph.Parcel, "Books · By noon"), homeLine(listOf(today, parcel), now, true, true, ""))
+        assertEquals(HomeLine(Glyph.Parcel, "Books · By noon", "Books", "By noon"), homeLine(listOf(today, parcel), now, true, true, ""))
     }
 
     @Test fun rotationAndPreferences() {
@@ -59,7 +62,7 @@ class DayClockTest {
             DeliveryCard.Step("10am", "Out for delivery", done = true),
             DeliveryCard.Step("2pm", "Arriving", done = false),
         ))
-        assertEquals(HomeLine(Glyph.Parcel, "Parcel · Out for delivery"), homeLine(listOf(stepped), now, true, false, ""))
+        assertEquals(HomeLine(Glyph.Parcel, "Parcel · Out for delivery", "Parcel", "Out for delivery"), homeLine(listOf(stepped), now, true, false, ""))
         val pendingOnly = DeliveryCard("d2", "Parcel", steps = listOf(DeliveryCard.Step("Soon", "Packed", done = false)))
         assertEquals(HomeLine(Glyph.Parcel, "Parcel"), homeLine(listOf(pendingOnly), now, true, false, ""))
 
