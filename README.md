@@ -1,212 +1,83 @@
-# Companion (working title)
+<p align="center">
+  <img src="docs/dormouse.gif" width="100%" alt="The word Dormouse in large white type on black. Beside it a small creature made of typed characters sleeps, wakes, and turns into a sun, a steaming bowl, a film reel, a record and a moon before dozing off again.">
+</p>
 
-A calm companion for the old Android phone in your drawer: a small face in the dark, the time, and the
-one thing that matters right now. Built for AMOLED, so most of the screen is switched off.
+<p align="center">
+  <b>For the old Android phone in your drawer.</b><br>
+  It dozes on your desk, tells you the time, and wakes when you say <i>Hey Muse</i>.
+</p>
 
-![Five moods: morning, evening, awake, asleep and woken at night](standby-moods.png)
+<p align="center">
+  <a href="#talk-to-it">Talk to it</a> &nbsp;·&nbsp;
+  <a href="#it-becomes-the-answer">Cards</a> &nbsp;·&nbsp;
+  <a href="#what-it-keeps-to-itself">Privacy</a> &nbsp;·&nbsp;
+  <a href="#make-one">Make one</a> &nbsp;·&nbsp;
+  <a href="docs/guide.md">Full guide</a>
+</p>
 
-**Today:** the standby home. It breathes, blinks, looks around, wakes when you touch it and sleeps from
-bedtime (10:30pm by default, see **Wind down**) to 5am. Hold the face to pair it with Muse, Meta's personal assistant. It keeps the screen on while it's in
-front, drifting and dimming to reduce burn-in. Turn the phone sideways for a landscape layout
-with the face beside the clock or card. The daytime DayClock can show weather, the next alarm and
-a line that rotates each minute among available events, music and deliveries. Nights stay dim and black.
+<br>
 
-Swipe down on standby or hold a card to open **Customize**. Room brightness follows the light sensor
-by default. You can also wake the face briefly with a nearby hand or by moving the phone. Both options
-start off and need the corresponding sensor. Readings stay on the phone and are never saved or logged.
-A light or proximity reading outside the sensor's own range is ignored. A sensor wake leaves the two-tap night gesture intact. The daytime clock shifts a few extra pixels
-each minute. The face, clock, line, cards, call row, Hey Muse switch and listening glow dim briefly every
-five quiet minutes and further after half an hour. These three burn-in options are on by default and can be
-switched off in Customize. Customize also chooses a 24-hour clock (follows the phone by default) and whether the next alarm shows (on).
-With large text, choices of three or more stack one per line and bedtimes show two per row, so no label is cut off,
-and in portrait the drifting face, clock and line stay on screen.
-If a saved setting is damaged, it falls back to its default, and card kinds you hid stay hidden.
-While Customize or the journal page is open, taps, holds and swipes don't reach standby underneath. A ring or a call
-closes both; during a call, a Muse card already showing stays up.
+<img src="docs/home.png" width="100%" alt="The home screen: 16:40 in huge digits with Muse sitting between the hour and the minutes. Below, the date and weather, the Hey Muse switch, the next alarm, and a walk by the sea at 17:30 in red.">
 
-With TalkBack, the face is read first. Opening Customize or a card announces its name, not the card's contents.
-When several cards share a name, each is numbered, such as "Reminder 1 of 2", in its title and on the dots below it.
-A card, Customize or the journal page that is closing stops being read straight away, even while it fades.
-During a call or a ring, the line under the face is read out when it changes, and so are update messages in Customize.
+Dormouse gives [Muse](https://muse.ai), Meta's personal assistant, somewhere to live. Most of the screen stays switched off.
+What's left is the time, one line about your day, and a small creature that breathes, blinks and looks around.
 
-**Talking:** tap the face and speak. You can speak over Muse to interrupt a reply. While Muse is talking, the phone
-keeps the microphone to itself and only cuts in after about a third of a second of real speech, so its own voice,
-room noise, a cough or a door never stop a reply. Tap **End** or the face to end the call. At night the first tap only wakes it.
-The call also ends by itself about ten seconds after Muse finishes if nobody speaks, and leaving the app ends it too.
-Hanging up never waits for a slow reply to finish, and leaving pairing cancels it at any point from the
-moment you tap to start, even while it is still checking the network. Pairing again straight after a cancel starts cleanly:
-the earlier cancel can't stop it. If Android grants only some of the nearby-devices permissions, pairing doesn't start.
-A late tap on **End**, landing after the call has already ended, can't dismiss a ring that has arrived since.
+There are two materials. **Solid type** is anything settled: the time, a word you've said, an answer. **Characters** are anything
+alive: Muse, your voice, a word on its way. And at most one thing on the screen is red, the thing you were looking for.
 
-**Camera sharing** is prepared but not available. Meta's SDK can play video from Muse but can't send it from the
-phone yet, so this build never shows the camera switch and never opens the camera, although Android lists the
-camera permission. Muse is told it can't turn the camera on.
+## Talk to it
 
-**Incoming calls** use `call.ring` while connected. Tap Answer or the face to talk, or Decline
-to dismiss. Ringing stops after 30 seconds, and Answer or Decline does nothing once it has. **When Muse calls** in Customize picks Sound (chime and buzz,
-the default), Vibrate or Silent; the phone's own silent and vibrate switch still wins, and it's quieter at night. A foreground service tries to keep the paired link
-connected even with the screen off. It tries again as soon as a network becomes usable, including
-after a per-app network switch or Data Saver unblocks it, but not on signal changes. **Ring when I’m
-closed** in Customize is off by default. Enable it and allow notifications to receive calls away from
-standby. Android’s full-screen alert setting controls whether a call can light the lock screen. The microphone waits for an answer.
+<img src="docs/listening.png" width="100%" alt="Someone is mid-sentence. A mound of characters rises from the bottom of the screen with their voice, and letters fly up out of it to form the words Put the kettle.">
 
-**Hey Muse** is off by default. Once paired, tap **Hey Muse off** beside the date or alarm to enable it.
-The filled dot and **Hey Muse on** mean the microphone is listening continuously, including at night.
-Tap the same switch to stop. The choice survives restarts. Detection pauses when standby loses focus,
-during pairing, while ringing and on calls, and resumes afterwards without changing your choice. If the
-microphone permission is gone, it switches itself off. If the detector fails after it started listening, it
-retries up to three times within a few seconds. If it still fails, or can't start at all, it switches off
-and shows **Hey Muse unavailable**. The background link service never uses the microphone.
+Tap Muse, or turn on **Hey Muse** and just say it. Your voice piles up along the bottom edge and your words fly out of it as you speak.
+Muse answers out loud, with its own words keeping pace. Talk over it whenever you like and it stops to listen.
 
-Detection runs on the phone. Standby frames are discarded. A detection starts a Muse call and audio
-from then on can reach Muse, including up to ten seconds buffered in memory while connecting.
-The experimental model can miss a wake or trigger by mistake. A wake call ends if the SDK hears
-no speech in the first five seconds of captured audio. Tap the face to hang up at any time.
+## It becomes the answer
 
-**Cards** appear alongside the face, even during a conversation. Paired Muse can use `cards.show`
-for city weather, today’s events, an alarm, playback, a reminder, a delivery, a movie or a short message.
-A movie card shows one screening as a ticket stub or up to four showtimes. Leave out booking codes.
-The device guide lists each component and its fields. A new card replaces the last Muse card,
-so the deck never holds two, and swiping past it still returns to standby.
-It fades on dismissal, `cards.clear`, call end or expiry after 30 seconds. Customize can hide a
-kind, and **Back to standby after** sets how long an untouched card stays (10, 30 or 60 seconds; 30 by default).
-A Muse weather card whose high is below its low shows neither the high nor the low. Ringing takes priority.
-If a ring or removal closes a card mid-swipe, letting go does nothing to whatever shows next. Likewise a button or
-rail tap that lands after its card has changed does nothing.
+<img src="docs/cards.png" width="100%" alt="Six cards. Good morning, with Muse as a sun. Masala chai, with Muse as a steaming bowl. A film ticket for Past Lives, with Muse as a reel. A delivery, with Muse as a parcel. Coffee near you, with Muse as a map pin. A clear night at 17 degrees, with Muse as a moon.">
 
-Card text has line breaks and text-direction controls removed, and long text is shortened with an ellipsis.
-This applies to Muse cards, calendar titles, reminders, journal previews and music titles. Calendar events
-with no title, or with a missing or unreadable start, end or all-day flag, are left out; an event with no duration
-still shows on its day. Cancelled events are left out, and the same event listed twice at the same start shows once.
-Events keep their real order even in the hour when the clocks go back. Anyone nearby can read the display. Send public information only. Keep secrets,
-codes and transcripts out of cards. Showing a card alone never schedules anything or controls playback.
-Tap **Remind me** on a future reminder card to save it locally. When you ask Muse to remind you,
-`reminders.add` can save one directly, up to six days ahead, by local time or minutes from now.
-It takes a 24-hour `HH:MM` time (with an optional `YYYY-MM-DD` date) or whole minutes, never both, and turns
-down anything else. Mark it done or snooze it on the phone; a snoozed reminder stays one card. Done then
-Undo in quick succession counts both taps, even before the screen redraws, and two quick snoozes save the same
-later time the card shows. A snooze moves the reminder in one step, so it never shows at both times, and a snooze past
-midnight keeps its new time after a restart. Companion holds up to 64
-saved reminders; a damaged saved reminder is skipped and doesn't use up a place. **Remind me** saves once: a tap after the card has expired, faded or been replaced saves nothing.
-Alarm and reminder cards, and the alarm under the clock, show their time in the phone's current time zone, and
-the cards refresh when the day or the time zone changes. A Muse alarm or reminder time that happens twice when the
-clocks go back uses the later one once the first has passed. An alarm card appears in Companion’s deck, so use Clock for an alarm.
-Muse gets no calendar, alarm, playback or reminder data.
+Ask about a film and Muse turns into the reel. Ask for a recipe and it's the bowl. Each answer is one big thing, with the few facts
+that go with it underneath, and long lists turn their own pages.
 
-**Journal** is a card of its own. Tap **Write** to add a line and, if you like, a few more. The card previews each
-entry's title and first line; the saved entry stays whole. Sideways, while the evening question shows, the card
-previews one entry fewer so **Write** stays in view. **Save** lights up only for a title of up to 80 characters
-on one line, with up to 1,000 characters below it. A day holds 40 entries; after that
-the page says **Today’s journal is full.** Entries stay on the phone and are never sent anywhere. A damaged or oversized line in the journal file, including one with anything after its entry, is skipped and
-doesn't count toward the 40, and a half-written last line never runs into the next entry. Two Customize switches, both off by default: **Evening question** brings the journal forward
-once at 10pm to ask what got in the way today, and **Muse can add entries** lets Muse use `journal.add`
-when you ask it to. Muse can only add. It can't read, list or delete entries.
+It also rings when Muse calls you, holds your reminders and a small journal, shows what's playing, and wishes you good night.
 
-**Wind down** is on by default. At bedtime (10:30pm unless you choose 8pm to 11:30pm) standby dims for the night
-and a short card shows tomorrow's alarm and the expected high. At 5am a morning brief shows the weather.
-Calendar events and reminders appear in briefs only if you turn on **Show events and reminders automatically**.
-Turning Wind down off keeps the daytime look all night.
+<img src="docs/upright.png" width="100%" alt="Four upright screens: a morning clock, listening, two plans that have swapped times, and Muse asleep in the dark at 11:48.">
 
-**Live music** is off by default. Hold a card to open Customize (if the deck is empty, hold beside
-the face). Turn on **Follow phone playback**, then tap **Allow notification access** and enable
-**Companion music controls** in Android. This is a broad system grant. Companion reads only media
-sessions while the home screen is active. It doesn't read notification text or save song details.
-Switch tracking off in Customize to stop, or use **Manage notification access** to revoke the grant.
+## What it keeps to itself
 
-Swipe to see the track and artist. A track whose title is blank or only invisible characters shows no card. Invisible padding before a title or artist
-is dropped, so the words show instead of a lone ellipsis, and a field the player fills with something other than text is ignored.
-The DayClock line shows a track playing on the phone until it ends.
-Playing sessions come first, with TIDAL preferred among ties.
-Tap previous, play/pause or next, or tap or drag the position bar. Available controls depend on
-the player. During a conversation, playing music can come forward once if the screen is free.
-It recedes like the other cards. A Muse playback card remains read-only.
+- **Hey Muse is off until you turn it on.** The name is recognized on the phone, and nothing is sent until it hears it. It can wake by
+  mistake now and then.
+- **Muse can show things here, not look around.** It can read the battery, ring, show a card, set a reminder and, if you allow it, add to the journal. Your calendar, alarms,
+  journal and music are never sent back to it.
+- **The camera is never opened,** and Meta's shell and file access are left out.
+- **What you say isn't saved or logged by the app.** The words on screen live in memory until the next turn. The call itself goes to Muse.
 
-Weather defaults to **Contai**. Choose a city in Customize. Weather uses fixed city coordinates sent to [Open-Meteo](https://open-meteo.com/).
-A good forecast is kept for 15 minutes and a failed check is retried after a minute. A reply with an implausible
-temperature or a malformed weather code, one over 64 KB or one taking longer than 15 seconds is ignored, so no
-weather card shows until a later check succeeds. Calendar access
-requires permission. Alarm actions open the phone’s Clock app.
+The [guide](docs/guide.md) covers every switch, permission and limit.
 
-**What Muse can do here:** read the battery level and whether it's charging (`device.health`), ring
-(`call.ring`), show or clear a card (`cards.show`, `cards.clear`), save a reminder (`reminders.add`) and, only
-with **Muse can add entries** on, add a journal entry (`journal.add`). If Android reports no usable battery level,
-the percentage is left out; a malformed reading is reported to Muse as unavailable. None of these return calendar, alarm,
-reminder, journal or playback data. Any other command, including near-miss spellings of these, is refused.
-Meta's SDK also offers a shell and file access; this app leaves both out.
-With Hey Muse off, the microphone is used only for calls you start or answer. The camera is never used.
+## Make one
 
-## Updates
-
-Hold a card to open Customize and scroll down for the installed version and build number.
-**Check GitHub for updates** is off by default. Turning it on contacts GitHub for the latest
-public release immediately and whenever you open Customize. GitHub sees the connection’s IP address.
-There is no background polling. A reply that isn't plain, complete JSON, repeats a field, has a field of the wrong type, is over 1 MB or lists
-more than one Companion APK is refused, and Customize says it couldn't check.
-Tap **Download update** and keep Customize open while it downloads.
-Tap **Install update** to open Android’s installer. If prompted, allow installs from Companion,
-return and tap Install again. Android asks for confirmation. You can revoke that access afterwards.
-
-For maintainers, increment Android’s `versionCode` and use a three-part `versionName`. For example,
-publish a stable GitHub release tagged `v0.0.2` with one signed `companion-2.apk` for version
-`0.0.2`, build `2`. Use the same signing key as the installed app. The updater compares build numbers,
-checks the GitHub asset’s SHA-256 and size, then checks the package and version. Android enforces
-signing compatibility. A workflow artifact alone won't appear here. Never uninstall to work around
-a signing mismatch, as that erases pairing.
-
-## Build
-
-JDK 17 or newer, Android SDK 36, and Python 3.11 on your PATH (or its path in `COMPANION_PYTHON`). Runs on
-64-bit ARM phones with Android 8 or later. Pairing needs your own SDK token from
-[gadgets.muse.ai](https://gadgets.muse.ai/settings/sdk-tokens), pasted on the phone. Never put one in this repo.
-
-For local APKs on macOS or Linux, set `ANDROID_HOME` (usually `~/Library/Android/sdk` on macOS) and install
-NDK `28.2.13676358` there, or point `ANDROID_NDK_HOME` at that NDK. From the repository root run
+You need a 64-bit Android phone (8 or later) that you don't mind leaving plugged in, your own
+[Muse Gadget SDK token](https://gadgets.muse.ai/settings/sdk-tokens), JDK 17, the Android SDK with NDK `28.2.13676358`, and Python 3.11.
 
 ```sh
-tools/build-wakeword.sh              # once per checkout and after deleting the root build directory
-./gradlew :app:recordPaparazziDebug   # run the tests and redraw the screens in app/src/test/snapshots
-./gradlew :app:lintDebug :app:assembleDebug
-./gradlew :app:installDebug           # onto a connected phone
+tools/build-wakeword.sh       # once, for Hey Muse
+./gradlew :app:installDebug   # onto a connected phone
 ```
 
-Gradle caches task outputs in each checkout's `.gradle/build-cache/` because Android resource outputs can
-refer to another worktree's manifest. Dependency downloads stay shared. If an existing checkout has stale
-outputs, run `./gradlew --no-build-cache clean :app:assembleDebug` once after building the runner.
+Then hold Muse to pair it. Paste the token on the phone, never into this repo. If a build complains, the guide has
+[the longer version](docs/guide.md#build).
 
-Unit tests and lint can run without the native runner, but packaging an APK can't: `checkWakewordRunner`
-stops the build until `tools/build-wakeword.sh` has written it. Without a `local.properties`, set `ANDROID_HOME`.
-The Python tests run outside Gradle:
+It's built in the open, a little each day, and lived with on a OnePlus 7. Expect rough edges. [DESIGN.md](DESIGN.md) explains how it
+should look and why.
 
-```sh
-PYTHONDONTWRITEBYTECODE=1 uv run -q --no-project --python 3.11 --with 'cryptography==42.0.8' \
-  --with 'websockets==17.2' app/src/test/python/test_companion_link.py
-```
+## Thanks
 
-On `main` at 1ae1c62 that is 598 Gradle unit tests and 131 Python tests, all passing. Lint reports seven warnings:
-a newer Gradle, four newer library versions, no x86_64 build for ChromeOS, and a newer coroutines BOM. The BOM
-is a test-only pin that keeps Paparazzi's coroutines at the app's 1.8.1, so recheck it whenever the app's
-coroutines version changes. All seven are left in place on purpose.
+Dormouse is an independent project, not made or endorsed by Meta or Google.
 
-### Building with Hey Muse
-
-The **Hey Muse** GitHub Actions workflow builds the arm64 runner, runs the tests and packages a debug APK. It runs
-on demand and on pull requests that touch the app, the Gradle build files or wrapper, the runner script or the workflow.
-CI signs with a temporary debug key. To keep an existing pairing, build with the original local signing key.
-The artifact also includes the native library and notices under the two generated build folders.
-
-`tools/build-wakeword.sh` fetches the
-[matching SDK runner](https://github.com/facebookincubator/muse-gadget-sdk/tree/761f983d3670eebe3bd8c917dd642cb24f507a1c/linux/wakeword),
-uses its checksum-verified dependencies and invokes NDK Clang directly. No CMake is required.
-Gradle picks up `build/wakeword/arm64-v8a/libmuse_wakeword.so` and `build/wakeword-assets/`.
-Debug and release APK packaging fails if the runner is missing or empty.
-
-Independent project, not made or endorsed by Meta or Google. The typeface is Google Sans Flex, under the
-[SIL Open Font License](app/src/main/assets/licenses/google_sans_flex_OFL.txt), shipped as static instances
-cut by `tools/font-instances.sh`; see also its [trademark note](app/src/main/assets/licenses/google_sans_flex_TRADEMARKS.md).
-The clock gallery uses Inter Tight and Space Grotesk, both under the SIL Open Font License
-([Inter Tight](app/src/main/assets/licenses/inter_tight_OFL.txt), [Space Grotesk](app/src/main/assets/licenses/space_grotesk_OFL.txt)),
-shipped as static instances cut by `tools/clock-font-instances.sh`.
-
-`vendor/muse-gadget-sdk` is Meta's [Muse Gadget SDK](https://github.com/facebookincubator/muse-gadget-sdk),
-unmodified, under Apache 2.0. The Bluetooth pairing and the voice call follow the approach of
-[muse-gadget-everywhere](https://github.com/hypery11/muse-gadget-everywhere), also Apache 2.0.
+- [Muse Gadget SDK](https://github.com/facebookincubator/muse-gadget-sdk) by Meta, unmodified in `vendor/`, under Apache 2.0.
+- [muse-gadget-everywhere](https://github.com/hypery11/muse-gadget-everywhere), whose approach to Bluetooth pairing and voice calls this
+  follows, also Apache 2.0.
+- [Inter Tight](app/src/main/assets/licenses/inter_tight_OFL.txt), [Geist Mono](app/src/main/assets/licenses/geist_mono_OFL.txt) and
+  [Google Sans Flex](app/src/main/assets/licenses/google_sans_flex_OFL.txt)
+  ([trademark note](app/src/main/assets/licenses/google_sans_flex_TRADEMARKS.md)), under the SIL Open Font License.
+- Weather from [Open-Meteo](https://open-meteo.com/).
