@@ -7,6 +7,7 @@ import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZonedDateTime
+import com.sh1vvy.companion.clocks.ClockFont
 
 /** The kinds of card, in the order they sit when swiped through. */
 enum class CardKind { Weather, Today, Alarm, Playback, Reminder, Delivery, Movie, Journal, Generic }
@@ -203,6 +204,8 @@ data class CardPrefs(
     val idleDim: Boolean = true,
     /** A face from the clock gallery for a quiet sideways standby, or null for the Hearth clock (the default). */
     val clockFace: ClockFace? = null,
+    /** What the Hearth clock, bedtime and the small clock are set in. */
+    val clockFont: ClockFont = ClockFont.Plain,
 ) {
     companion object {
         val Bedtimes = (40..47).map { LocalTime.of(it / 2, it % 2 * 30) }

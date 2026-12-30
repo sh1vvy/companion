@@ -134,6 +134,8 @@ import kotlin.math.abs
 import kotlin.math.exp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import com.sh1vvy.companion.clocks.LocalClockFont
+import androidx.compose.runtime.CompositionLocalProvider
 
 @Composable
 fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
@@ -517,7 +519,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
     bounds.clockUp = clockFace != null
     val clockShown = animateFloatAsState(if (clockFace != null) 1f else 0f, tween(600), label = "clockFace")
     val shownFace = clockFace ?: prefs.clockFace
-    Box {
+    CompositionLocalProvider(LocalClockFont provides prefs.clockFont) { Box {
     StandbyLayout(
         keepLine = engaged,
         time = clockText(moment.now, h24),
@@ -736,7 +738,7 @@ fun StandbyScreen(muse: Muse, onConnect: () -> Unit) {
             onCancel = deck::cancelWriting, onTouch = deck::touched,
         )
     }
-    }
+    } }
 }
 
 /** Opens Android's switch for full-screen alerts if it's off (Android 14 and later ask for it separately). */

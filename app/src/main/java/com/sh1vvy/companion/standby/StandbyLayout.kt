@@ -71,6 +71,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.geometry.lerp
 import kotlin.math.max
 import com.sh1vvy.companion.muse.Wake
+import com.sh1vvy.companion.clocks.LocalClockFont
 
 /**
  * The home screen: a face, the time and one line, on black. Stateless, so tests can draw it.
@@ -296,8 +297,8 @@ private fun Words(
                 translationX = digitOffset.x
                 translationY = digitOffset.y
             },
-            style = dialStyle,
-            autoSize = fitClock(clockSize),
+            style = LocalClockFont.current.style(dialStyle),
+            autoSize = fitClock(clockSize * LocalClockFont.current.scale),
             maxLines = 1,
         )
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -389,7 +390,7 @@ internal fun SmallClock(time: String, ink: () -> Float, digitOffset: Offset, mod
     BasicText(
         time,
         modifier.graphicsLayer { alpha = ink(); translationX = digitOffset.x; translationY = digitOffset.y },
-        style = dialStyle.copy(fontSize = with(LocalDensity.current) { size.toSp() }),
+        style = LocalClockFont.current.style(dialStyle).copy(fontSize = with(LocalDensity.current) { (size * LocalClockFont.current.scale).toSp() }),
         maxLines = 1,
     )
 }

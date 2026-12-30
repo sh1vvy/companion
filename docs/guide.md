@@ -15,6 +15,9 @@ and choose **Done**. The previews use the same sample time in your chosen 12- or
 Hearth is the default. Dot, Tall, Word, StandBy, Blob and Night appear on daytime landscape standby.
 Portrait, bedtime and calls keep Hearth. Picking Night changes the clock style and leaves Wind down alone.
 
+**Clock font** changes what the time is set in: Plain (the default), Thin, Soft, Pillow, Station, Book, Ink or Typed. It applies to
+Hearth both ways up, to bedtime, and to the small clock on cards and in calls. The other landscape clocks keep their own type.
+
 Room brightness follows the light sensor
 by default. You can also wake the face briefly with a nearby hand or by moving the phone. Both options
 start off and need the corresponding sensor. Readings stay on the phone and are never saved or logged.
@@ -221,7 +224,7 @@ PYTHONDONTWRITEBYTECODE=1 uv run -q --no-project --python 3.11 --with 'cryptogra
   --with 'websockets==17.2' app/src/test/python/test_companion_link.py
 ```
 
-On 30 December 2026 that was 730 Gradle unit tests and 149 Python tests, all passing. Lint reports eight warnings and one hint,
+On 30 December 2026 that was 735 Gradle unit tests and 149 Python tests, all passing. Lint reports eight warnings and one hint,
 mostly newer library versions and no x86_64 build for ChromeOS, left in place on purpose. The coroutines BOM is a test-only
 pin that keeps Paparazzi's coroutines at the app's 1.8.1, so recheck it whenever the app's coroutines version changes.
 
@@ -240,5 +243,6 @@ Debug and release APK packaging fails if the runner is missing or empty.
 
 ## Fonts
 
-All are shipped as static instances. Big type is Inter Tight, cut by `tools/clock-font-instances.sh` and `tools/word-fonts.sh`. Small
+All are shipped as static files. Four are only for the clock and unmodified: National Park (Pillow), Big Shoulders (Station),
+Instrument Serif (Book) and Gloock (Ink). Big type is Inter Tight, cut by `tools/clock-font-instances.sh` and `tools/word-fonts.sh`. Small
 labels and Muse itself are Geist Mono. Some Material body text is Google Sans Flex, cut by `tools/font-instances.sh`.

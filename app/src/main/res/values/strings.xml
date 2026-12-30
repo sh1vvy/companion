@@ -154,6 +154,8 @@
     <string name="customize_alarm">Show next alarm</string>
     <string name="customize_clock_face">Landscape clock</string>
     <string name="customize_clock_face_about">Daytime only. Portrait and bedtime use Hearth.</string>
+    <string name="customize_clock_font">Clock font</string>
+    <string name="customize_clock_font_about">For Hearth, bedtime and the small clock. The other landscape clocks keep their own.</string>
     <string name="clock_hearth">Hearth</string>
     <string name="clock_its">it’s</string>
     <string name="clock_next">next</string>

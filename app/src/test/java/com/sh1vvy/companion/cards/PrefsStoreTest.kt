@@ -8,6 +8,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalTime
+import com.sh1vvy.companion.clocks.ClockFont
 
 class PrefsStoreTest {
     class MemoryPrefs : SharedPreferences {
@@ -118,6 +119,7 @@ class PrefsStoreTest {
         microDim = false,
         idleDim = false,
         clockFace = ClockFace.Tall,
+        clockFont = ClockFont.Ink,
     )
 
     @Test fun roundTripsEveryPreferenceField() {
@@ -151,6 +153,19 @@ class PrefsStoreTest {
         store.update { it.copy(clockFace = null) }
         assertNull(PrefsStore(file).prefs.value.clockFace)
         assertFalse(file.values.containsKey("clock_face"))
+    }
+
+    @Test fun everyClockFontPersistsAndDamageFallsBackToPlain() {
+        assertEquals(ClockFont.entries.size, ClockFont.entries.map { it.id }.toSet().size)
+        val file = MemoryPrefs()
+        val store = PrefsStore(file)
+        assertEquals(ClockFont.Plain, store.prefs.value.clockFont)
+        for (font in ClockFont.entries) {
+            store.update { it.copy(clockFont = font) }
+            assertEquals(font, PrefsStore(file).prefs.value.clockFont)
+        }
+        assertEquals(ClockFont.Plain, PrefsStore.decode(mapOf("clock_font" to "papyrus")).clockFont)
+        assertEquals(ClockFont.Plain, PrefsStore.decode(mapOf("clock_font" to 7)).clockFont)
     }
 
     @Test fun unknownOrDamagedClockFaceFallsBackToHearth() {

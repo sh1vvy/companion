@@ -61,6 +61,10 @@ A line of characters always measures something real: `=` is behind, `-` is ahead
 
 Optional faces for a quiet sideways day standby: Dot, Tall, Word, StandBy, Blob and Night, named in `ClockFace`. Hearth stays the default and keeps night, calls, rings, cards, pairing and portrait. The gallery shares the ink, the fonts and the character cloud. In Customize, compare faces at one static sample time and show the selection with a check and a border.
 
+### Clock font
+
+The time can be set in one of eight fonts (`ClockFont`), and only the time: Muse's words and cards stay in Inter Tight, so the app keeps one voice. Digits stand equally tall in every font and only shrink if a wide font needs the room beside Muse. The size is set by the font's widest digit, so it never changes through the day. A new font has to look different from the rest at a glance, read across a room, and ship its licence.
+
 ## Controls and overlays
 
 Every action has at least a 48 dp target, even when it looks like a plain word. Customize and the journal editor open over standby and settle into full-screen pages. Retain back handling and hide outgoing actions from accessibility. Leave permission prompts and package installation to Android. Show indeterminate progress only while something is really happening, and keep the status in text.

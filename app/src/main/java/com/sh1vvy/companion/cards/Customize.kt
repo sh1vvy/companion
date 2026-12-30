@@ -96,6 +96,7 @@ fun Customize(
                 M3Button(stringResource(R.string.done), ButtonKind.Tonal, Modifier.padding(start = 16.dp), onClick = onDone)
             }
             ClockPicker(prefs.clockFace, h24) { face -> onChange { copy(clockFace = face) } }
+            FontPicker(prefs.clockFont, h24) { font -> onChange { copy(clockFont = font) } }
             if (wide) {
                 Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                     Column(Modifier.weight(1f).semantics { isTraversalGroup = true }) { cards(); music(); display(); wind() }

@@ -58,9 +58,12 @@ class ThemeTest {
         assertEquals(9, fonts.count { it.name.startsWith("google_sans_flex_") })
         assertEquals(7, fonts.count { it.name.startsWith("inter_tight_") })
         assertEquals(1, fonts.count { it.name.startsWith("geist_mono_") })
-        assertEquals(17, fonts.size)
+        // And one file for each font only the clock can wear.
+        val clocks = listOf("instrument_serif", "gloock", "national_park", "big_shoulders")
+        clocks.forEach { family -> assertEquals(family, 1, fonts.count { it.name.startsWith("${family}_") }) }
+        assertEquals(21, fonts.size)
         // Each family ships its licence.
-        listOf("google_sans_flex", "inter_tight", "geist_mono").forEach {
+        (listOf("google_sans_flex", "inter_tight", "geist_mono") + clocks).forEach {
             assertTrue(it, File("src/main/assets/licenses/${it}_OFL.txt").isFile)
         }
         fonts.forEach { file ->

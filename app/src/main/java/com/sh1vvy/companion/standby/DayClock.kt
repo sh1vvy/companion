@@ -20,6 +20,7 @@ import com.sh1vvy.companion.R
 import com.sh1vvy.companion.cards.*
 import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
+import com.sh1vvy.companion.clocks.LocalClockFont
 
 data class HomeDial(val weather: String?, val line: HomeLine?)
 data class HomeLine(
@@ -111,8 +112,8 @@ internal fun HearthDigits(
             translationX = digitOffset.x
             translationY = digitOffset.y
         },
-        style = dialStyle,
-        autoSize = fitClock(size),
+        style = LocalClockFont.current.style(dialStyle),
+        autoSize = fitClock(size * LocalClockFont.current.scale),
         maxLines = 1,
     )
 }

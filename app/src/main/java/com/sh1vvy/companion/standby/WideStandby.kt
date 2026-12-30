@@ -53,7 +53,7 @@ import androidx.compose.ui.util.lerp
 import com.sh1vvy.companion.Scheme
 import com.sh1vvy.companion.cards.Glyph
 import com.sh1vvy.companion.cards.MuseSpot
-import com.sh1vvy.companion.clocks.INTER_CAP
+import com.sh1vvy.companion.clocks.LocalClockFont
 import com.sh1vvy.companion.face.Avatar
 import com.sh1vvy.companion.face.FacePose
 import com.sh1vvy.companion.face.Form
@@ -148,24 +148,25 @@ private fun nightDigits(p: FacePose) = lerp(1f, lerp(NIGHT_DIGITS, WOKEN_DIGITS,
  * The hour and the minutes, and where they go. A 1 is half as wide as a 0, so they're placed by what can be seen of
  * them: the space at both ends of the screen is always the same, and Muse is in the [middle] of what's between them.
  */
-private class HomeDigits(val hour: TextLayoutResult, val minute: TextLayoutResult, val size: Float, val hourAt: Float, val minuteAt: Float, val middle: Float)
+private class HomeDigits(val hour: TextLayoutResult, val minute: TextLayoutResult, val height: Float, val hourAt: Float, val minuteAt: Float, val middle: Float)
 
 @Composable
 private fun homeDigits(time: String, w: Dp, h: Dp): HomeDigits {
     val density = LocalDensity.current
-    val measurer = rememberTextMeasurer(cacheSize = 4)
-    return remember(time, w, h, density, measurer) {
+    val measurer = rememberTextMeasurer(cacheSize = 16)
+    val font = LocalClockFont.current
+    return remember(time, w, h, density, measurer, font) {
         val hour = time.substringBefore(':')
         val minute = time.substringAfter(':', "")
         fun set(text: String, px: Float) = measurer.measure(
-            text, dialStyle.copy(fontSize = with(density) { px.toSp() }, lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified, fontFeatureSettings = null),
+            text, font.style(dialStyle).copy(fontSize = with(density) { px.toSp() }, lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified, fontFeatureSettings = null),
             softWrap = false, maxLines = 1, density = density,
         )
         with(density) {
-            val most = h.toPx() * .74f
+            val most = h.toPx() * .74f * font.scale
             val side = (w / 2 - h * .153f * 1.24f - h * .02f - EDGE).toPx()
             // The size every hour fits at, so the clock never changes size through the day.
-            val widest = maxOf(set("00", most).size.width, set(hour, most).size.width, set(minute, most).size.width)
+            val widest = maxOf(('0'..'9').maxOf { set("$it$it", most).size.width }, set(hour, most).size.width, set(minute, most).size.width)
             val px = most * minOf(1f, side / widest)
             val left = set(hour, px)
             val right = set(minute, px)
@@ -173,7 +174,7 @@ private fun homeDigits(time: String, w: Dp, h: Dp): HomeDigits {
             val (rightFrom, rightTo) = inkOf(right)
             val hourAt = MARGIN.toPx() - leftFrom
             val minuteAt = (w - MARGIN).toPx() - rightTo
-            HomeDigits(left, right, px, hourAt, minuteAt, (hourAt + leftTo + minuteAt + rightFrom) / 2 / w.toPx())
+            HomeDigits(left, right, px * font.tall, hourAt, minuteAt, (hourAt + leftTo + minuteAt + rightFrom) / 2 / w.toPx())
         }
     }
 }
@@ -202,7 +203,7 @@ private fun HomeTime(time: String, digits: HomeDigits, w: Dp, h: Dp, digitOffset
     ) {
         val lit = ink().coerceIn(0f, 1f)
         if (lit <= 0f) return@Canvas
-        val baseline = center.y + INTER_CAP * digits.size / 2
+        val baseline = center.y + digits.height / 2
         val from = EDGE.toPx()
         drawText(digits.hour, topLeft = Offset(digits.hourAt - from, baseline - digits.hour.firstBaseline) + digitOffset, alpha = lit)
         drawText(digits.minute, topLeft = Offset(digits.minuteAt - from, baseline - digits.minute.firstBaseline) + digitOffset, alpha = lit)

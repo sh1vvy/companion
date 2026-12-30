@@ -77,7 +77,9 @@ Dormouse is an independent project, not made or endorsed by Meta or Google.
 - [Muse Gadget SDK](https://github.com/facebookincubator/muse-gadget-sdk) by Meta, unmodified in `vendor/`, under Apache 2.0.
 - [muse-gadget-everywhere](https://github.com/hypery11/muse-gadget-everywhere), whose approach to Bluetooth pairing and voice calls this
   follows, also Apache 2.0.
-- [Inter Tight](app/src/main/assets/licenses/inter_tight_OFL.txt), [Geist Mono](app/src/main/assets/licenses/geist_mono_OFL.txt) and
+- [Inter Tight](app/src/main/assets/licenses/inter_tight_OFL.txt), [Geist Mono](app/src/main/assets/licenses/geist_mono_OFL.txt),
+  [Instrument Serif](app/src/main/assets/licenses/instrument_serif_OFL.txt), [Gloock](app/src/main/assets/licenses/gloock_OFL.txt),
+  [National Park](app/src/main/assets/licenses/national_park_OFL.txt), [Big Shoulders](app/src/main/assets/licenses/big_shoulders_OFL.txt) and
   [Google Sans Flex](app/src/main/assets/licenses/google_sans_flex_OFL.txt)
   ([trademark note](app/src/main/assets/licenses/google_sans_flex_TRADEMARKS.md)), under the SIL Open Font License.
 - Weather from [Open-Meteo](https://open-meteo.com/).

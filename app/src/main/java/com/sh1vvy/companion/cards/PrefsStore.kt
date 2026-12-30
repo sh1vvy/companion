@@ -7,6 +7,7 @@ import com.sh1vvy.companion.clocks.ClockFace
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import com.sh1vvy.companion.clocks.ClockFont
 
 /** Keeps [CardPrefs] on the phone. Only choices live here, never card contents. */
 class PrefsStore internal constructor(private val file: SharedPreferences) {
@@ -47,6 +48,7 @@ class PrefsStore internal constructor(private val file: SharedPreferences) {
             putBoolean("microDim", next.microDim)
             putBoolean("idleDim", next.idleDim)
             if (next.clockFace == null) remove(CLOCK_FACE) else putString(CLOCK_FACE, next.clockFace.id)
+            putString(CLOCK_FONT, next.clockFont.id)
         }
     }
 
@@ -74,6 +76,7 @@ class PrefsStore internal constructor(private val file: SharedPreferences) {
         private const val EVENING = "evening_prompt"
         private const val MUSE_JOURNAL = "muse_journal"
         private const val CLOCK_FACE = "clock_face"
+        private const val CLOCK_FONT = "clock_font"
 
         internal fun decode(values: Map<String, *>): CardPrefs {
             val defaults = CardPrefs()
@@ -118,6 +121,7 @@ class PrefsStore internal constructor(private val file: SharedPreferences) {
                 eveningPrompt = values[EVENING] as? Boolean ?: defaults.eveningPrompt,
                 museJournal = values[MUSE_JOURNAL] as? Boolean ?: defaults.museJournal,
                 clockFace = ClockFace.fromId(values[CLOCK_FACE] as? String),
+                clockFont = ClockFont.fromId(values[CLOCK_FONT] as? String),
             )
         }
     }
