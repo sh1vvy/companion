@@ -1085,18 +1085,29 @@ class WakeTest(unittest.TestCase):
 
     @mock.patch.dict("os.environ")
     @mock.patch("musegadget.wakeword.WakeWordDetector")
-    def test_resamples_until_first_wake_then_releases(self, factory):
-        detector = factory.return_value.__enter__.return_value
-        resampler = detector.resampler.return_value
-        detector.feed.side_effect = [False, True]
-        microphone = mock.Mock()
-        microphone.read.side_effect = [bytearray(1920), bytearray(1920)]
-        self.assertTrue(companion_link.listen_for_wake("/native", microphone))
-        factory.assert_called_once_with(sensitivity="high")
-        self.assertEqual(resampler.feed.call_count, 2)
-        detector.feed.assert_called_with(resampler.feed.return_value)
-        resampler.close.assert_called_once()
-        factory.return_value.__exit__.assert_called_once()
+    def test_either_detector_wakes_and_both_are_released(self, factory):
+        for heard in ("default", "high"):
+            with self.subTest(heard=heard):
+                made = {}
+
+                def make(sensitivity):
+                    made[sensitivity] = mock.MagicMock()
+                    detector = made[sensitivity].__enter__.return_value
+                    detector.resampler.return_value.feed.side_effect = lambda pcm: (sensitivity, pcm)
+                    detector.feed.side_effect = [False, sensitivity == heard]
+                    return made[sensitivity]
+
+                factory.side_effect = make
+                microphone = mock.Mock()
+                microphone.read.side_effect = [bytearray(b"aa"), bytearray(b"bb")]
+                microphone.faster.side_effect = [bytearray(b"a"), bytearray(b"b")]
+                self.assertTrue(companion_link.listen_for_wake("/native", microphone))
+                self.assertEqual(set(made), {"default", "high"})
+                for sensitivity, sound in (("default", [b"aa", b"bb"]), ("high", [b"a", b"b"])):
+                    detector = made[sensitivity].__enter__.return_value
+                    self.assertEqual([c.args[0] for c in detector.feed.call_args_list], [(sensitivity, x) for x in sound])
+                    detector.resampler.return_value.close.assert_called_once()
+                    made[sensitivity].__exit__.assert_called_once()
 
     @mock.patch.dict("os.environ")
     @mock.patch("musegadget.wakeword.WakeWordDetector")
@@ -1104,9 +1115,10 @@ class WakeTest(unittest.TestCase):
         microphone = mock.Mock()
         microphone.read.return_value = None
         self.assertFalse(companion_link.listen_for_wake("/native", microphone))
+        microphone.faster.assert_not_called()
         factory.return_value.__enter__.return_value.feed.assert_not_called()
-        factory.return_value.__enter__.return_value.resampler.return_value.close.assert_called_once()
-        factory.return_value.__exit__.assert_called_once()
+        self.assertEqual(factory.return_value.__enter__.return_value.resampler.return_value.close.call_count, 2)
+        self.assertEqual(factory.return_value.__exit__.call_count, 2)
 
     @mock.patch.dict("os.environ")
     @mock.patch("musegadget.wakeword.WakeWordDetector")
@@ -1121,8 +1133,8 @@ class WakeTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             companion_link.listen_for_wake("/native", microphone)
         self.assertGreater(logging.getLogger("musegadget").getEffectiveLevel(), logging.CRITICAL)
-        resampler.close.assert_called_once()
-        factory.return_value.__exit__.assert_called_once()
+        self.assertEqual(resampler.close.call_count, 2)
+        self.assertEqual(factory.return_value.__exit__.call_count, 2)
 
         factory.reset_mock()
         detector = factory.return_value.__enter__.return_value
@@ -1132,8 +1144,8 @@ class WakeTest(unittest.TestCase):
         microphone.read.return_value = bytearray(1920)
         with self.assertRaises(RuntimeError):
             companion_link.listen_for_wake("/native", microphone)
-        resampler.close.assert_called_once()
-        factory.return_value.__exit__.assert_called_once()
+        self.assertEqual(resampler.close.call_count, 2)
+        self.assertEqual(factory.return_value.__exit__.call_count, 2)
 
         factory.reset_mock()
         detector = factory.return_value.__enter__.return_value

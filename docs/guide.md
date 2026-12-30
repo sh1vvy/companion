@@ -81,8 +81,8 @@ Say it and carry on talking: the phone says it's listening at once and keeps you
 
 Detection runs on the phone. Standby frames are discarded. A detection starts a Muse call and audio
 from then on can reach Muse, including up to ten seconds buffered in memory while connecting.
-The experimental model can miss a wake or trigger by mistake. It runs at its most sensitive setting so a normal
-voice is enough, which also means nearby talk or a TV can wake it now and then. A wake call ends if the SDK hears
+The experimental model can miss a wake or trigger by mistake. Two copies listen side by side, one of
+them to the same sound played a tenth faster, so an unhurried or quiet voice is enough. Nearby talk or a TV can still wake it now and then. A wake call ends if the SDK hears
 no speech in the first five seconds of captured audio. Tap the face to hang up at any time.
 
 ## Cards

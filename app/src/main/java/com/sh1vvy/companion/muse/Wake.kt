@@ -55,6 +55,32 @@ internal class WakeGain {
     }
 }
 
+/**
+ * The same sound a tenth faster, and so a little higher, for the second detector. Meta's model learned from brisk synthetic
+ * voices and often misses a real, unhurried one. Frames join without a seam: a sample may fall between two of them.
+ */
+internal class Quicker {
+    private var at = 0      // the next sample to take, in tenths, counted from the start of the coming frame
+    private var last = 0    // the sample just before it
+
+    fun of(frame: ByteArray): ByteArray {
+        val from = ByteBuffer.wrap(frame).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+        val end = from.limit()
+        val out = ByteBuffer.allocate(frame.size).order(ByteOrder.LITTLE_ENDIAN)
+        while (at <= (end - 1) * 10) {
+            val i = Math.floorDiv(at, 10)
+            val part = Math.floorMod(at, 10)
+            val a = if (i < 0) last else from[i].toInt()
+            val b = if (part == 0) a else from[i + 1].toInt()
+            out.putShort((a + (b - a) * part / 10).toShort())
+            at += 11
+        }
+        at -= end * 10
+        last = from[end - 1].toInt()
+        return out.array().copyOf(out.position())
+    }
+}
+
 /** Shared only across retries of the same standby session. Quick at first, then every half minute until it works. */
 internal class WakeRecovery {
     private var failures = 0
@@ -211,6 +237,7 @@ internal class WakeController<T : Any>(
 internal class WakeInput(val recovery: WakeRecovery, private val onRoom: (Int) -> Unit = {}, private val started: () -> Unit) {
     @Volatile var cancelled = false
     private val gain = WakeGain()
+    private val quicker = Quicker()
     var attemptedCapture = false
         private set
     private var mic: AudioRecord? = null
@@ -244,6 +271,9 @@ internal class WakeInput(val recovery: WakeRecovery, private val onRoom: (Int) -
         onRoom(gain.loud)
         return frame
     }
+
+    /** The frame [read] just gave, a tenth faster. Once a frame, or the joins break. */
+    fun faster(): ByteArray = quicker.of(frame)
 
     fun take(): AudioRecord? = mic.also { mic = null }
 

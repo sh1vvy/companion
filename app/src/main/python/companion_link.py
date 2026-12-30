@@ -430,12 +430,15 @@ def listen_for_wake(native_dir, microphone):
 
     _quiet_logs()
     os.environ["MUSE_WAKEWORD_LIBRARY"] = os.path.join(native_dir, "libmuse_wakeword.so")
-    # Five 30 ms scores above 0.13 on average. Default (0.22) made people shout: it caught about
-    # 40% of soft synthetic voices, and High with WakeGain's steady lift about 65%. The price, in the pinned model's evaluation, is about
-    # 1.4 false wakes an hour of nearby talk or TV, up from 0.4. Keep this choice explicit.
-    with WakeWordDetector(sensitivity="high") as detector, closing(detector.resampler()) as resampler:
+    # Two detectors, either may wake: Meta's default (0.22) on the sound as it is, and high (0.13) on the same sound a tenth
+    # faster, which suits an unhurried real voice. Of 56 takes of one real voice, each after a quiet room, the pair
+    # caught 49 and one detector on high 44. On synthetic talk the pair woke by mistake about 13% less often. Keep both choices explicit.
+    with (WakeWordDetector(sensitivity="default") as plain, closing(plain.resampler()) as plain_rate,
+          WakeWordDetector(sensitivity="high") as quick, closing(quick.resampler()) as quick_rate):
         while (frame := microphone.read()) is not None:
-            if detector.feed(resampler.feed(bytes(frame))):
+            heard = plain.feed(plain_rate.feed(bytes(frame)))
+            # Both hear every frame, so neither falls behind.
+            if quick.feed(quick_rate.feed(bytes(microphone.faster()))) or heard:
                 return True
     return False
 

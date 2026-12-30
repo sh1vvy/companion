@@ -2,6 +2,7 @@ package com.sh1vvy.companion
 
 import com.sh1vvy.companion.muse.Call
 import com.sh1vvy.companion.muse.Link
+import com.sh1vvy.companion.muse.Quicker
 import com.sh1vvy.companion.muse.Wake
 import com.sh1vvy.companion.muse.WakeController
 import com.sh1vvy.companion.muse.WakeGain
@@ -90,6 +91,20 @@ class WakeTest {
         gain.apply(burst)
         assertEquals(-24_000.0, samples.getShort(FRAME_BYTES - 2).toDouble(), 2.0)
         assertEquals(120, samples.getShort(0).toInt())
+    }
+
+    @Test fun theFasterSoundIsATenthShorterAndHasNoSeams() {
+        // A steady climb: every sample taken must sit exactly eleven tenths after the one before, across the joins too.
+        val quicker = Quicker()
+        val out = ArrayList<Int>()
+        repeat(20) { n ->
+            val frame = ByteBuffer.allocate(FRAME_BYTES).order(ByteOrder.LITTLE_ENDIAN)
+            repeat(FRAME_BYTES / 2) { i -> frame.putShort((n * (FRAME_BYTES / 2) + i - 10_000).toShort()) }
+            val sound = ByteBuffer.wrap(quicker.of(frame.array())).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+            for (i in 0 until sound.limit()) out += sound[i].toInt()
+        }
+        assertEquals(20 * (FRAME_BYTES / 2) * 10 / 11.0, out.size.toDouble(), 1.0)
+        out.forEachIndexed { i, v -> assertEquals(i * 1.1 - 10_000, v.toDouble(), 1.0) }
     }
 
     @Test fun shortRunsSlowDownButHealthyStreamRearms() {
